@@ -71,6 +71,14 @@ final class RdStreamServer {
     private static final long BEHIND = 24 * MB;
     private static final double AHEAD_S = 240;
     private static final long AHEAD_MIN = 32 * MB;
+    /**
+     * A file opened ahead of Play (src/lib/premiumPreroll.ts: the viewer is on
+     * the title's page) loads only its start until play() — enough for Play
+     * to begin from memory, not minutes of a film that may never be watched.
+     */
+    private static final double PREROLL_AHEAD_S = 30;
+    private static final long PREROLL_AHEAD_MIN = 12 * MB;
+    private static final long PREROLL_AHEAD_MAX = 32 * MB;
     private static final int FIRST_BYTE_MS = 8000;
     /** No byte for this long: the connection is dropped and its stretch asked for again. */
     private static final int QUIET_MS = 5000;
@@ -160,7 +168,7 @@ final class RdStreamServer {
     }
 
     /** Start relaying a file; its token. */
-    String open(List<String> urls, long size, double duration, int audioIndex, String videoCodec) {
+    String open(List<String> urls, long size, double duration, int audioIndex, String videoCodec, boolean preroll) {
         List<String> allowed = new ArrayList<>();
         for (String u : urls) if (isAllowed(u)) allowed.add(u);
         if (allowed.isEmpty()) throw new IllegalArgumentException("Only Real-Debrid download links can be played through the app");
@@ -169,11 +177,17 @@ final class RdStreamServer {
         StringBuilder token = new StringBuilder();
         for (byte b : bytes) token.append(String.format(Locale.ROOT, "%02x", b));
         Entry entry = new Entry();
-        entry.file = new RelayFile(allowed, size, duration);
+        entry.file = new RelayFile(allowed, size, duration, preroll);
         entry.audioIndex = Math.max(0, audioIndex);
         entry.videoCodec = videoCodec == null ? "" : videoCodec.toLowerCase(Locale.ROOT);
         files.put(token.toString(), entry);
         return token.toString();
+    }
+
+    /** A file opened ahead of Play is being played: it loads ahead in full from now on. */
+    void play(String token) {
+        Entry entry = files.get(token);
+        if (entry != null) entry.file.play();
     }
 
     void close(String token) {
@@ -372,11 +386,20 @@ final class RdStreamServer {
         private long lastReaderAt = System.currentTimeMillis();
         private boolean closed;
         private IOException broken;
+        /** Opened ahead of Play: only the start is loaded until play(). */
+        private boolean prerolling;
 
-        RelayFile(List<String> urls, long size, double duration) {
+        RelayFile(List<String> urls, long size, double duration, boolean preroll) {
             this.urls = urls;
             this.size = Math.max(0, size);
             this.duration = Math.max(0, duration);
+            this.prerolling = preroll;
+        }
+
+        synchronized void play() {
+            if (!prerolling) return;
+            prerolling = false;
+            schedule();
         }
 
         private int chunkCount() {
@@ -388,6 +411,10 @@ final class RdStreamServer {
         }
 
         private long aheadBytes() {
+            if (prerolling) {
+                long wanted = size > 0 && duration > 0 ? (long) (size / duration * PREROLL_AHEAD_S) : PREROLL_AHEAD_MIN;
+                return Math.min(Math.min(PREROLL_AHEAD_MAX, budget / 3), Math.max(PREROLL_AHEAD_MIN, wanted));
+            }
             long max = budget - BEHIND - 16 * MB;
             long wanted = size > 0 && duration > 0 ? (long) (size / duration * AHEAD_S) : AHEAD_MIN;
             return Math.min(max, Math.max(AHEAD_MIN, wanted));
@@ -490,17 +517,23 @@ final class RdStreamServer {
                     evict();
                     if (used.get() + (long) CHUNK * RUN_CHUNKS > budget * 11 / 10) break;
                 }
-                startRun(i, false);
+                // Ahead of Play, not a chunk past the window: the viewer may never press it
+                startRun(i, false, prerolling ? to : Integer.MAX_VALUE);
                 live++;
             }
         }
 
         private void startRun(int first, boolean urgent) {
+            startRun(first, urgent, Integer.MAX_VALUE);
+        }
+
+        /** Chunks from `first` on over one connection: up to RUN_CHUNKS of them, not past `last` (bar the first). */
+        private void startRun(int first, boolean urgent, int last) {
             Run run = new Run();
             run.urgent = urgent;
             run.next = first;
             run.startedAt = System.currentTimeMillis();
-            for (int i = first; i < chunkCount() && run.indices.size() < RUN_CHUNKS; i++) {
+            for (int i = first; i < chunkCount() && run.indices.size() < RUN_CHUNKS && (i == first || i <= last); i++) {
                 if (i != first && (chunks.containsKey(i) || carrierOf(i) != null)) break;
                 run.indices.add(i);
             }

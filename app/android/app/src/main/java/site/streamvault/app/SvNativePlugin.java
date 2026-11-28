@@ -87,7 +87,8 @@ public class SvNativePlugin extends Plugin {
                     call.getData().optLong("size", 0),
                     call.getData().optDouble("duration", 0),
                     call.getData().optInt("audioIndex", 0),
-                    call.getData().optString("videoCodec", "")
+                    call.getData().optString("videoCodec", ""),
+                    call.getData().optBoolean("preroll", false)
             );
             JSObject result = new JSObject();
             result.put("token", token);
@@ -99,6 +100,13 @@ public class SvNativePlugin extends Plugin {
         } catch (IOException e) {
             call.reject("Couldn't start the Premium server", e);
         }
+    }
+
+    @PluginMethod
+    public void rdPlay(PluginCall call) {
+        String token = call.getString("token");
+        if (token != null && rdServer != null) rdServer.play(token);
+        call.resolve();
     }
 
     @PluginMethod

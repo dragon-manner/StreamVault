@@ -41,6 +41,10 @@
  * A film that keeps stalling, or drops frames because the device can't
  * decode it in time, is reported through `onStruggle`, so the caller can
  * move to a release that plays smoothly.
+ *
+ * In the app, a file whose start was loaded while the viewer was still on
+ * the title's page (lib/premiumPreroll) plays from the app's stream already
+ * open for it, so it starts from memory.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -48,7 +52,8 @@ import { knownThroughput, noteThroughput } from '@/lib/connection'
 import { formatBytes, type DebridReadyPlayback } from '@/lib/debridApi'
 import { forgetEdge, nearestDirectUrl, type EdgeChoice } from '@/lib/debridHost'
 import { ReadAhead, sharesMediaCache } from '@/lib/readAhead'
-import { ConvertedFeed, canFeedConverted, localStreamProvider, type LocalStream } from '@/lib/localStream'
+import { ConvertedFeed, localStreamProvider, openAppStream, type ConvertedPrefetch, type LocalStream } from '@/lib/localStream'
+import { claimPreroll, dropPreroll, peekPreroll } from '@/lib/premiumPreroll'
 import {
   convertedStreamUrl,
   detectBrowserVideoSupport,
@@ -277,35 +282,48 @@ export function DebridVideo({
   className,
   ...chrome
 }: DebridVideoProps) {
+  /** What the app loaded for this file while the viewer was on the title's page, if anything (lib/premiumPreroll). */
+  const [preroll] = useState(() => peekPreroll(playback))
   // The server is settled for the life of the file: a measurement landing
-  // mid-film mustn't swap the link under the viewer.
-  const [nearUrl] = useState(() => nearestDirectUrl(playback, edge))
+  // mid-film mustn't swap the link under the viewer. A preloaded file keeps
+  // the one its app stream reads from.
+  const [nearUrl] = useState(() => (preroll ? preroll.nearUrl : nearestDirectUrl(playback, edge)))
   /**
    * The StreamVault app's own server for this file (lib/localStream):
    * undefined while it's being asked, null on the website or when it can't.
+   * Opened already when the file was preloaded.
    */
-  const [appStreams, setAppStreams] = useState<LocalStream | null | undefined>(() => (localStreamProvider() ? undefined : null))
+  const [appStreams, setAppStreams] = useState<LocalStream | null | undefined>(
+    () => preroll?.app ?? (localStreamProvider() ? undefined : null)
+  )
+  /** The preload's app stream, until the effect below takes charge of closing it. */
+  const adoptedAppRef = useRef<LocalStream | null>(preroll?.app ?? null)
+  /** The preload's start of the app's converted stream, until the first conversion takes it. */
+  const prefetchedRef = useRef<ConvertedPrefetch | null>(preroll?.converted ?? null)
   useEffect(() => {
-    const provider = localStreamProvider()
-    if (!provider) return
+    let adopted = adoptedAppRef.current
+    adoptedAppRef.current = null
+    if (!preroll) {
+      // One still being set up for this file: the player gets on with it itself
+      dropPreroll(playback)
+    } else if (!claimPreroll(playback)) {
+      // Let go of in the moment since: start as if nothing had been loaded
+      adopted = null
+      prefetchedRef.current = null
+      if (preroll.app) setAppStreams(localStreamProvider() ? undefined : null)
+    }
+    if (adopted) {
+      const stream = adopted
+      return () => stream.close()
+    }
+    if (!localStreamProvider()) return
     let live = true
     let opened: LocalStream | null = null
-    const media = playback.media
-    const audioIndex = media ? Math.max(0, media.audioTracks.findIndex((t) => t.id === media.selectedAudio)) : 0
-    const videoCodec = media?.videoCodec ?? null
-    provider
-      .open({
-        urls: [...new Set([nearUrl, playback.directUrl].filter((u): u is string => !!u))],
-        size: playback.fileSize,
-        duration: media?.duration ?? null,
-        audioIndex,
-        videoCodec,
-      })
+    openAppStream(playback, nearUrl)
       .then((stream) => {
         opened = stream
         if (!live) return stream?.close()
-        // The conversion only helps where this browser can take the stream it makes.
-        setAppStreams(stream && stream.convertUrl && !canFeedConverted(videoCodec) ? { ...stream, convertUrl: null } : stream)
+        setAppStreams(stream)
       })
       .catch((err: unknown) => {
         console.warn('The app could not open this file — playing it from Real-Debrid', err)
@@ -315,7 +333,7 @@ export function DebridVideo({
       live = false
       opened?.close()
     }
-  }, [playback, nearUrl])
+  }, [playback, nearUrl, preroll])
   const modes = useMemo(
     () => (appStreams === undefined ? [] : planPlaybackModes(playback, detectBrowserVideoSupport(), nearUrl, appStreams)),
     [playback, nearUrl, appStreams]
@@ -409,6 +427,15 @@ export function DebridVideo({
     const timer = setTimeout(() => setSlowStart(true), SLOW_START_MS)
     return () => clearTimeout(timer)
   }, [starting, mode])
+
+  // A converted start loaded ahead of Play that no conversion took: the app's ffmpeg stops
+  useEffect(
+    () => () => {
+      prefetchedRef.current?.dispose()
+      prefetchedRef.current = null
+    },
+    []
+  )
 
   const setVideoRef = useCallback((el: HTMLVideoElement | null) => {
     videoRef.current = el
@@ -1150,11 +1177,15 @@ export function DebridVideo({
     if (!mode || mode.kind !== 'local') return
     const video = videoRef.current
     if (!video) return
+    // The first conversion may start from what was loaded on the title's page (lib/premiumPreroll)
+    const prefetched = prefetchedRef.current
+    prefetchedRef.current = null
     const feed = new ConvertedFeed(video, {
       url: mode.url,
       duration: fullDuration,
       videoCodec: feedCodec,
       onFatal: (reason) => advanceRef.current(`the app's conversion failed: ${reason}`),
+      prefetched,
     })
     feedRef.current = feed
     const at = pendingSeekRef.current ?? 0

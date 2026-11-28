@@ -33,6 +33,8 @@ interface SvNativePlugin {
   rdCaps(): Promise<{ canConvert: boolean }>
   /** Start relaying a Real-Debrid file; its addresses on the phone's own server. */
   rdOpen(options: LocalStreamRequest): Promise<OpenedStream>
+  /** A file opened ahead of Play (`preroll`) is being played: it loads ahead in full. Missing on builds older than it. */
+  rdPlay?(options: { token: string }): Promise<void>
   rdClose(options: { token: string }): Promise<void>
 }
 
@@ -81,6 +83,7 @@ export interface DesktopBridge {
   /** Premium through the app (electron/rdStream.cjs). Missing on shells older than it. */
   rdCaps?(): Promise<{ canConvert: boolean }>
   rdOpen?(request: LocalStreamRequest): Promise<OpenedStream>
+  rdPlay?(token: string): Promise<void>
   rdClose?(token: string): Promise<void>
 }
 

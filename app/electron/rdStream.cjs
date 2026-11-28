@@ -56,6 +56,15 @@ const BEHIND = 48 * MB
 const AHEAD_S = 300
 const AHEAD_MIN = 64 * MB
 const AHEAD_MAX = BUDGET - BEHIND - 32 * MB
+/**
+ * A file opened ahead of Play (src/lib/premiumPreroll.ts — the viewer is on
+ * the title's page) loads only its start: enough for Play to begin from
+ * memory, not minutes of a film that may never be watched. Play lifts it
+ * (`play`).
+ */
+const PREROLL_AHEAD_S = 30
+const PREROLL_AHEAD_MIN = 12 * MB
+const PREROLL_AHEAD_MAX = 48 * MB
 /** A connection with no first byte by now, or no byte for this long once going, is dropped and asked again. */
 const FIRST_BYTE_MS = 8000
 const QUIET_MS = 4000
@@ -112,8 +121,10 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Header
 
 /** One file being relayed. */
 class RelayFile {
-  constructor({ urls, size, duration, fetchImpl, log, pool, debug }) {
+  constructor({ urls, size, duration, fetchImpl, log, pool, debug, preroll = false }) {
     this.debug = debug || (() => {})
+    /** Opened ahead of Play: only the start is loaded until `play` (see PREROLL_AHEAD_S). */
+    this.prerolling = !!preroll
     this.urls = urls
     this.urlIndex = 0
     this.urlFailures = 0
@@ -153,7 +164,15 @@ class RelayFile {
 
   get aheadBytes() {
     const bps = this.bytesPerSecond
+    if (this.prerolling) return Math.min(PREROLL_AHEAD_MAX, Math.max(PREROLL_AHEAD_MIN, bps ? bps * PREROLL_AHEAD_S : PREROLL_AHEAD_MIN))
     return Math.min(AHEAD_MAX, Math.max(AHEAD_MIN, bps ? bps * AHEAD_S : AHEAD_MIN))
+  }
+
+  /** Play was pressed: load ahead as far as for any film. */
+  play() {
+    if (!this.prerolling) return
+    this.prerolling = false
+    this.schedule()
   }
 
   url() {
@@ -271,15 +290,16 @@ class RelayFile {
     for (let i = from; i <= to && prefetching < allowed; i++) {
       if (this.chunks.has(i) || this.carrierOf(i)) continue
       if (!this.pool.reserve(CHUNK * RUN_CHUNKS, this)) break
-      this.startRun(i)
+      // Ahead of Play, not a chunk past the window: the viewer may never press it
+      this.startRun(i, { last: this.prerolling ? to : Infinity })
       prefetching++
     }
   }
 
-  /** Load chunks from `first` on over one connection, until one that's already loaded or being loaded, or RUN_CHUNKS of them. */
-  startRun(first, { urgent = false } = {}) {
+  /** Load chunks from `first` on over one connection, until one that's already loaded or being loaded, RUN_CHUNKS of them, or chunk `last`. */
+  startRun(first, { urgent = false, last = Infinity } = {}) {
     const indices = []
-    for (let i = first; i < this.chunkCount && indices.length < RUN_CHUNKS; i++) {
+    for (let i = first; i < this.chunkCount && indices.length < RUN_CHUNKS && (i === first || i <= last); i++) {
       if (i !== first && (this.chunks.has(i) || this.carrierOf(i))) break
       indices.push(i)
     }
@@ -533,7 +553,8 @@ function createPool() {
 
 /**
  * createRdStreams({ ffmpegCandidates, fetchImpl, allowUrl, log })
- *   open({ urls, size, duration, audioIndex, videoCodec }) -> { token, canConvert }
+ *   open({ urls, size, duration, audioIndex, videoCodec, preroll }) -> { token, canConvert }
+ *   play(token) — a `preroll` file is being played: load ahead in full
  *   close(token)
  *   handle(req, res, url) -> true when the request was a relay/convert one (answered)
  *   shutdown()
@@ -562,17 +583,32 @@ function createRdStreams({ ffmpegCandidates = [], fetchImpl = globalThis.fetch, 
     return inner.then((server) => server.address().port)
   }
 
-  function open({ urls, size, duration, audioIndex, videoCodec }) {
+  function open({ urls, size, duration, audioIndex, videoCodec, preroll }) {
     const list = (Array.isArray(urls) ? urls : []).filter((u) => typeof u === 'string' && allowUrl(u))
     if (list.length === 0) throw new Error('Only Real-Debrid download links can be played through the app')
     const token = crypto.randomBytes(16).toString('hex')
     files.set(token, {
-      file: new RelayFile({ urls: list, size: Number(size) || 0, duration: Number(duration) || 0, fetchImpl, log, pool, debug }),
+      file: new RelayFile({
+        urls: list,
+        size: Number(size) || 0,
+        duration: Number(duration) || 0,
+        fetchImpl,
+        log,
+        pool,
+        debug,
+        preroll: preroll === true,
+      }),
       audioIndex: Number.isInteger(audioIndex) && audioIndex >= 0 ? audioIndex : 0,
       videoCodec: typeof videoCodec === 'string' ? videoCodec.toLowerCase() : '',
       converter: null,
     })
     return { token, canConvert: !!ffmpegPath() }
+  }
+
+  /** A file opened ahead of Play (`preroll`) is being played: it loads ahead in full from now on. */
+  function play(token) {
+    const entry = files.get(token)
+    if (entry) entry.file.play()
   }
 
   function close(token) {
@@ -672,7 +708,7 @@ function createRdStreams({ ffmpegCandidates = [], fetchImpl = globalThis.fetch, 
     if (inner) inner.then((server) => server.close()).catch(() => {})
   }
 
-  return { open, close, handle, shutdown, hasFfmpeg: () => !!ffmpegPath() }
+  return { open, play, close, handle, shutdown, hasFfmpeg: () => !!ffmpegPath() }
 }
 
 module.exports = { createRdStreams, isRealDebridDownload, CHUNK }

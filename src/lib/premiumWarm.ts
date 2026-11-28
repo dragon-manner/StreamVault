@@ -13,6 +13,10 @@
  *
  * `planPlayback` is the player's own rule for which release goes first,
  * so the one warmed is the one played.
+ *
+ * Once the answer is in, the app loads the film's start too
+ * (lib/premiumPreroll), so Play starts from memory instead of waiting on the
+ * video.
  */
 
 import { playDebridRelease, type DebridPlayback, type DebridRelease } from './debridApi'
@@ -20,6 +24,9 @@ import { detectBrowserVideoSupport, fitReleasesToConnection, rankReleasesForPlay
 import { appConvertsAudio } from './localStream'
 import { estimateConnection, knownThroughput } from './connection'
 import { findPremiumReleases, type PremiumSearchTarget } from './premiumSearch'
+import { DEFAULT_AUDIO_LANGUAGE, withAudioLanguage } from './audioLanguage'
+import { readResumePosition, resumeKey } from './playbackPosition'
+import { prerollPremium } from './premiumPreroll'
 
 /**
  * Releases tried automatically before an error is shown — each costs one
@@ -148,6 +155,8 @@ export interface WarmTarget {
   /** The releases, as the player will find them (the same shared request). */
   releases: () => Promise<DebridRelease[]>
   file: WarmFileOptions
+  /** The player's resume-point key for this title (lib/playbackPosition): the film's start is loaded from there. */
+  resumeKey?: string
   token?: string
   durationS: number
   knownDurationS?: number
@@ -157,9 +166,30 @@ export interface WarmTarget {
 }
 
 /**
+ * The warm-up's answer for a release: the one already on its way, or asked
+ * now. Null when the player is asking for it itself.
+ */
+function warmRelease(release: DebridRelease, target: WarmTarget): Promise<DebridPlayback> | null {
+  const key = warmKey(release.info_hash, target.file)
+  const held = warmed.get(key)
+  if (held && Date.now() - held.at < WARM_TTL_MS) return held.answer
+  // Play came first and is asking for it already
+  const claim = claimed.get(key)
+  if (claim && Date.now() - claim < CLAIM_MS) return null
+  const answer = playDebridRelease(release, target.token, { ...target.file, warm: true })
+  const entry = { at: Date.now(), answer }
+  warmed.set(key, entry)
+  answer.catch(() => {
+    if (warmed.get(key) === entry) warmed.delete(key)
+  })
+  return answer
+}
+
+/**
  * Get the release the player would start first ready on Real-Debrid, so
- * Play takes the answer instead of waiting for it. Never throws; does
- * nothing when that release is warm already.
+ * Play takes the answer instead of waiting for it — and then, in the app,
+ * load the film's start (lib/premiumPreroll), so Play doesn't wait on the
+ * video either. Never throws; asks nothing twice.
  */
 export async function warmPremiumPlay(target: WarmTarget): Promise<void> {
   try {
@@ -179,17 +209,13 @@ export async function warmPremiumPlay(target: WarmTarget): Promise<void> {
     })
     const first = plan.queue[0]
     if (!first) return
-    const key = warmKey(first.info_hash, target.file)
-    const held = warmed.get(key)
-    if (held && Date.now() - held.at < WARM_TTL_MS) return
-    // Play came first and is asking for it already
-    const claim = claimed.get(key)
-    if (claim && Date.now() - claim < CLAIM_MS) return
-    const answer = playDebridRelease(first, target.token, { ...target.file, warm: true })
-    const entry = { at: Date.now(), answer }
-    warmed.set(key, entry)
-    answer.catch(() => {
-      if (warmed.get(key) === entry) warmed.delete(key)
+    const answer = warmRelease(first, target)
+    if (!answer) return
+    const ready = await answer.catch(() => null)
+    // Play came meanwhile and took it: the player is loading the film itself
+    if (ready?.status !== 'ready' || !hasWarmPlayback(first, target.file)) return
+    prerollPremium(withAudioLanguage(ready, target.audioLang ?? DEFAULT_AUDIO_LANGUAGE), {
+      startAt: target.resumeKey ? readResumePosition(target.resumeKey) : null,
     })
   } catch {
     // A warm-up is a nicety: Play does it all itself when it didn't happen
@@ -248,6 +274,8 @@ export function warmPremiumTitle(target: PremiumSearchTarget, token: string | un
   return warmPremiumPlay({
     releases: () => findPremiumReleases(target, token),
     file: tv ? { season: target.season, episode: target.episode } : {},
+    // As the player keys it (DebridPlayerPane's storageKey)
+    resumeKey: resumeKey(target.imdbId || `${target.title}:${target.year ?? ''}`, tv ? target.season : undefined, tv ? target.episode : undefined),
     token,
     durationS: known ?? (tv ? 45 : 120) * 60,
     knownDurationS: known,

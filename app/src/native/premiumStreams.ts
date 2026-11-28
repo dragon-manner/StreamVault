@@ -11,19 +11,26 @@ import { SvNative, desktop, isAndroid, type OpenedStream } from './platform'
 interface Shell {
   caps(): Promise<{ canConvert: boolean }>
   open(request: LocalStreamRequest): Promise<OpenedStream>
+  play(token: string): Promise<void>
   close(token: string): Promise<void>
 }
 
 function shell(): Shell | null {
   const bridge = desktop
   if (bridge?.rdCaps && bridge.rdOpen && bridge.rdClose) {
-    const { rdCaps, rdOpen, rdClose } = bridge
-    return { caps: () => rdCaps(), open: (request) => rdOpen(request), close: (token) => rdClose(token) }
+    const { rdCaps, rdOpen, rdPlay, rdClose } = bridge
+    return {
+      caps: () => rdCaps(),
+      open: (request) => rdOpen(request),
+      play: (token) => rdPlay?.(token) ?? Promise.resolve(),
+      close: (token) => rdClose(token),
+    }
   }
   if (isAndroid) {
     return {
       caps: () => SvNative.rdCaps(),
       open: (request) => SvNative.rdOpen(request),
+      play: (token) => SvNative.rdPlay?.({ token }) ?? Promise.resolve(),
       close: (token) => SvNative.rdClose({ token }),
     }
   }
@@ -43,6 +50,7 @@ export function registerPremiumStreams(): void {
       return {
         fileUrl: opened.fileUrl,
         convertUrl: opened.convertUrl,
+        play: () => void native.play(opened.token).catch(() => {}),
         close: () => void native.close(opened.token).catch(() => {}),
       }
     },

@@ -18,10 +18,9 @@ import type { PremiumReason } from '@/lib/api'
 import AdminLoginModal from '@/components/admin/AdminLoginModal'
 import type { DebridPlayerPaneProps } from './DebridPlayerPane'
 import { ActionRow, PaneBackdrop, PremiumLoading, StatusMessage, primaryAction, secondaryAction } from './PremiumLoading'
+import { loadDebridPlayer } from './loadDebridPlayer'
 
-const DebridPlayerPane = lazy(() =>
-  import('./DebridPlayerPane').then((module) => ({ default: module.DebridPlayerPane }))
-)
+const DebridPlayerPane = lazy(() => loadDebridPlayer().then((module) => ({ default: module.DebridPlayerPane })))
 
 /** Why Premium won't play, and — `elsewhere` — what still does. */
 const NOTICES: Record<Exclude<PremiumReason, 'granted'>, { heading: string; body: string; elsewhere: string }> = {

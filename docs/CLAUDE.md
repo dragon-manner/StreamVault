@@ -284,6 +284,22 @@ session; set `mockApi.state.users` / `premiumPausedForAll` / `accessRequests` to
 accounts, and `mockApi.state.asApp = true` to play an approved account's Premium
 (as the app would).
 
+### Premium starts instantly in the app
+On a title page, Premium gets the release ready on Real-Debrid
+(`lib/premiumWarm`, `POST /debrid/warm`). In the app, once that answer is
+in, `lib/premiumPreroll` also loads the film's start, so Play starts from
+memory. It opens the file through the app's relay with `preroll: true`, and
+the relay (`rdStream.cjs` / `RdStreamServer.java`) then loads only ~30 s
+ahead. A hidden element reads the file there the way the player will (the
+start, the index, the resume point). For Dolby/DTS audio, the app's
+conversion is started and its first seconds are kept (`ConvertedPrefetch`).
+`DebridVideo` takes all of it over: `peekPreroll` while rendering, then
+`claimPreroll` in an effect, which calls the relay's `play` to lift the
+cap. One title at a time, 8 min. It's skipped on Data Saver, on cellular,
+and on the TV app. App only: Chromium doesn't share what one element loaded
+with another for Real-Debrid links (measured 2026-11-28), so on the website
+it would load the file twice.
+
 ### F1 archive
 `/f1` on the website (`src/pages/F1*.tsx`) and in the app
 (`app/src/screens/F1*.tsx`): a season's race weekends → a weekend's sessions

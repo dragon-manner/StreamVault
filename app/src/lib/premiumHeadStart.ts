@@ -12,6 +12,7 @@ import { useDebridToken } from '@/hooks/useDebridToken'
 import { getSettings } from '@app/lib/settings'
 import { startServer } from '@app/lib/startServer'
 import { fetchTitleDetails, type TitleKind } from '@app/lib/useTitle'
+import { preloadDebridPlayer } from '@/components/player/loadDebridPlayer'
 
 /*
  * Premium, ready before Play.
@@ -58,6 +59,7 @@ export function headStartPremium(queryClient: QueryClient, target: HeadStartTarg
   // Both are measured once and kept; the warm-up waits for the connection before choosing
   warmNearestEdge()
   void estimateConnection().catch(() => null)
+  preloadDebridPlayer()
 
   void (async () => {
     try {

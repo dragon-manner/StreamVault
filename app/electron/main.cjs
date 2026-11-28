@@ -455,6 +455,7 @@ function registerIpc() {
       convertUrl: canConvert ? `${SITE_ORIGIN}/_rd/${token}/convert` : null,
     }
   })
+  ipcMain.handle('sv:rd-play', (_e, token) => rdStreams.play(String(token)))
   ipcMain.handle('sv:rd-close', (_e, token) => rdStreams.close(String(token)))
 
   ipcMain.handle('sv:open-with', async (_e, filePath) => {

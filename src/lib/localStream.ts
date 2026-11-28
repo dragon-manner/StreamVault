@@ -20,11 +20,15 @@
  * there's no provider and nothing changes.
  */
 
+import type { DebridReadyPlayback } from './debridApi'
+
 export interface LocalStream {
   /** The file through the app: range requests, loaded minutes ahead. */
   fileUrl: string
   /** The file with its audio converted to AAC and the video copied — `?t=<seconds>` starts it there. Null when the app can't convert. */
   convertUrl: string | null
+  /** A file opened ahead of Play (`preroll`) is being played: the app loads it ahead in full from now on. */
+  play?(): void
   /** Done with the file: the app lets go of what it loaded. */
   close(): void
 }
@@ -39,6 +43,11 @@ export interface LocalStreamRequest {
   audioIndex: number
   /** Real-Debrid's name for the video codec ("h264", "hevc", ...), when known. */
   videoCodec: string | null
+  /**
+   * Opened ahead of Play (lib/premiumPreroll): the app loads only the film's
+   * start until `play()` — the viewer may never press Play.
+   */
+  preroll?: boolean
 }
 
 export interface LocalStreamProvider {
@@ -61,6 +70,32 @@ export function setLocalStreamProvider(next: LocalStreamProvider | null): void {
 
 export function localStreamProvider(): LocalStreamProvider | null {
   return provider
+}
+
+/**
+ * Open a ready Real-Debrid file through the app: its nearest server's link
+ * first (`nearUrl`), then the one Real-Debrid gave. Null on the website.
+ * The conversion is left out where this browser can't take what it makes.
+ */
+export async function openAppStream(
+  playback: DebridReadyPlayback,
+  nearUrl: string | null,
+  { preroll = false }: { preroll?: boolean } = {}
+): Promise<LocalStream | null> {
+  const app = provider
+  if (!app) return null
+  const media = playback.media
+  const audioIndex = media ? Math.max(0, media.audioTracks.findIndex((t) => t.id === media.selectedAudio)) : 0
+  const videoCodec = media?.videoCodec ?? null
+  const stream = await app.open({
+    urls: [...new Set([nearUrl, playback.directUrl].filter((u): u is string => !!u))],
+    size: playback.fileSize,
+    duration: media?.duration ?? null,
+    audioIndex,
+    videoCodec,
+    ...(preroll ? { preroll: true } : {}),
+  })
+  return stream && stream.convertUrl && !canFeedConverted(videoCodec) ? { ...stream, convertUrl: null } : stream
 }
 
 // ---------------------------------------------------------------------------
@@ -90,12 +125,128 @@ export function canFeedConverted(videoCodec: string | null): boolean {
 }
 
 function withStart(url: string, at: number): string {
-  const t = Math.max(0, Math.floor(at))
-  return `${url}${url.includes('?') ? '&' : '?'}t=${t}`
+  return `${url}${url.includes('?') ? '&' : '?'}t=${startSecond(at)}`
+}
+
+/** The whole second a converted stream is asked to start at. */
+function startSecond(at: number): number {
+  return Math.max(0, Math.floor(at))
 }
 
 function isAbort(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError'
+}
+
+/** One read of a converted stream. */
+interface ConvertedRead {
+  done: boolean
+  value?: Uint8Array
+}
+
+/** A converted stream being read: where it starts in the film, and its bytes. */
+interface ConvertedBody {
+  /** Seconds into the film (`X-Start-Time`), null when the app didn't say. */
+  startTime: number | null
+  read(): Promise<ConvertedRead>
+  cancel(): void
+}
+
+/**
+ * The start of the app's converted stream, loaded ahead of Play
+ * (lib/premiumPreroll): asked for at `at`, read up to `limitBytes` and then
+ * left waiting — the app's ffmpeg waits with it — until the player takes it
+ * over (`take`) and plays what's loaded at once, the rest following on the
+ * same request.
+ */
+export class ConvertedPrefetch {
+  readonly at: number
+  private readonly ctrl = new AbortController()
+  private readonly opened: Promise<ReadableStreamDefaultReader<Uint8Array> | null>
+  private chunks: Uint8Array[] = []
+  private bytes = 0
+  private startTime: number | null = null
+  /** The loading run, until it has `limitBytes` (or the stream ends, fails or is taken). */
+  private filling: Promise<void> | null = null
+  private ended = false
+  private failure: unknown = null
+  private taken = false
+
+  constructor(
+    url: string,
+    at: number,
+    private readonly limitBytes: number
+  ) {
+    this.at = startSecond(at)
+    this.opened = this.open(withStart(url, this.at))
+  }
+
+  /** Bytes loaded so far — tests. */
+  get loaded(): number {
+    return this.bytes
+  }
+
+  /**
+   * The stream, for the player: what's loaded first, then the rest as it
+   * comes. Null when it couldn't be had (the player asks afresh). Once only.
+   */
+  async take(): Promise<ConvertedBody | null> {
+    if (this.taken) return null
+    this.taken = true
+    const reader = await this.opened
+    if (!reader || this.ctrl.signal.aborted) return null
+    return {
+      startTime: this.startTime,
+      read: async () => {
+        // A read still under way lands in `chunks` first
+        if (this.chunks.length === 0 && this.filling) await this.filling
+        const next = this.chunks.shift()
+        if (next) return { done: false, value: next }
+        if (this.failure) throw this.failure
+        if (this.ended) return { done: true, value: undefined }
+        return reader.read()
+      },
+      cancel: () => this.dispose(),
+    }
+  }
+
+  /** Not wanted any more: the app's conversion stops. */
+  dispose(): void {
+    this.taken = true
+    this.chunks = []
+    this.ctrl.abort()
+  }
+
+  private async open(url: string): Promise<ReadableStreamDefaultReader<Uint8Array> | null> {
+    try {
+      const res = await fetch(url, { signal: this.ctrl.signal, cache: 'no-store' })
+      if (!res.ok || !res.body) throw new Error(`the app answered ${res.status}`)
+      const startTime = Number(res.headers.get('X-Start-Time'))
+      this.startTime = Number.isFinite(startTime) ? startTime : null
+      const reader = res.body.getReader()
+      this.filling = this.fill(reader).finally(() => {
+        this.filling = null
+      })
+      return reader
+    } catch {
+      return null
+    }
+  }
+
+  private async fill(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+    try {
+      while (!this.taken && this.bytes < this.limitBytes) {
+        const { done, value } = await reader.read()
+        if (done) {
+          this.ended = true
+          return
+        }
+        this.chunks.push(value)
+        this.bytes += value.byteLength
+      }
+    } catch (err) {
+      this.failure = err
+    }
+  }
 }
 
 /**
@@ -110,6 +261,8 @@ export class ConvertedFeed {
   private sb: SourceBuffer | null = null
   private readonly ready: Promise<void>
   private ctrl: AbortController | null = null
+  /** Loaded ahead of Play, until the first start takes it (or passes it over). */
+  private prefetched: ConvertedPrefetch | null
   /** Bumped by every (re)start: an older feed stops at its next step. */
   private generation = 0
   private destroyed = false
@@ -123,8 +276,11 @@ export class ConvertedFeed {
       videoCodec: string | null
       /** The stream can't be played (the app refused it, or the browser can't decode it). */
       onFatal: (reason: string) => void
+      /** Its start, loaded ahead of Play (lib/premiumPreroll) — used when the first start is at the same spot. */
+      prefetched?: ConvertedPrefetch | null
     }
   ) {
+    this.prefetched = opts.prefetched ?? null
     this.objectUrl = URL.createObjectURL(this.ms)
     this.ready = new Promise((resolve, reject) => {
       this.ms.addEventListener(
@@ -177,29 +333,45 @@ export class ConvertedFeed {
     this.ctrl?.abort()
     const ctrl = (this.ctrl = new AbortController())
     const live = () => generation === this.generation && !this.destroyed
+    // Loaded ahead of Play: only the first start can use it, and only at the same spot
+    const prefetched = this.prefetched
+    this.prefetched = null
+    /** Reading the stream loaded ahead of Play — it may have gone stale while it waited. */
+    let fromPrefetch = false
     try {
       await this.ready
-      if (!live()) return
+      if (!live()) {
+        prefetched?.dispose()
+        return
+      }
       if (at > 0 && Math.abs(this.video.currentTime - at) > 0.5) this.video.currentTime = at
-      const res = await fetch(withStart(this.opts.url, at), { signal: ctrl.signal, cache: 'no-store' })
-      if (!res.ok || !res.body) throw new Error(`the app answered ${res.status}`)
-      const startTime = Number(res.headers.get('X-Start-Time'))
-      if (!live()) return
+      let body = prefetched && prefetched.at === startSecond(at) ? await prefetched.take() : null
+      fromPrefetch = !!body
+      if (!body) {
+        prefetched?.dispose()
+        body = await this.request(at, ctrl.signal)
+      }
+      const reader = body
+      ctrl.signal.addEventListener('abort', () => reader.cancel(), { once: true })
+      const { startTime } = reader
+      if (!live()) {
+        reader.cancel()
+        return
+      }
       await this.idle()
       const sb = this.sourceBuffer()
       // A new stream: drop whatever of the last one was half-read, and place it at the film's time.
       if (this.ms.readyState === 'open') sb.abort()
-      sb.timestampOffset = Number.isFinite(startTime) && startTime >= 0 ? startTime : at
-      const reader = res.body.getReader()
+      sb.timestampOffset = startTime !== null && Number.isFinite(startTime) && startTime >= 0 ? startTime : at
       for (;;) {
         while (live() && this.loadedUntil() - this.video.currentTime > MAX_AHEAD_S) await sleep(WAIT_STEP_MS)
         const { done, value } = await reader.read()
         if (!live()) {
-          void reader.cancel().catch(() => {})
+          reader.cancel()
           return
         }
         if (done) break
-        await this.append(value)
+        if (value) await this.append(value)
       }
       // The end of the film: without this the element waits for more at the last frame.
       if (live() && this.ms.readyState === 'open') {
@@ -208,6 +380,11 @@ export class ConvertedFeed {
       }
     } catch (err) {
       if (!live() || isAbort(err)) return
+      // The stream loaded ahead of Play broke off (it waited while the viewer read the page): ask afresh, from here
+      if (fromPrefetch) {
+        void this.start(this.video.currentTime)
+        return
+      }
       this.opts.onFatal(err instanceof Error ? err.message : String(err))
     }
   }
@@ -216,7 +393,22 @@ export class ConvertedFeed {
     this.destroyed = true
     this.generation++
     this.ctrl?.abort()
+    this.prefetched?.dispose()
+    this.prefetched = null
     URL.revokeObjectURL(this.objectUrl)
+  }
+
+  /** The converted stream from `at`, asked of the app afresh. */
+  private async request(at: number, signal: AbortSignal): Promise<ConvertedBody> {
+    const res = await fetch(withStart(this.opts.url, at), { signal, cache: 'no-store' })
+    if (!res.ok || !res.body) throw new Error(`the app answered ${res.status}`)
+    const startTime = Number(res.headers.get('X-Start-Time'))
+    const reader = res.body.getReader()
+    return {
+      startTime: Number.isFinite(startTime) ? startTime : null,
+      read: () => reader.read(),
+      cancel: () => void reader.cancel().catch(() => {}),
+    }
   }
 
   private sourceBuffer(): SourceBuffer {

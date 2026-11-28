@@ -29,6 +29,8 @@ export function useF1HeadStart(year: number, round: number | undefined, session:
         void warmPremiumPlay({
           releases: () => source.find({ fresh: false }),
           file: { session },
+          // The player keys an F1 session's resume point by its release source
+          resumeKey: source.key,
           token,
           durationS: seconds,
           knownDurationS: seconds,
