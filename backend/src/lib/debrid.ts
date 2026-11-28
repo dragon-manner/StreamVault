@@ -670,6 +670,8 @@ export type PlaybackResult =
       /** The same transcode for each audio track, by track id — the player's Audio menu switches between them. */
       hlsAudio?: Record<string, string>
       media: DebridMediaSummary | null
+      /** Sent before Real-Debrid's media info was in (`mediaWaitMs: 0`): GET /debrid/media/:downloadId has it. */
+      mediaPending?: true
     }
 
 const PREFERRED_AUDIO_LANGUAGES = (process.env.DEBRID_PREFERRED_AUDIO_LANGS || 'eng,en')
@@ -775,43 +777,80 @@ function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | undefined
   })
 }
 
+/** Media info and Real-Debrid's transcode links, as a ready answer carries them. */
+interface MediaStreams {
+  media: DebridMediaSummary | null
+  hls: string | null
+  hlsAudio?: Record<string, string>
+}
+
+function mediaStreams(answer: { infos: DebridMediaInfos | null; links: DebridTranscodeLinks | null } | undefined): MediaStreams {
+  const infos = answer?.infos ?? null
+  const links = answer?.links ?? null
+  const media = infos ? summarizeMedia(infos) : null
+  if (infos?.modelUrl && media?.selectedAudio) {
+    const modelUrl = infos.modelUrl
+    const hls = transcodeUrl(modelUrl, media.selectedAudio, TRANSCODE_QUALITY)
+    const hlsAudio =
+      media.audioTracks.length > 1 ? Object.fromEntries(media.audioTracks.map((t) => [t.id, transcodeUrl(modelUrl, t.id, TRANSCODE_QUALITY)])) : undefined
+    return { media, hls, ...(hlsAudio ? { hlsAudio } : {}) }
+  }
+  return { media, hls: links?.apple?.original ?? null }
+}
+
+/** The bare 13-character id the /streaming endpoints take, from a download's full id. */
+function streamingIdOf(downloadId: string): string {
+  // /unrestrict returns the download id with a 3-digit host suffix
+  // ("5GTUPMTIYFBQU128"); the /streaming endpoints only accept the bare
+  // 13-character id and answer "{id} is invalid" otherwise.
+  return downloadId.length > 13 ? downloadId.slice(0, 13) : downloadId
+}
+
+/**
+ * A file's media info and transcode links, by its download's full id (a
+ * ready answer's `downloadId`) — for an answer sent without them
+ * (`mediaPending`). Waits for Real-Debrid as long as a start would; null
+ * when it had nothing in that time.
+ */
+export async function getMediaStreams(downloadId: string): Promise<MediaStreams | null> {
+  const answer = await settleWithin(fetchMediaAnswers(streamingIdOf(downloadId)), MEDIA_INFO_BUDGET_MS)
+  return answer ? mediaStreams(answer) : null
+}
+
 /**
  * Resolve the streams for one ready file. Media info and the transcode links
- * are best-effort: when they fail, or are slow (MEDIA_INFO_BUDGET_MS), the
- * direct link still plays wherever the browser can decode the file.
+ * are best-effort: when they fail, or are slow (`mediaWaitMs`, the full
+ * budget unless the caller can read the file's tracks itself), the direct
+ * link still plays wherever the browser can decode the file.
+ *
+ * `mediaWaitMs: 0` — the app, which reads the codecs and audio tracks from
+ * the file's first bytes as it loads them: the answer goes out the moment the
+ * link is ready (~2 s sooner — Real-Debrid takes 1.9-2.4 s for media info
+ * every time, measured 2026-11-28), marked `mediaPending`, with whatever was
+ * known already. The media info is still fetched, and kept: GET
+ * /debrid/media/:downloadId hands it over.
  */
-async function resolveStreams(link: string): Promise<Omit<Extract<PlaybackResult, { status: 'ready' }>, 'status' | 'torrentId' | 'fileId'>> {
+async function resolveStreams(
+  link: string,
+  mediaWaitMs = MEDIA_INFO_BUDGET_MS
+): Promise<Omit<Extract<PlaybackResult, { status: 'ready' }>, 'status' | 'torrentId' | 'fileId'>> {
   let unrestricted = unrestrictedLinks.get(link)
   if (!unrestricted) {
     unrestricted = await debridFetch<DebridUnrestricted>('/unrestrict/link', { form: { link } })
     unrestrictedLinks.set(link, unrestricted)
   }
-  // /unrestrict returns the download id with a 3-digit host suffix
-  // ("5GTUPMTIYFBQU128"); the /streaming endpoints only accept the bare
-  // 13-character id and answer "{id} is invalid" otherwise.
-  const streamingId = unrestricted.id.length > 13 ? unrestricted.id.slice(0, 13) : unrestricted.id
+  const streamingId = streamingIdOf(unrestricted.id)
 
-  let media: DebridMediaSummary | null = null
-  let hls: string | null = null
-  let hlsAudio: Record<string, string> | undefined
-
+  let streams: MediaStreams = { media: null, hls: null }
+  let mediaPending = false
   if (unrestricted.streamable === 1) {
-    const answer = await settleWithin(fetchMediaAnswers(streamingId), MEDIA_INFO_BUDGET_MS)
-    if (!answer) logger.info('Real-Debrid media info is slow — starting without it', { streamingId })
-    const infos = answer?.infos ?? null
-    const links = answer?.links ?? null
-
-    if (infos) media = summarizeMedia(infos)
-
-    if (infos?.modelUrl && media?.selectedAudio) {
-      hls = transcodeUrl(infos.modelUrl, media.selectedAudio, TRANSCODE_QUALITY)
-      if (media.audioTracks.length > 1) {
-        const modelUrl = infos.modelUrl
-        hlsAudio = Object.fromEntries(media.audioTracks.map((t) => [t.id, transcodeUrl(modelUrl, t.id, TRANSCODE_QUALITY)]))
-      }
-    } else if (links?.apple?.original) {
-      hls = links.apple.original
+    // A known answer comes back at once even with no wait (it's already settled)
+    const answer = await settleWithin(fetchMediaAnswers(streamingId), Math.min(mediaWaitMs, MEDIA_INFO_BUDGET_MS))
+    if (!answer) {
+      mediaPending = mediaWaitMs < MEDIA_INFO_BUDGET_MS
+      if (!mediaPending) logger.info('Real-Debrid media info is slow — starting without it', { streamingId })
     }
+    streams = mediaStreams(answer)
   }
 
   return {
@@ -820,9 +859,8 @@ async function resolveStreams(link: string): Promise<Omit<Extract<PlaybackResult
     mimeType: unrestricted.mimeType,
     directUrl: unrestricted.download,
     downloadId: unrestricted.id,
-    hls,
-    ...(hlsAudio ? { hlsAudio } : {}),
-    media,
+    ...streams,
+    ...(mediaPending ? { mediaPending: true } : {}),
   }
 }
 
@@ -847,6 +885,8 @@ export async function preparePlayback(params: {
   /** An F1 session: the file to play out of a torrent holding the whole weekend (see pickPlaybackFile). */
   session?: F1Session
   instantOnly?: boolean
+  /** How long to wait for media info before answering — see resolveStreams. The full budget when not given. */
+  mediaWaitMs?: number
 }): Promise<PlaybackResult> {
   let torrentId = params.torrentId
   let addedHere = false
@@ -922,7 +962,7 @@ export async function preparePlayback(params: {
     return { status: 'failed', torrentId, debridStatus: info.status, reason }
   }
 
-  const streams = await resolveStreams(link).catch((err: unknown) => {
+  const streams = await resolveStreams(link, params.mediaWaitMs).catch((err: unknown) => {
     // Gone from the account since it was remembered (deleted on Real-Debrid's
     // site): ask afresh next time rather than repeat a dead answer.
     downloadedInfo.delete(torrentId as string)
@@ -1344,9 +1384,25 @@ export async function searchMediaReleases(params: {
     : Promise.resolve([])
 
   const apibayLimit = Math.max(limit * 3, 60)
+  // What plays first is a release Real-Debrid has cached, and only Torrentio
+  // knows which those are — apibay's rows are never tagged. So once Torrentio
+  // has answered with cached releases, apibay can't change the start: its
+  // rows are taken if they're in by then, and otherwise land in the cache for
+  // the next search. Waiting for them cost every start 0.5-2.5 s (measured
+  // 2026-11-28: Torrentio 0.2-1.1 s, apibay 0.4-2.4 s).
+  const torrentioCachedFirst = torrentioKey
+    ? ((await resolveWithin(
+        Promise.race([
+          torrentioPromise.then((rows) => rows.some((r) => r.cached)),
+          Promise.all([apibayPromise, tvApibayPromise]).then(() => false),
+        ]),
+        APIBAY_WAIT_MS
+      )) ?? false)
+    : false
+  const apibayWait = torrentioCachedFirst ? 0 : Math.max(0, APIBAY_WAIT_MS - (Date.now() - startedAt))
   const [apibayEarly, tvApibayEarly] = await Promise.all([
-    resolveWithin(apibayPromise, APIBAY_WAIT_MS),
-    resolveWithin(tvApibayPromise, APIBAY_WAIT_MS),
+    resolveWithin(apibayPromise, apibayWait),
+    resolveWithin(tvApibayPromise, apibayWait),
   ])
   let apibayResults = (apibayEarly ?? []).slice(0, apibayLimit)
   let tvApibayResults = tvApibayEarly ?? []

@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test'
-import { preparePlayback, resetTorrentLookupForTests } from './debrid'
+import { getMediaStreams, preparePlayback, resetTorrentLookupForTests } from './debrid'
 
 const HASH = 'cd'.repeat(20)
 const realFetch = globalThis.fetch
@@ -67,5 +67,34 @@ describe('preparePlayback — the second start of a file', () => {
     const second = await preparePlayback({ hash: HASH })
     expect(second).toEqual(first)
     expect(calls).toEqual([])
+  })
+})
+
+describe('preparePlayback — answering before the media info (the app reads the tracks itself)', () => {
+  it('answers once the link is ready, and hands the media info over when it comes', async () => {
+    mediaDelayMs = 300
+    const started = Date.now()
+    const early = await preparePlayback({ hash: HASH, mediaWaitMs: 0 })
+    expect(Date.now() - started).toBeLessThan(200)
+    expect(early).toMatchObject({ status: 'ready', mediaPending: true, media: null, hls: null, downloadId: 'ABCDEFGHIJKLM128' })
+
+    // One media lookup, already on its way: the follow-up joins it rather than asking again
+    const streams = await getMediaStreams('ABCDEFGHIJKLM128')
+    expect(streams).toMatchObject({ media: { videoCodec: 'h264', duration: 7200 }, hls: 'https://stream.real-debrid.com/t/x/original.m3u8' })
+    expect(calls.filter((c) => c.includes('/streaming/mediaInfos/'))).toHaveLength(1)
+  })
+
+  it('still sends media info it already has, without marking it pending', async () => {
+    await preparePlayback({ hash: HASH })
+    const again = await preparePlayback({ hash: HASH, mediaWaitMs: 0 })
+    expect(again).toMatchObject({ status: 'ready', media: { videoCodec: 'h264' } })
+    expect('mediaPending' in again).toBe(false)
+  })
+
+  it('keeps the full wait for everyone else', async () => {
+    mediaDelayMs = 300
+    const answer = await preparePlayback({ hash: HASH })
+    expect(answer).toMatchObject({ status: 'ready', media: { videoCodec: 'h264' } })
+    expect('mediaPending' in answer).toBe(false)
   })
 })

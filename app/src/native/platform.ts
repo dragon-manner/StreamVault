@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import type { LocalStreamRequest } from '@/lib/localStream'
+import type { LocalStreamRequest, LocalStreamMedia } from '@/lib/localStream'
 import { getSettings } from '@app/lib/settings'
 
 /** A transfer the OS downloader (Android) or the desktop shell is running. */
@@ -84,6 +84,8 @@ export interface DesktopBridge {
   rdCaps?(): Promise<{ canConvert: boolean }>
   rdOpen?(request: LocalStreamRequest): Promise<OpenedStream>
   rdPlay?(token: string): Promise<void>
+  /** What a file opened before its tracks were known holds (src/lib/premiumMedia). Missing on shells older than it. */
+  rdConfigure?(token: string, media: LocalStreamMedia): Promise<void>
   rdClose?(token: string): Promise<void>
 }
 

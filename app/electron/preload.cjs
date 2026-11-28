@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('svDesktop', {
   rdCaps: () => ipcRenderer.invoke('sv:rd-caps'),
   rdOpen: (request) => ipcRenderer.invoke('sv:rd-open', request),
   rdPlay: (token) => ipcRenderer.invoke('sv:rd-play', token),
+  rdConfigure: (token, media) => ipcRenderer.invoke('sv:rd-configure', token, media),
   rdClose: (token) => ipcRenderer.invoke('sv:rd-close', token),
 })
 

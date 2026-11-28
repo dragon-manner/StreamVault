@@ -72,6 +72,8 @@ import { estimateConnection, knownThroughput } from '@/lib/connection'
 import { knownEdge, nearestEdge, type EdgeChoice } from '@/lib/debridHost'
 import { findPremiumReleases, type PremiumReleaseSource } from '@/lib/premiumSearch'
 import { CONNECTION_WAIT_MS, MAX_AUTO_RELEASE_ATTEMPTS, planPlayback, preferWarmed, takeWarmPlayback } from '@/lib/premiumWarm'
+import { mediaWaitOption } from '@/lib/premiumMedia'
+import { settlePendingPlayback } from '@/lib/premiumPreroll'
 import { useDebridToken } from '@/hooks/useDebridToken'
 import { useSubtitles } from '@/hooks/useSubtitles'
 import { formatPlayerTime, readResumePosition, resumeKey, saveResumePosition } from '@/lib/playbackPosition'
@@ -612,7 +614,8 @@ export function DebridPlayerPane({
           const instantOnly = rel.cached || probingRef.current
           // Got ready while the viewer was still on the title's page (lib/premiumWarm)
           const warm = instantOnly ? takeWarmPlayback(rel, episodeOpts) : null
-          const askNow = () => playDebridRelease(rel, token, { ...episodeOpts, instantOnly })
+          // In the Linux app, the link alone: the file's tracks are read from it (lib/premiumMedia)
+          const askNow = () => playDebridRelease(rel, token, { ...episodeOpts, instantOnly, ...mediaWaitOption() })
           const res = warm ? await warm.catch(askNow) : await askNow()
           const current = generationRef.current === generation
           if (res.status === 'ready') {
@@ -642,6 +645,16 @@ export function DebridPlayerPane({
           console.warn('Real-Debrid release could not start, trying another:', rel.name, err)
         }
         return { kind: 'skipped' }
+      }
+
+      /**
+       * On screen — once its tracks are known: an answer sent without them
+       * (`mediaPending`) joins the preload reading them, or has one set up now
+       * (lib/premiumPreroll), which the video then takes over.
+       */
+      const show = async (rel: DebridRelease, playback: DebridReadyPlayback) => {
+        const settled = playback.mediaPending ? await settlePendingPlayback(playback, { audioLang: audioLangRef.current, token }) : playback
+        if (generationRef.current === generation) showPlayback(rel, settled)
       }
 
       /** Each release is asked about once per run: one asked ahead (speculatively) is reused when its turn comes. */
@@ -706,7 +719,7 @@ export function DebridPlayerPane({
         }
         if (result.kind === 'ready') {
           if (result.direct || !opts.preferDirect) {
-            showPlayback(playing, result.playback)
+            await show(playing, result.playback)
             return
           }
           // Those already asked about first, then fresh ones while the attempt budget lasts.
@@ -732,12 +745,12 @@ export function DebridPlayerPane({
               settled.add(candidates[i].info_hash)
               if (generationRef.current !== generation) return
               if (candidate.kind === 'ready' && candidate.direct) {
-                showPlayback(candidates[i], candidate.playback)
+                await show(candidates[i], candidate.playback)
                 return
               }
             }
           }
-          showPlayback(playing, result.playback)
+          await show(playing, result.playback)
           return
         }
 

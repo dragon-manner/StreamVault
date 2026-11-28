@@ -300,6 +300,28 @@ and on the TV app. App only: Chromium doesn't share what one element loaded
 with another for Real-Debrid links (measured 2026-11-28), so on the website
 it would load the file twice.
 
+A cold start doesn't wait for Real-Debrid's media info either (it takes
+~2 s for every file). In the Linux app (`LocalStreamProvider.canConfigure`,
+`lib/premiumMedia`), `/debrid/play` and `/warm` are asked with
+`mediaWait: 0`: the backend answers as soon as the link is ready, marked
+`mediaPending`, and keeps fetching the media info for
+`GET /debrid/media/:downloadId`. The app opens the file through its relay at
+once and reads the codecs and audio tracks from the file's header
+(`lib/mediaHeader`: Matroska/MP4, tracks in file order, ids like
+Real-Debrid's "eng1"), racing the backend's answer. Then it tells the relay
+which track to convert (`configure`). When Play comes before the preload is
+set up, `settlePendingPlayback` joins it, or sets one up for the player
+(`forPlayer`). The relay also loads the file's last 2 MB on open (the index
+the <video> and ffmpeg read), and converts from the very start of an MKV
+with `-seekable 0`, so ffmpeg doesn't jump to the end first. Android
+doesn't have `configure` yet, so it still gets full answers. The release
+search stops waiting for apibay once Torrentio has answered with cached
+releases. Measured cold on 2026-11-28 with a local backend and real
+Real-Debrid, from search to the first playable bytes: 2.7–4.3 s. That
+removes the media-info wait (~2 s), the apibay wait (0.5–2.5 s) and
+ffmpeg's jump to the index (~1.2 s). Production adds Render's round trips
+(0.25–0.8 s each, from India). The user had seen 7–8 s there.
+
 ### F1 archive
 `/f1` on the website (`src/pages/F1*.tsx`) and in the app
 (`app/src/screens/F1*.tsx`): a season's race weekends → a weekend's sessions

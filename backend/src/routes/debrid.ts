@@ -182,6 +182,7 @@ async function playRelease(req: Request, res: Response, { warm }: { warm: boolea
     session?: unknown
     instantOnly?: unknown
     purpose?: unknown
+    mediaWait?: unknown
   }
 
   if (typeof body.hash !== 'string' || !HASH_RE.test(body.hash)) {
@@ -208,6 +209,8 @@ async function playRelease(req: Request, res: Response, { warm }: { warm: boolea
       session: isF1Session(body.session) ? body.session : undefined,
       // Getting ready ahead of Play never leaves a download running in the account
       instantOnly: warm || body.instantOnly === true,
+      // The app reads the file's tracks itself: answer once the link is ready (GET /media/:downloadId has the rest)
+      mediaWaitMs: body.mediaWait === 0 ? 0 : undefined,
     })
     if (result.status !== 'ready') {
       logger.info('Debrid release not instantly playable', {
@@ -235,6 +238,31 @@ router.post('/play', downloadRateLimiter, (req: Request, res: Response) => playR
 // ---------------------------------------------------------------------------
 
 router.post('/warm', warmRateLimiter, (req: Request, res: Response) => playRelease(req, res, { warm: true }))
+
+// ---------------------------------------------------------------------------
+// GET /debrid/media/:downloadId
+//
+// A ready file's media info (codecs, audio tracks, running time) and
+// Real-Debrid's transcode links — for an answer POST /play or /warm sent
+// without them (`mediaPending`, asked with `mediaWait: 0`). Answers
+// { media, hls, hlsAudio? }, or 404 when Real-Debrid had nothing in time.
+// ---------------------------------------------------------------------------
+
+/** A download's full id, as /unrestrict gives it: the 13-character streaming id plus a short host suffix. */
+const DOWNLOAD_ID_RE = /^[A-Za-z0-9]{13,20}$/
+
+router.get('/media/:downloadId', async (req: Request, res: Response) => {
+  const downloadId = String(req.params.downloadId)
+  if (!DOWNLOAD_ID_RE.test(downloadId)) return res.status(400).json({ error: 'A valid download id is required' })
+  try {
+    const streams = await debrid.getMediaStreams(downloadId)
+    if (!streams) return res.status(404).json({ error: 'No media info for this file yet' })
+    return res.json(streams)
+  } catch (err: unknown) {
+    logger.error('Debrid media lookup failed', { downloadId, error: errorMessage(err) })
+    return sendDebridFailure(res, err, 'Failed to read the file')
+  }
+})
 
 // ---------------------------------------------------------------------------
 // GET /debrid/play/:torrentId[?fileName=&fileIdx=&season=&episode=&session=]

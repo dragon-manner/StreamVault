@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import type { DebridReadyPlayback } from './debridApi'
-import { setLocalStreamProvider, type LocalStream, type LocalStreamProvider, type LocalStreamRequest } from './localStream'
+import {
+  setLocalStreamProvider,
+  type LocalStream,
+  type LocalStreamMedia,
+  type LocalStreamProvider,
+  type LocalStreamRequest,
+} from './localStream'
+import { matroskaFile } from './mediaHeader.fixtures'
 import {
   claimPreroll,
   dropPreroll,
@@ -9,6 +16,7 @@ import {
   peekPreroll,
   prerollPremium,
   resetPrerollForTests,
+  settlePendingPlayback,
 } from './premiumPreroll'
 
 /** Just enough of a media element for the hidden helper. */
@@ -53,7 +61,7 @@ function playback(name = 'Film.2020.1080p.mkv', media: DebridReadyPlayback['medi
 /** Let the preload's set-up (a few awaits) run. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-type FakeStream = LocalStream & { played: number; closed: number }
+type FakeStream = LocalStream & { played: number; closed: number; configured: LocalStreamMedia[] }
 
 describe('premiumPreroll', () => {
   const realDocument = globalThis.document
@@ -69,9 +77,10 @@ describe('premiumPreroll', () => {
   let gate: Promise<void>
 
   /** The app's own server (lib/localStream), as the app registers it. */
-  const provide = ({ convert = false } = {}) => {
+  const provide = ({ convert = false, configure = false } = {}) => {
     const provider: LocalStreamProvider = {
       canConvert: convert,
+      canConfigure: configure,
       async open(request) {
         opened.push(request)
         await gate
@@ -81,12 +90,20 @@ describe('premiumPreroll', () => {
           convertUrl: convert ? `https://stream-vault.site/_rd/${n}/convert` : null,
           played: 0,
           closed: 0,
+          configured: [],
           play() {
             stream.played++
           },
           close() {
             stream.closed++
           },
+          ...(configure
+            ? {
+                configure(media: LocalStreamMedia) {
+                  stream.configured.push(media)
+                },
+              }
+            : {}),
         }
         streams.push(stream)
         return stream
@@ -259,5 +276,105 @@ describe('premiumPreroll', () => {
     await settle()
     expect(streams[0].closed).toBe(1)
     expect(created).toHaveLength(0)
+  })
+
+  describe('an answer sent before Real-Debrid’s media info (the Linux app)', () => {
+    // Paterson.2016.1080p.mkv: two Russian tracks, then the English one
+    const header = matroskaFile(
+      [
+        { kind: 'video', codec: 'V_MPEG4/ISO/AVC' },
+        { kind: 'audio', codec: 'A_AAC', lang: 'rus', channels: 2 },
+        { kind: 'audio', codec: 'A_AAC', lang: 'rus', channels: 2 },
+        { kind: 'audio', codec: 'A_AAC', lang: 'eng', channels: 2 },
+      ],
+      { durationS: 7078 }
+    )
+    const pending = (): DebridReadyPlayback => ({ ...playback('Paterson.2016.1080p.mkv'), mediaPending: true })
+    let relayReads: string[]
+    let rdAsked: number
+
+    /** The app's relay serving the file's bytes; Real-Debrid's media info slow to come. */
+    const serveFile = ({ relay = true } = {}) => {
+      relayReads = []
+      rdAsked = 0
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input)
+        if (url.includes('/debrid/media/')) {
+          rdAsked++
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          return Response.json({ media: { videoCodec: 'h264', audioTracks: [], selectedAudio: null, duration: 7078 }, hls: null })
+        }
+        if (relay && url.includes('/_rd/')) {
+          const range = new Headers(init?.headers).get('Range') ?? ''
+          relayReads.push(range)
+          const [, from, to] = /bytes=(\d+)-(\d+)/.exec(range) ?? []
+          // The film goes on past the header
+          const bytes = new Uint8Array(Number(to) + 1 - Number(from))
+          bytes.set(header.slice(Number(from), Number(to) + 1))
+          return new Response(bytes, { status: 206 })
+        }
+        return new Response('not found', { status: 404 })
+      }) as typeof fetch
+    }
+
+    it('opens the file at once, reads its tracks from the first bytes, and tells the relay which to convert', async () => {
+      provide({ configure: true })
+      serveFile()
+      prerollPremium(pending(), { audioLang: 'en' })
+      const played = await settlePendingPlayback(pending(), { audioLang: 'en' })
+      expect(opened).toHaveLength(1)
+      expect(opened[0]).toMatchObject({ preroll: true, audioIndex: 0, videoCodec: null, duration: null })
+      expect(relayReads[0]).toMatch(/^bytes=0-/)
+      expect(played).toMatchObject({ mediaPending: false, media: { videoCodec: 'h264', selectedAudio: 'eng1', duration: 7078 } })
+      // The English track is the file's third: the relay converts that one
+      expect(streams[0].configured).toEqual([{ duration: 7078, audioIndex: 2, videoCodec: 'h264' }])
+      expect(rdAsked).toBe(1)
+      // Loaded ahead as for any preload, and taken by the player like one
+      expect(created.map((el) => el.kind)).toEqual(['audio'])
+      expect(peekPreroll(played)?.app).toBe(streams[0])
+      expect(claimPreroll(played)).toBe(true)
+    })
+
+    it('when Play comes first, sets the file up for the player — opened once, nothing loaded ahead', async () => {
+      provide({ configure: true })
+      serveFile()
+      const played = await settlePendingPlayback(pending(), { audioLang: 'ru' })
+      expect(opened).toHaveLength(1)
+      expect(played.media?.selectedAudio).toBe('rus1')
+      expect(created).toHaveLength(0)
+      expect(peekPreroll(played)).toEqual({ nearUrl: null, app: streams[0], converted: null })
+      // Even on a cellular connection: the viewer pressed Play
+      resetPrerollForTests()
+      connection.type = 'cellular'
+      expect((await settlePendingPlayback(pending())).media?.videoCodec).toBe('h264')
+    })
+
+    it('a player arriving mid-way joins the preload instead of opening the file again', async () => {
+      let open!: () => void
+      gate = new Promise((resolve) => (open = resolve))
+      provide({ configure: true })
+      serveFile()
+      prerollPremium(pending(), { audioLang: 'en' })
+      await settle()
+      const joining = settlePendingPlayback(pending(), { audioLang: 'en' })
+      open()
+      const played = await joining
+      expect(opened).toHaveLength(1)
+      expect(peekPreroll(played)?.app).toBe(streams[0])
+    })
+
+    it('falls back to Real-Debrid’s answer when the app can’t open the file', async () => {
+      const provider: LocalStreamProvider = { canConvert: false, canConfigure: true, open: async () => null }
+      setLocalStreamProvider(provider)
+      serveFile({ relay: false })
+      const played = await settlePendingPlayback(pending())
+      expect(rdAsked).toBe(1)
+      expect(played).toMatchObject({ mediaPending: false, media: { videoCodec: 'h264', duration: 7078 } })
+    })
+
+    it('leaves an answer that came with its media info as it is', async () => {
+      const full = playback()
+      expect(await settlePendingPlayback(full)).toBe(full)
+    })
   })
 })

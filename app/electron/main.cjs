@@ -456,6 +456,7 @@ function registerIpc() {
     }
   })
   ipcMain.handle('sv:rd-play', (_e, token) => rdStreams.play(String(token)))
+  ipcMain.handle('sv:rd-configure', (_e, token, media) => rdStreams.configure(String(token), media && typeof media === 'object' ? media : {}))
   ipcMain.handle('sv:rd-close', (_e, token) => rdStreams.close(String(token)))
 
   ipcMain.handle('sv:open-with', async (_e, filePath) => {

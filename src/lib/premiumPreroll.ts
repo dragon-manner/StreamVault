@@ -33,11 +33,13 @@
  * runs once per request.
  */
 
-import type { DebridReadyPlayback } from './debridApi'
+import { fetchDebridMedia, type DebridReadyPlayback } from './debridApi'
 import { knownEdge, nearestDirectUrl, nearestEdge, type EdgeChoice } from './debridHost'
-import { ConvertedPrefetch, localStreamProvider, openAppStream, type LocalStream } from './localStream'
+import { ConvertedPrefetch, canFeedConverted, localStreamMedia, localStreamProvider, openAppStream, type LocalStream } from './localStream'
 import { nativePlayer } from './nativePlayer'
 import { detectBrowserVideoSupport, planPlaybackModes } from './releasePlayback'
+import { DEFAULT_AUDIO_LANGUAGE, withAudioLanguage, type AudioLanguage } from './audioLanguage'
+import { resolvePendingMedia } from './premiumMedia'
 
 /**
  * A preload not played by then is let go: the viewer has moved on. As long
@@ -54,6 +56,15 @@ const CONVERTED_MAX_BYTES = 32 * 1024 * 1024
 
 interface Preroll {
   key: string
+  /** The file's link as Real-Debrid gave it — what a player still waiting on the file's tracks finds it by. */
+  directUrl: string
+  /** For a player already waiting (Play came first): set up the file and its tracks, nothing to load ahead. */
+  forPlayer: boolean
+  /** The playback with its tracks known (lib/premiumMedia), once they are; null if the preload went first. */
+  settled: Promise<DebridReadyPlayback | null>
+  settle: (playback: DebridReadyPlayback | null) => void
+  /** Stops reading the file's header and asking Real-Debrid when the preload goes. */
+  abort: AbortController
   /** Where the film starts, in seconds (a resume point), 0 from the top. */
   at: number
   /** Set up: what the player takes (the link, the app's stream, the converted start) is decided. */
@@ -73,7 +84,18 @@ let current: Preroll | null = null
 
 /** Which file of which release, with which audio track: a preroll serves only that playback. */
 function prerollKey(playback: DebridReadyPlayback): string {
-  return `${playback.directUrl}|${playback.media?.selectedAudio ?? ''}`
+  return playback.mediaPending ? `pending|${playback.directUrl}` : `${playback.directUrl}|${playback.media?.selectedAudio ?? ''}`
+}
+
+export interface PrerollOptions {
+  /** Where the film starts, in seconds (a resume point); the top when not given. */
+  startAt?: number | null
+  /** The audio language it plays in — the track picked once the file's tracks are known. */
+  audioLang?: AudioLanguage
+  /** For Real-Debrid's media info, when the answer came without it. */
+  token?: string
+  /** Play was pressed already: set the file up whatever the connection (no loading ahead to spare). */
+  forPlayer?: boolean
 }
 
 interface ConnectionHint {
@@ -98,14 +120,24 @@ export function mayPreroll(): boolean {
  * Real-Debrid — from `startAt` (a resume point) or the top, so Play starts
  * from memory. Replaces any other title's preload. Never throws.
  */
-export function prerollPremium(playback: DebridReadyPlayback, { startAt }: { startAt?: number | null } = {}): void {
+export function prerollPremium(playback: DebridReadyPlayback, { startAt, audioLang, token, forPlayer = false }: PrerollOptions = {}): void {
   try {
-    if (!mayPreroll()) return
+    if (forPlayer ? !localStreamProvider() || nativePlayer() : !mayPreroll()) return
     const key = prerollKey(playback)
-    if (current && current.key === key && !current.disposed) return
+    // The same file still waiting on its tracks counts as the same preload: they're being read already
+    if (current && !current.disposed && (current.key === key || (playback.mediaPending && current.directUrl === playback.directUrl))) return
     dispose(current)
+    let settle: (playback: DebridReadyPlayback | null) => void = () => {}
+    const settled = new Promise<DebridReadyPlayback | null>((resolve) => {
+      settle = resolve
+    })
     const entry: Preroll = {
       key,
+      directUrl: playback.directUrl,
+      forPlayer,
+      settled,
+      settle,
+      abort: new AbortController(),
       at: startAt && startAt > 0 ? startAt : 0,
       ready: false,
       disposed: false,
@@ -121,42 +153,94 @@ export function prerollPremium(playback: DebridReadyPlayback, { startAt }: { sta
       dispose(entry)
     }, PREROLL_TTL_MS)
     current = entry
-    void begin(entry, playback)
+    void begin(entry, playback, { audioLang, token })
   } catch {
     // Loading ahead is a nicety: the player loads the file itself
   }
 }
 
-async function begin(entry: Preroll, playback: DebridReadyPlayback): Promise<void> {
+async function begin(
+  entry: Preroll,
+  answer: DebridReadyPlayback,
+  { audioLang, token }: { audioLang?: AudioLanguage; token?: string }
+): Promise<void> {
   try {
     const known = knownEdge()
     const edge: EdgeChoice | undefined = known !== undefined ? known : await settleWithin(nearestEdge(), EDGE_WAIT_MS)
     if (entry.disposed) return
-    const nearUrl = nearestDirectUrl(playback, edge ?? undefined)
-    const app = await openAppStream(playback, nearUrl, { preroll: true }).catch(() => null)
+    const nearUrl = nearestDirectUrl(answer, edge ?? undefined)
+    let app = await openAppStream(answer, nearUrl, { preroll: true }).catch(() => null)
     if (entry.disposed) {
       app?.close()
       return
     }
     // The app couldn't open it: the player asks the app itself, as ever
     if (!app) return dropIfCurrent(entry)
+
+    let playback = answer
+    if (answer.mediaPending) {
+      // The file's tracks, from its first bytes (or Real-Debrid, if sooner) — lib/premiumMedia
+      const resolved = await resolvePendingMedia(answer, { fileUrl: app.fileUrl, token, signal: entry.abort.signal })
+      if (entry.disposed) {
+        app.close()
+        return
+      }
+      playback = withAudioLanguage(resolved, audioLang ?? DEFAULT_AUDIO_LANGUAGE)
+      app.configure?.(localStreamMedia(playback.media))
+      // Opened before the codec was known: the conversion only where this browser takes what it makes
+      if (app.convertUrl && !canFeedConverted(playback.media?.videoCodec ?? null)) app = { ...app, convertUrl: null }
+      entry.key = prerollKey(playback)
+    }
     entry.nearUrl = nearUrl
     entry.app = app
 
-    // What the player will play first, worked out as the player does (DebridVideo)
-    const first = planPlaybackModes(playback, detectBrowserVideoSupport(), nearUrl, app)[0]
-    if (first?.kind === 'direct' && first.viaApp) {
-      entry.helper = createHelper(entry, first.url, 'audio')
-    } else if (first?.kind === 'local') {
-      entry.converted = new ConvertedPrefetch(first.url, entry.at, convertedPreloadBytes(playback))
-    } else if (first?.kind === 'hls') {
-      // Only its player is fetched ahead: Real-Debrid's converter starts afresh with every request
-      void import('hls.js').catch(() => {})
+    // A player waiting for it takes it over at once: nothing to load ahead
+    if (!entry.forPlayer) {
+      // What the player will play first, worked out as the player does (DebridVideo)
+      const first = planPlaybackModes(playback, detectBrowserVideoSupport(), nearUrl, app)[0]
+      if (first?.kind === 'direct' && first.viaApp) {
+        entry.helper = createHelper(entry, first.url, 'audio')
+      } else if (first?.kind === 'local') {
+        entry.converted = new ConvertedPrefetch(first.url, entry.at, convertedPreloadBytes(playback))
+      } else if (first?.kind === 'hls') {
+        // Only its player is fetched ahead: Real-Debrid's converter starts afresh with every request
+        void import('hls.js').catch(() => {})
+      }
     }
     entry.ready = true
+    entry.settle(playback)
   } catch {
     dropIfCurrent(entry)
   }
+}
+
+/**
+ * An answer sent before Real-Debrid's media info (`mediaPending`), with the
+ * file's tracks — for the player, once Play is pressed. The preload already
+ * working them out for this file is joined; else one is set up for the
+ * player now (the file opened through the app, its header read), which the
+ * player then takes over like any preload. Without the app, Real-Debrid's
+ * answer. Never throws: past the budget, the tracks stay unknown.
+ */
+export async function settlePendingPlayback(
+  answer: DebridReadyPlayback,
+  { audioLang, token }: { audioLang?: AudioLanguage; token?: string } = {}
+): Promise<DebridReadyPlayback> {
+  if (!answer.mediaPending) return answer
+  const joined = pendingFor(answer)
+  if (!joined) prerollPremium(answer, { audioLang, token, forPlayer: true })
+  const entry = joined ?? pendingFor(answer)
+  const settled = entry ? await entry.settled : null
+  if (settled) return settled
+  // The app couldn't open it (or the preload was let go meanwhile): the tracks from Real-Debrid
+  const streams = answer.downloadId ? await fetchDebridMedia(answer.downloadId, token) : null
+  return withAudioLanguage({ ...answer, ...(streams ?? {}), mediaPending: false }, audioLang ?? DEFAULT_AUDIO_LANGUAGE)
+}
+
+/** The preload of this file, if one is set up or being set up. */
+function pendingFor(answer: DebridReadyPlayback): Preroll | null {
+  const entry = current
+  return entry && !entry.disposed && !entry.taken && entry.directUrl === answer.directUrl ? entry : null
 }
 
 /** The app's converted stream, loaded ahead: CONVERTED_PRELOAD_S of the film. */
@@ -209,6 +293,9 @@ function release(el: HTMLMediaElement): void {
 function dispose(entry: Preroll | null): void {
   if (!entry || entry.disposed) return
   entry.disposed = true
+  entry.abort.abort()
+  // A player waiting on its tracks asks Real-Debrid instead (settlePendingPlayback)
+  entry.settle(null)
   if (entry.timer) clearTimeout(entry.timer)
   entry.timer = null
   if (entry.helper) release(entry.helper)

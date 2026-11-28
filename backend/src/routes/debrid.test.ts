@@ -38,6 +38,7 @@ describe('debrid routes refuse guests and bad tokens', () => {
     ['GET', '/debrid/media-search?title=Inception&imdb=tt1375666'],
     ['POST', '/debrid/play'],
     ['GET', '/debrid/play/ABCDEFGH12345'],
+    ['GET', '/debrid/media/ABCDEFGHIJKLM128'],
     ['GET', '/debrid/subtitles?imdb=tt1375666&type=movie'],
     ['GET', '/debrid/subtitles/file/12345'],
     ['DELETE', '/debrid/torrents/ABCDEFGH12345'],

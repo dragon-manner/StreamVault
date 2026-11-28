@@ -27,6 +27,7 @@ import { findPremiumReleases, type PremiumSearchTarget } from './premiumSearch'
 import { DEFAULT_AUDIO_LANGUAGE, withAudioLanguage } from './audioLanguage'
 import { readResumePosition, resumeKey } from './playbackPosition'
 import { prerollPremium } from './premiumPreroll'
+import { mediaWaitOption } from './premiumMedia'
 
 /**
  * Releases tried automatically before an error is shown — each costs one
@@ -176,7 +177,8 @@ function warmRelease(release: DebridRelease, target: WarmTarget): Promise<Debrid
   // Play came first and is asking for it already
   const claim = claimed.get(key)
   if (claim && Date.now() - claim < CLAIM_MS) return null
-  const answer = playDebridRelease(release, target.token, { ...target.file, warm: true })
+  // In the Linux app, the link alone: the app reads the file's tracks itself (lib/premiumMedia)
+  const answer = playDebridRelease(release, target.token, { ...target.file, warm: true, ...mediaWaitOption() })
   const entry = { at: Date.now(), answer }
   warmed.set(key, entry)
   answer.catch(() => {
@@ -214,8 +216,12 @@ export async function warmPremiumPlay(target: WarmTarget): Promise<void> {
     const ready = await answer.catch(() => null)
     // Play came meanwhile and took it: the player is loading the film itself
     if (ready?.status !== 'ready' || !hasWarmPlayback(first, target.file)) return
-    prerollPremium(withAudioLanguage(ready, target.audioLang ?? DEFAULT_AUDIO_LANGUAGE), {
+    const audioLang = target.audioLang ?? DEFAULT_AUDIO_LANGUAGE
+    prerollPremium(withAudioLanguage(ready, audioLang), {
       startAt: target.resumeKey ? readResumePosition(target.resumeKey) : null,
+      // An answer without its media info: the preload reads the tracks, then picks this language's
+      audioLang,
+      token: target.token,
     })
   } catch {
     // A warm-up is a nicety: Play does it all itself when it didn't happen

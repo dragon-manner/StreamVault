@@ -66,6 +66,19 @@ export interface DebridReadyPlayback {
   /** The same transcode for each audio track, by track id — to switch language. Missing from an older backend. */
   hlsAudio?: Record<string, string>
   media: DebridMediaSummary | null
+  /**
+   * Sent the moment the link was ready, before Real-Debrid's media info
+   * (asked with `mediaWait: 0`): the app reads the tracks from the file
+   * itself (lib/premiumMedia), or fetchDebridMedia has them.
+   */
+  mediaPending?: boolean
+}
+
+/** A file's media info and Real-Debrid's transcode links (GET /debrid/media/:downloadId). */
+export interface DebridMediaStreams {
+  media: DebridMediaSummary | null
+  hls: string | null
+  hlsAudio?: Record<string, string>
 }
 
 export type DebridPlayback =
@@ -199,6 +212,12 @@ export interface PlayReleaseOptions {
    * rate limit, so looking around doesn't use up the plays.
    */
   warm?: boolean
+  /**
+   * 0: answer as soon as the link is ready, without Real-Debrid's media info
+   * (~2 s) — for the app, which reads the file's tracks itself
+   * (lib/premiumMedia). The answer comes back `mediaPending` when it had none.
+   */
+  mediaWait?: 0
 }
 
 /**
@@ -225,9 +244,26 @@ export async function playDebridRelease(
       session: opts.session,
       instantOnly: opts.warm || opts.instantOnly,
       purpose: opts.purpose,
+      mediaWait: opts.mediaWait,
     }),
   })
   return handleResponse(res)
+}
+
+/**
+ * The media info and transcode links of a file sent `mediaPending`, by its
+ * download id — null when Real-Debrid had none in time (or the backend is
+ * older than this). Never throws.
+ */
+export async function fetchDebridMedia(downloadId: string, token?: string, signal?: AbortSignal): Promise<DebridMediaStreams | null> {
+  try {
+    const res = await fetch(`${API_BASE}/debrid/media/${encodeURIComponent(downloadId)}`, { headers: authHeaders(token), signal })
+    if (!res.ok) return null
+    const body = (await res.json()) as DebridMediaStreams
+    return body && typeof body === 'object' && 'media' in body ? body : null
+  } catch {
+    return null
+  }
 }
 
 /** Check on a release that was still downloading. */

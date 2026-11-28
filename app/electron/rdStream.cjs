@@ -65,6 +65,14 @@ const AHEAD_MAX = BUDGET - BEHIND - 32 * MB
 const PREROLL_AHEAD_S = 30
 const PREROLL_AHEAD_MIN = 12 * MB
 const PREROLL_AHEAD_MAX = 48 * MB
+/**
+ * The end of the file, loaded as soon as it's opened, alongside the start: a
+ * Matroska file's index (Cues, Tags) and many an MP4's `moov` are there, and
+ * whatever opens the file — the <video>, or ffmpeg jumping to a resume point —
+ * reads it before the first frame. Asked for only then, it's one more wait
+ * for Real-Debrid's first byte (~1 s from India, measured 2026-11-28).
+ */
+const TAIL_BYTES = 2 * MB
 /** A connection with no first byte by now, or no byte for this long once going, is dropped and asked again. */
 const FIRST_BYTE_MS = 8000
 const QUIET_MS = 4000
@@ -166,6 +174,15 @@ class RelayFile {
     const bps = this.bytesPerSecond
     if (this.prerolling) return Math.min(PREROLL_AHEAD_MAX, Math.max(PREROLL_AHEAD_MIN, bps ? bps * PREROLL_AHEAD_S : PREROLL_AHEAD_MIN))
     return Math.min(AHEAD_MAX, Math.max(AHEAD_MIN, bps ? bps * AHEAD_S : AHEAD_MIN))
+  }
+
+  /** Load the file's end now (TAIL_BYTES), over a connection of its own. */
+  loadTail() {
+    if (this.closed || !this.size || this.chunkCount < 4) return
+    const first = Math.floor(Math.max(0, this.size - TAIL_BYTES) / CHUNK)
+    if (this.chunks.has(first) || this.carrierOf(first)) return
+    // Urgent: the window's prefetching leaves it be, as for a chunk a reader waits on
+    this.startRun(first, { urgent: true })
   }
 
   /** Play was pressed: load ahead as far as for any film. */
@@ -555,6 +572,7 @@ function createPool() {
  * createRdStreams({ ffmpegCandidates, fetchImpl, allowUrl, log })
  *   open({ urls, size, duration, audioIndex, videoCodec, preroll }) -> { token, canConvert }
  *   play(token) — a `preroll` file is being played: load ahead in full
+ *   configure(token, { duration, audioIndex, videoCodec }) — what a file opened before its tracks were known holds
  *   close(token)
  *   handle(req, res, url) -> true when the request was a relay/convert one (answered)
  *   shutdown()
@@ -602,6 +620,7 @@ function createRdStreams({ ffmpegCandidates = [], fetchImpl = globalThis.fetch, 
       videoCodec: typeof videoCodec === 'string' ? videoCodec.toLowerCase() : '',
       converter: null,
     })
+    files.get(token).file.loadTail()
     return { token, canConvert: !!ffmpegPath() }
   }
 
@@ -609,6 +628,23 @@ function createRdStreams({ ffmpegCandidates = [], fetchImpl = globalThis.fetch, 
   function play(token) {
     const entry = files.get(token)
     if (entry) entry.file.play()
+  }
+
+  /**
+   * What a file opened before its tracks were known turned out to hold (the
+   * window reads them from its first bytes, src/lib/mediaHeader.ts): the
+   * audio track to convert, the video codec, and the running time — which
+   * sizes how far ahead it loads.
+   */
+  function configure(token, { duration, audioIndex, videoCodec } = {}) {
+    const entry = files.get(token)
+    if (!entry) return
+    if (Number.isInteger(audioIndex) && audioIndex >= 0) entry.audioIndex = audioIndex
+    if (typeof videoCodec === 'string' && videoCodec) entry.videoCodec = videoCodec.toLowerCase()
+    if (Number(duration) > 0 && !entry.file.duration) {
+      entry.file.duration = Number(duration)
+      entry.file.schedule()
+    }
   }
 
   function close(token) {
@@ -634,9 +670,16 @@ function createRdStreams({ ffmpegCandidates = [], fetchImpl = globalThis.fetch, 
     if (entry.converter) entry.converter.kill('SIGKILL')
     const port = await innerPort()
     const hevc = entry.videoCodec === 'hevc' || entry.videoCodec === 'h265'
+    // From the very start of a Matroska file, ffmpeg needn't look at its end:
+    // read as a stream, it skips the jump to the index there (Tags, Cues) —
+    // the conversion's first output 0.1-0.3 s in, not 1.2-1.5 s (measured on
+    // Real-Debrid files, 2026-11-28). A jump needs the index; an MP4 may keep
+    // its `moov` at the end — both read the file as ever.
+    const asStream = at === 0 && entry.file.urls.some((u) => /\.(mkv|webm)$/i.test(new URL(u).pathname))
     const args = [
       '-nostdin', '-hide_banner', '-loglevel', 'error',
       ...(at > 0 ? ['-ss', String(at), '-noaccurate_seek'] : []),
+      ...(asStream ? ['-seekable', '0'] : []),
       '-i', `http://127.0.0.1:${port}/${token}`,
       // The stream
       '-map', '0:v:0', '-map', `0:a:${entry.audioIndex}?`,
@@ -708,7 +751,7 @@ function createRdStreams({ ffmpegCandidates = [], fetchImpl = globalThis.fetch, 
     if (inner) inner.then((server) => server.close()).catch(() => {})
   }
 
-  return { open, play, close, handle, shutdown, hasFfmpeg: () => !!ffmpegPath() }
+  return { open, play, configure, close, handle, shutdown, hasFfmpeg: () => !!ffmpegPath() }
 }
 
 module.exports = { createRdStreams, isRealDebridDownload, CHUNK }

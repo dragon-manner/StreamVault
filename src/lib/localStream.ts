@@ -20,7 +20,7 @@
  * there's no provider and nothing changes.
  */
 
-import type { DebridReadyPlayback } from './debridApi'
+import type { DebridMediaSummary, DebridReadyPlayback } from './debridApi'
 
 export interface LocalStream {
   /** The file through the app: range requests, loaded minutes ahead. */
@@ -29,8 +29,17 @@ export interface LocalStream {
   convertUrl: string | null
   /** A file opened ahead of Play (`preroll`) is being played: the app loads it ahead in full from now on. */
   play?(): void
+  /** What a file opened before its tracks were known holds (lib/premiumMedia) — where the app can be told. */
+  configure?(media: LocalStreamMedia): void
   /** Done with the file: the app lets go of what it loaded. */
   close(): void
+}
+
+/** A file's tracks, as the app's server needs them: what it converts, and how far ahead it loads. */
+export interface LocalStreamMedia {
+  duration: number | null
+  audioIndex: number
+  videoCodec: string | null
 }
 
 export interface LocalStreamRequest {
@@ -53,7 +62,22 @@ export interface LocalStreamRequest {
 export interface LocalStreamProvider {
   /** The app can convert Dolby/DTS audio (it has ffmpeg) — not just relay the file. */
   readonly canConvert: boolean
+  /**
+   * A file can be opened before its tracks are known and told them after
+   * (`LocalStream.configure`) — so a start needn't wait for Real-Debrid's
+   * media info (lib/premiumMedia). The Linux app; not Android's (yet).
+   */
+  readonly canConfigure?: boolean
   open(request: LocalStreamRequest): Promise<LocalStream | null>
+}
+
+/** The audio track and codecs of `media`, as the app's server takes them. */
+export function localStreamMedia(media: DebridMediaSummary | null): LocalStreamMedia {
+  return {
+    duration: media?.duration ?? null,
+    audioIndex: media ? Math.max(0, media.audioTracks.findIndex((t) => t.id === media.selectedAudio)) : 0,
+    videoCodec: media?.videoCodec ?? null,
+  }
 }
 
 /** Whether the app this runs in converts Dolby/DTS audio itself (false on the website). */
@@ -84,13 +108,11 @@ export async function openAppStream(
 ): Promise<LocalStream | null> {
   const app = provider
   if (!app) return null
-  const media = playback.media
-  const audioIndex = media ? Math.max(0, media.audioTracks.findIndex((t) => t.id === media.selectedAudio)) : 0
-  const videoCodec = media?.videoCodec ?? null
+  const { duration, audioIndex, videoCodec } = localStreamMedia(playback.media)
   const stream = await app.open({
     urls: [...new Set([nearUrl, playback.directUrl].filter((u): u is string => !!u))],
     size: playback.fileSize,
-    duration: media?.duration ?? null,
+    duration,
     audioIndex,
     videoCodec,
     ...(preroll ? { preroll: true } : {}),
