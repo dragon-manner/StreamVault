@@ -11,7 +11,7 @@ import { useSettings } from '@app/lib/settings'
 import { TitleBar } from '@app/components/shell/TitleBar'
 import { TabBar } from '@app/components/shell/TabBar'
 import { WindowStrip, useFramelessClass } from '@app/components/shell/WindowControls'
-import { UpdateBanner } from '@app/components/UpdateBanner'
+import { UpdatePrompt } from '@app/components/UpdatePrompt'
 import { Welcome } from '@app/screens/Welcome'
 import { HomeScreen } from '@app/screens/HomeScreen'
 import { HoverPreviewLayer } from '@app/components/HoverPreview'
@@ -118,7 +118,7 @@ export function App() {
             </Suspense>
           </main>
           {!fullscreen && <TabBar />}
-          {!fullscreen && <UpdateBanner />}
+          {!fullscreen && <UpdatePrompt />}
         </DislikesProvider>
       </FavoritesProvider>
     </MotionConfig>
