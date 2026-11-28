@@ -13,9 +13,9 @@ resources:
 # Org: dragon-manner (the GitHub account)
 images:
   - name: ghcr.io/dragon-manner/streamvault-frontend
-    newTag: sha-b2fb778  # Replaced by GitOps workflow with sha-<commit>
+    newTag: sha-1b28825  # Replaced by GitOps workflow with sha-<commit>
   - name: ghcr.io/dragon-manner/streamvault-backend
-    newTag: sha-b2fb778  # Replaced by GitOps workflow with sha-<commit>
+    newTag: sha-1b28825  # Replaced by GitOps workflow with sha-<commit>
 
 # ── Patches ─────────────────────────────────────────────────────
 patches:
