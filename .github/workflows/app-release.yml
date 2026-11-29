@@ -5,18 +5,16 @@ name: "App Release (Android, Linux, Windows)"
 # GitHub Release tagged app-v<version>. The installed apps check these releases
 # and offer the update.
 #
-# Runs on every push to main that changes the app or the site code it's built
-# from, so the app never falls behind the website. Version: major.minor from
+# Not every push is a release (each one is an update prompt in every installed
+# app): a push to main releases once RELEASE_EVERY commits have gone in since
+# the last release (bots' commits — the gitops image tags, Dependabot — don't
+# count). Any other time, start it by hand: Actions → App Release → Run
+# workflow, or `gh workflow run app-release.yml`. Version: major.minor from
 # app/package.json, patch = this workflow's run number (1.0.<run>).
 
 on:
   push:
     branches: [main]
-    paths:
-      - "app/**"
-      - "src/**"
-      - "package-lock.json"
-      - ".github/workflows/app-release.yml"
   # Pull requests build both apps (no release) so a broken build shows up before merge
   pull_request:
     paths:
@@ -33,6 +31,8 @@ concurrency:
 
 env:
   NODE_VERSION: "24"
+  # A push to main releases once this many commits have gone in since the last release
+  RELEASE_EVERY: "30"
 
 jobs:
   version:
@@ -41,18 +41,39 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.v.outputs.version }}
+      # Whether the apps are built: always for a pull request (no release) or a run started by hand; a push once it's due
+      build: ${{ steps.due.outputs.build }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - id: v
         run: |
           base=$(node -p "require('./app/package.json').version.split('.').slice(0,2).join('.')")
           echo "version=${base}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+      - id: due
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "push" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last=$(git describe --tags --match 'app-v*' --abbrev=0 2>/dev/null || true)
+          count=$(git log --no-merges --format='%an' ${last:+"$last"..}HEAD | grep -vc '\[bot\]' || true)
+          echo "${count} commits since ${last:-the first release} (a release every ${RELEASE_EVERY})"
+          if [ "${count:-0}" -ge "$RELEASE_EVERY" ]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No release: ${count} of ${RELEASE_EVERY} commits since ${last:-the first release}. Run the workflow by hand to release now."
+          fi
 
   android:
     name: "Android APK"
     needs: version
+    if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -132,6 +153,7 @@ jobs:
   linux:
     name: "Linux packages"
     needs: version
+    if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -169,6 +191,7 @@ jobs:
   windows:
     name: "Windows installer"
     needs: version
+    if: needs.version.outputs.build == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -219,7 +242,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          fetch-depth: 50
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -244,7 +267,9 @@ jobs:
             echo "**Windows:** download \`StreamVault-Setup-${APP_VERSION}.exe\` and run it (SmartScreen: More info → Run anyway). It updates itself."
             echo
             echo "### Changes"
-            git log --no-merges --pretty='- %s' -n 15 -- app src
+            # Everything since the last release (a release gathers ~30 commits)
+            last=$(git describe --tags --match 'app-v*' --abbrev=0 2>/dev/null || true)
+            git log --no-merges --pretty='- %s' ${last:+"$last"..}HEAD -n 40 -- app src
           } > notes.md
           gh release create "app-v${APP_VERSION}" dist-release/* \
             --title "StreamVault ${APP_VERSION}" \

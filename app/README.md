@@ -59,7 +59,9 @@ app/
   play back through a local server that answers range requests, so seeking
   works with no connection; "Open with…" hands a file to VLC & co.
 - **Updates.** `.github/workflows/app-release.yml` publishes `app-v1.0.<run>`
-  on every push to `main` that touches `app/` or `src/`. The app compares its
+  once 30 commits have gone into `main` since the last release (bots' commits
+  don't count), or when it's run by hand (`gh workflow run app-release.yml`) —
+  not on every push: each release is an update prompt for everyone. The app compares its
   version with the newest `app-v*` release and offers it: Android opens the
   APK installer, the AppImage swaps itself, and Windows runs the new
   installer silently over the old one (`/S --updated --force-run`), which
