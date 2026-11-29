@@ -383,6 +383,16 @@ site, the relay in `src/lib/appSignIn.ts`. `stream-vault.site/apk` (vercel.json)
 redirects to the newest APK for Downloader. Force TV mode in a desktop browser
 with `localStorage['sv-tv'] = '1'`.
 
+Tablets use the same trick: the app's layouts switch at Tailwind's `lg`
+(1024 CSS px), and many tablets are ~960 wide in landscape (1920x1200 at
+density 2), so they got the phone layout stretched (header and tab bar took
+half the height). `MainActivity.isTablet` (screen size LARGE+, not
+`smallestScreenWidthDp`, which subtracts the bars: 568 on such a tablet) turns
+on the wide viewport, and `app/src/native/tabletLayout.ts` lays a landscape
+tablet out 1024 wide (scale ~0.94) and puts it back to device-width in
+portrait, where the phone layout suits it. Checked on the emulator with
+`adb shell wm size 1920x1200` + `wm density 320` (and `1200x1920`).
+
 ### Protected Routes
 Admin pages guard themselves rather than being wrapped in a route element —
 the page needs to render the login modal in place when the token is missing or

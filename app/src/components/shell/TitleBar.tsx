@@ -4,7 +4,7 @@ import { useAuth0 } from '@auth0/auth0-react'
 import { motion } from 'framer-motion'
 import { ChevronLeft, Download, Search, Zap } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { desktop } from '@app/native/platform'
+import { desktop, isAndroid } from '@app/native/platform'
 import { useDownloads } from '@app/downloads/store'
 import { useScrolled } from '@app/lib/hooks'
 import { spring } from '@app/lib/motion'
@@ -102,7 +102,7 @@ export function TitleBar() {
       <button
         onClick={() => navigate('/search')}
         aria-label="Search"
-        title="Search (Ctrl K)"
+        title={isAndroid ? 'Search' : 'Search (Ctrl K)'}
         className={cn(
           'group flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-full bg-fill text-[14px] text-label-2 transition-colors hover:bg-[rgb(118_118_128/0.32)] xl:w-[240px] xl:justify-start xl:px-3.5 2xl:w-[300px]',
           pathname === '/search' && 'text-white/80'
@@ -110,7 +110,8 @@ export function TitleBar() {
       >
         <Search className="h-4 w-4 shrink-0" strokeWidth={2.2} />
         <span className="hidden flex-1 text-left xl:inline">Search</span>
-        <kbd className="hidden font-sans text-[12px] text-label-3 xl:inline">Ctrl K</kbd>
+        {/* A tablet has no keyboard to press it on */}
+        {!isAndroid && <kbd className="hidden font-sans text-[12px] text-label-3 xl:inline">Ctrl K</kbd>}
       </button>
 
       <IconLink to="/downloads" label="Downloads" active={pathname === '/downloads'}>

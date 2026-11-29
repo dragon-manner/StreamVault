@@ -11,6 +11,7 @@ import { markAppRequests } from '@app/native/clientHeader'
 import { detectTv, isAndroid, isDesktop } from '@app/native/platform'
 import { startTvMode } from '@app/tv/tvRemote'
 import { registerNativePlayer } from '@app/native/nativePlayer'
+import { fitTabletLayout } from '@app/native/tabletLayout'
 import './app.css'
 
 markAppRequests()
@@ -19,6 +20,8 @@ document.documentElement.classList.add(isAndroid ? 'sv-android' : isDesktop ? 's
 registerPremiumStreams()
 // A TV (Android TV / Google TV) gets the remote-driven, big-screen app: settled before the first render
 if (await detectTv()) startTvMode()
+// A tablet in landscape gets the wide layout
+fitTabletLayout()
 // Android (phone, tablet, TV): Premium plays in Android's own player
 registerNativePlayer()
 
