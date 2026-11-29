@@ -21,6 +21,7 @@
  */
 
 import type { DebridMediaSummary, DebridReadyPlayback } from './debridApi'
+import { nativePlayer } from './nativePlayer'
 
 export interface LocalStream {
   /** The file through the app: range requests, loaded minutes ahead. */
@@ -80,8 +81,13 @@ export function localStreamMedia(media: DebridMediaSummary | null): LocalStreamM
   }
 }
 
-/** Whether the app this runs in converts Dolby/DTS audio itself (false on the website). */
+/**
+ * Whether the app this runs in plays Dolby/DTS audio itself (false on the
+ * website): it converts it (Linux, Windows), or Android's own player decodes
+ * it (lib/nativePlayer) — either way the audio track of the viewer's language.
+ */
 export function appConvertsAudio(): boolean {
+  if (nativePlayer()) return true
   return !!provider?.canConvert && canFeedConverted(null)
 }
 

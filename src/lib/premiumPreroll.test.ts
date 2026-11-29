@@ -8,6 +8,7 @@ import {
   type LocalStreamRequest,
 } from './localStream'
 import { matroskaFile } from './mediaHeader.fixtures'
+import { setNativePlayer } from './nativePlayer'
 import {
   claimPreroll,
   dropPreroll,
@@ -137,6 +138,7 @@ describe('premiumPreroll', () => {
   afterEach(() => {
     resetPrerollForTests()
     setLocalStreamProvider(null)
+    setNativePlayer(null)
     Object.assign(globalThis, { document: realDocument, HTMLVideoElement: realVideo, MediaSource: realMediaSource, fetch: realFetch })
     Object.defineProperty(globalThis, 'navigator', { value: realNavigator, configurable: true, writable: true })
   })
@@ -276,6 +278,47 @@ describe('premiumPreroll', () => {
     await settle()
     expect(streams[0].closed).toBe(1)
     expect(created).toHaveLength(0)
+  })
+
+  describe('where Android’s own player plays (the Android app)', () => {
+    const native = () => setNativePlayer({ play: async () => ({ positionS: 0, durationS: 0, ended: false }) })
+
+    it('opens the file through the app ahead of Play with no hidden element: the app’s server loads its start itself', async () => {
+      provide({ convert: true })
+      native()
+      const film = playback('Film.2020.1080p.WEB-DL.DDP5.1.mkv')
+      prerollPremium(film)
+      await settle()
+      expect(opened).toHaveLength(1)
+      expect(opened[0]).toMatchObject({ preroll: true, urls: [film.directUrl] })
+      expect(created).toEqual([])
+      expect(peekPreroll(film)).toMatchObject({ nearUrl: null, app: { fileUrl: streams[0].fileUrl }, converted: null })
+      expect(claimPreroll(film)).toBe(true)
+      expect(streams[0].played).toBe(1)
+    })
+
+    it('doesn’t read the tracks of an answer sent without them: the player does, and takes the preload over as it is', async () => {
+      provide()
+      native()
+      let asked = 0
+      globalThis.fetch = (async (_input: string | URL | Request) => {
+        asked++
+        return new Response('not found', { status: 404 })
+      }) as typeof fetch
+      const film: DebridReadyPlayback = { ...playback(), mediaPending: true }
+      prerollPremium(film)
+      await settle()
+      expect(asked).toBe(0)
+      expect(await settlePendingPlayback(film)).toBe(film)
+      expect(peekPreroll(film)?.app?.fileUrl).toBe(streams[0].fileUrl)
+    })
+
+    it('still loads nothing on a cellular connection', () => {
+      provide()
+      native()
+      connection.type = 'cellular'
+      expect(mayPreroll()).toBe(false)
+    })
   })
 
   describe('an answer sent before Real-Debrid’s media info (the Linux app)', () => {

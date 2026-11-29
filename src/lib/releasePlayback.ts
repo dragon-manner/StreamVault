@@ -14,6 +14,7 @@
 
 import { parseTorrentQuality, isImaxRelease, type DebridRelease, type DebridReadyPlayback } from './debridApi'
 import { DEFAULT_AUDIO_LANGUAGE, releaseLanguageRank, type AudioLanguage } from './audioLanguage'
+import { nativePlayer } from './nativePlayer'
 
 export type ReleaseVideoCodec = 'avc' | 'hevc' | 'av1'
 
@@ -115,8 +116,14 @@ function resolutionRank(name: string): number {
 
 let cachedSupport: BrowserVideoSupport | null = null
 
-/** Probe which non-H.264 codecs this browser can decode (via MSE, which is what hls.js needs too). */
+/**
+ * Probe which non-H.264 codecs this browser can decode (via MSE, which is
+ * what hls.js needs too). In the Android app, Premium plays in Android's own
+ * player (lib/nativePlayer): what the device's chip decodes, as it said.
+ */
 export function detectBrowserVideoSupport(): BrowserVideoSupport {
+  const native = nativePlayer()?.support
+  if (native) return native
   if (cachedSupport) return cachedSupport
   const canPlay = (type: string) => {
     try {

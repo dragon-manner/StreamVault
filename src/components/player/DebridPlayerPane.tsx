@@ -357,7 +357,7 @@ export function DebridPlayerPane({
   const [resumeToast, setResumeToast] = useState(false)
   /** The current file has shown its first frame. */
   const [videoStarted, setVideoStarted] = useState(false)
-  /** The TV app's own player couldn't play this file: the page's player does (lib/nativePlayer). */
+  /** Android's own player couldn't play this file: the page's player does (lib/nativePlayer). */
   const [nativeFailed, setNativeFailed] = useState(false)
   /** Real-Debrid's download server nearest this viewer — measured while the release is found (lib/debridHost). */
   const [edge, setEdge] = useState<EdgeChoice | undefined>(() => knownEdge())
@@ -1254,7 +1254,7 @@ export function DebridPlayerPane({
   const videoKey = `${activeRelease?.info_hash ?? ''}:${playback.directUrl}:${playNonce}`
   const episodeOrSubtitle = mediaType === 'tv' && season !== undefined && episode !== undefined ? `S${season} · E${episode}` : subtitle
 
-  // The TV app: the film plays in Android's own player, which a TV's chip keeps up with
+  // The Android app: the film plays in Android's own player (lib/nativePlayer), read through the app's relay
   const native = nativePlayer()
   if (native && !nativeFailed) {
     return (

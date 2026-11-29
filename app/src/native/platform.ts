@@ -23,11 +23,11 @@ interface SvNativePlugin {
   installApk(options: { path: string }): Promise<{ needsPermission?: boolean }>
   setImmersive(options: { enabled: boolean }): Promise<void>
   freeSpace(): Promise<{ bytes: number }>
-  /** What the device is (MainActivity.isTv). Missing on builds older than the TV app. */
-  device?(): Promise<{ tv: boolean }>
+  /** What the device is (MainActivity.isTv), and which pictures its chip decodes. Missing on builds older than the TV app. */
+  device?(): Promise<{ tv: boolean; hevc?: boolean; av1?: boolean }>
   /** Raise the on-screen keyboard for the focused field (a TV's remote doesn't always). */
   showKeyboard?(): Promise<void>
-  /** TV: play a Premium file in Android's own player; answers where it got to (src/lib/nativePlayer.ts). */
+  /** Play a Premium file in Android's own player (phone, tablet, TV); answers where it got to (src/lib/nativePlayer.ts). */
   playNative?(request: import('@/lib/nativePlayer').NativePlayRequest): Promise<import('@/lib/nativePlayer').NativePlayResult>
   /** Premium through the app (RdStreamServer.java): whether it can convert audio (it has ffmpeg). */
   rdCaps(): Promise<{ canConvert: boolean }>
@@ -125,6 +125,13 @@ export const SvNative = registerPlugin<SvNativePlugin>('SvNative')
  */
 export let isTv = false
 
+/**
+ * Which pictures this Android device's chip decodes (SvNativePlugin.device):
+ * what Android's own player can play (src/lib/nativePlayer). Null off Android,
+ * or when the device didn't say. Settled by detectTv().
+ */
+export let deviceVideo: { hevc: boolean; av1: boolean } | null = null
+
 /** Ask Android once at start. `localStorage['sv-tv'] = '1'` turns TV mode on anywhere (testing on a desktop). */
 export async function detectTv(): Promise<boolean> {
   try {
@@ -140,9 +147,10 @@ export async function detectTv(): Promise<boolean> {
   try {
     const answer = await Promise.race([
       SvNative.device?.() ?? Promise.resolve({ tv: false }),
-      new Promise<{ tv: boolean }>((resolve) => setTimeout(() => resolve({ tv: false }), 1500)),
+      new Promise<{ tv: boolean; hevc?: boolean; av1?: boolean }>((resolve) => setTimeout(() => resolve({ tv: false }), 1500)),
     ])
     isTv = !!answer?.tv
+    if (typeof answer?.hevc === 'boolean') deviceVideo = { hevc: answer.hevc, av1: !!answer.av1 }
   } catch {
     isTv = false
   }

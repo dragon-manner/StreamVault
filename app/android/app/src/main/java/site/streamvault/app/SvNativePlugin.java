@@ -381,16 +381,38 @@ public class SvNativePlugin extends Plugin {
         });
     }
 
-    /** What this device is: a TV gets the remote-driven layout (app/src/tv/). */
+    /**
+     * What this device is: a TV gets the remote-driven layout (app/src/tv/).
+     * And which pictures its chip decodes, for Android's own player
+     * (PlayerActivity): HEVC by any decoder, AV1 only in hardware (in
+     * software it's too heavy for most phones at 1080p).
+     */
     @PluginMethod
     public void device(PluginCall call) {
         JSObject result = new JSObject();
         result.put("tv", MainActivity.isTv(getContext()));
+        boolean hevc = false;
+        boolean av1 = false;
+        try {
+            for (android.media.MediaCodecInfo info : new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+                if (info.isEncoder()) continue;
+                boolean hardwareAv1 = false;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) hardwareAv1 = info.isHardwareAccelerated();
+                for (String type : info.getSupportedTypes()) {
+                    if ("video/hevc".equalsIgnoreCase(type)) hevc = true;
+                    if ("video/av01".equalsIgnoreCase(type) && hardwareAv1) av1 = true;
+                }
+            }
+        } catch (RuntimeException e) {
+            // Unknown: the page's own probe decides
+        }
+        result.put("hevc", hevc);
+        result.put("av1", av1);
         call.resolve(result);
     }
 
     /**
-     * TV: play a Premium file in Android's own player (TvPlayerActivity) and
+     * Play a Premium file in Android's own player (PlayerActivity) and
      * answer, once the viewer is back, where it got to. Subtitles come as
      * WebVTT text (the app has the cues already) and are kept in a file for it.
      */
@@ -404,22 +426,22 @@ public class SvNativePlugin extends Plugin {
             call.reject("Bad urls");
             return;
         }
-        Intent intent = new Intent(getContext(), TvPlayerActivity.class);
-        intent.putExtra(TvPlayerActivity.EXTRA_URLS, urls.toArray(new String[0]));
-        intent.putExtra(TvPlayerActivity.EXTRA_CONVERTED_URL, call.getString("convertedUrl"));
-        intent.putExtra(TvPlayerActivity.EXTRA_TITLE, call.getString("title", ""));
-        intent.putExtra(TvPlayerActivity.EXTRA_SUBTITLE, call.getString("subtitle"));
+        Intent intent = new Intent(getContext(), PlayerActivity.class);
+        intent.putExtra(PlayerActivity.EXTRA_URLS, urls.toArray(new String[0]));
+        intent.putExtra(PlayerActivity.EXTRA_CONVERTED_URL, call.getString("convertedUrl"));
+        intent.putExtra(PlayerActivity.EXTRA_TITLE, call.getString("title", ""));
+        intent.putExtra(PlayerActivity.EXTRA_SUBTITLE, call.getString("subtitle"));
         Double startS = call.getDouble("startS");
-        intent.putExtra(TvPlayerActivity.EXTRA_START_MS, startS == null ? 0L : Math.round(startS * 1000));
-        intent.putExtra(TvPlayerActivity.EXTRA_AUDIO_LANG, call.getString("audioLang"));
+        intent.putExtra(PlayerActivity.EXTRA_START_MS, startS == null ? 0L : Math.round(startS * 1000));
+        intent.putExtra(PlayerActivity.EXTRA_AUDIO_LANG, call.getString("audioLang"));
         String vtt = call.getString("subtitlesVtt");
-        File subs = new File(getContext().getCacheDir(), "tv-player-subtitles.vtt");
+        File subs = new File(getContext().getCacheDir(), "player-subtitles.vtt");
         if (subs.exists()) subs.delete();
         if (vtt != null && !vtt.isEmpty()) {
             try (java.io.FileOutputStream out = new java.io.FileOutputStream(subs)) {
                 out.write(vtt.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                intent.putExtra(TvPlayerActivity.EXTRA_SUBS_PATH, subs.getAbsolutePath());
-                intent.putExtra(TvPlayerActivity.EXTRA_SUBS_LANG, call.getString("subtitlesLang"));
+                intent.putExtra(PlayerActivity.EXTRA_SUBS_PATH, subs.getAbsolutePath());
+                intent.putExtra(PlayerActivity.EXTRA_SUBS_LANG, call.getString("subtitlesLang"));
             } catch (IOException e) {
                 // Plays without them
             }
@@ -432,10 +454,10 @@ public class SvNativePlugin extends Plugin {
         if (call == null) return;
         JSObject answer = new JSObject();
         Intent data = result.getData();
-        answer.put("positionS", data == null ? 0 : data.getLongExtra(TvPlayerActivity.RESULT_POSITION_MS, 0) / 1000.0);
-        answer.put("durationS", data == null ? 0 : data.getLongExtra(TvPlayerActivity.RESULT_DURATION_MS, 0) / 1000.0);
-        answer.put("ended", data != null && data.getBooleanExtra(TvPlayerActivity.RESULT_ENDED, false));
-        String error = data == null ? null : data.getStringExtra(TvPlayerActivity.RESULT_ERROR);
+        answer.put("positionS", data == null ? 0 : data.getLongExtra(PlayerActivity.RESULT_POSITION_MS, 0) / 1000.0);
+        answer.put("durationS", data == null ? 0 : data.getLongExtra(PlayerActivity.RESULT_DURATION_MS, 0) / 1000.0);
+        answer.put("ended", data != null && data.getBooleanExtra(PlayerActivity.RESULT_ENDED, false));
+        String error = data == null ? null : data.getStringExtra(PlayerActivity.RESULT_ERROR);
         if (error != null) answer.put("error", error);
         call.resolve(answer);
     }

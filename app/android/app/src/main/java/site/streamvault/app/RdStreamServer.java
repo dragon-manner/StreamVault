@@ -55,6 +55,10 @@ import java.util.regex.Pattern;
  *     decodes Dolby audio; Real-Debrid's own conversion re-encodes the whole
  *     film, live and far away.
  *
+ * Android's own player (PlayerActivity) reads the relayed file too: the app
+ * opens it ahead of Play (`preroll`, and warm() loads its start and index
+ * before anyone asks), so the film starts from memory.
+ *
  * Only Real-Debrid download links are relayed (and, in a debug build, the
  * emulator's view of the development machine), each behind a random token.
  */
@@ -108,10 +112,14 @@ final class RdStreamServer {
     RdStreamServer(Context context, boolean allowTestHosts) {
         this.context = context.getApplicationContext();
         this.allowTestHosts = allowTestHosts;
-        ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
-        long memoryClassMb = am != null ? am.getMemoryClass() : 192;
         // The film is kept on the Java heap: at most a third of what this app may use, never over 160 MB.
-        this.budget = Math.max(48, Math.min(160, memoryClassMb / 3)) * MB;
+        // (The app asks for a large heap: Android's own player holds its buffer on the same heap.)
+        long heapMb = Runtime.getRuntime().maxMemory() / MB;
+        if (heapMb <= 0 || heapMb > 4096) {
+            ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            heapMb = am != null ? am.getMemoryClass() : 192;
+        }
+        this.budget = Math.max(48, Math.min(160, heapMb / 3)) * MB;
     }
 
     void start() throws IOException {
@@ -181,6 +189,7 @@ final class RdStreamServer {
         entry.audioIndex = Math.max(0, audioIndex);
         entry.videoCodec = videoCodec == null ? "" : videoCodec.toLowerCase(Locale.ROOT);
         files.put(token.toString(), entry);
+        entry.file.warm();
         return token.toString();
     }
 
@@ -402,6 +411,24 @@ final class RdStreamServer {
             schedule();
         }
 
+        /**
+         * Before any reader asks: the file's last 2 MB — the index a player
+         * reads right after the header (Matroska's Cues, an MP4's moov at the
+         * end), one more round trip to Real-Debrid before the first frame —
+         * and, for a file opened ahead of Play, its start. So Play plays from
+         * memory whichever player reads it: the web view's, or Android's own
+         * (PlayerActivity), which asks for nothing until it's on screen.
+         */
+        synchronized void warm() {
+            if (closed || size <= 0) return;
+            int last = chunkCount() - 1;
+            int first = Math.max(1, last - 1);
+            if (first <= last && !chunks.containsKey(first) && carrierOf(first) == null) {
+                startRun(first, false, last).tail = true;
+            }
+            if (prerolling) schedule();
+        }
+
         private int chunkCount() {
             return (int) ((size + CHUNK - 1) / CHUNK);
         }
@@ -416,7 +443,8 @@ final class RdStreamServer {
                 return Math.min(Math.min(PREROLL_AHEAD_MAX, budget / 3), Math.max(PREROLL_AHEAD_MIN, wanted));
             }
             long max = budget - BEHIND - 16 * MB;
-            long wanted = size > 0 && duration > 0 ? (long) (size / duration * AHEAD_S) : AHEAD_MIN;
+            // The running time unknown (the file opened before Real-Debrid's media info): as far as memory allows
+            long wanted = size > 0 && duration > 0 ? (long) (size / duration * AHEAD_S) : max;
             return Math.min(max, Math.max(AHEAD_MIN, wanted));
         }
 
@@ -484,7 +512,7 @@ final class RdStreamServer {
             int to = (int) Math.min(chunkCount() - 1, (pos + aheadBytes()) / CHUNK);
 
             for (Run run : new ArrayList<>(runs)) {
-                if (!run.urgent && !run.preempted && (run.next < from - 1 || run.next > to + RUN_CHUNKS)) preempt(run);
+                if (!run.urgent && !run.tail && !run.preempted && (run.next < from - 1 || run.next > to + RUN_CHUNKS)) preempt(run);
             }
 
             List<Integer> waited = new ArrayList<>(waiting.keySet());
@@ -506,7 +534,7 @@ final class RdStreamServer {
             int live = 0;
             int urgentNow = 0;
             for (Run r : runs) {
-                if (r.preempted) continue;
+                if (r.preempted || r.tail) continue;
                 if (r.urgent) urgentNow++;
                 else live++;
             }
@@ -523,12 +551,12 @@ final class RdStreamServer {
             }
         }
 
-        private void startRun(int first, boolean urgent) {
-            startRun(first, urgent, Integer.MAX_VALUE);
+        private Run startRun(int first, boolean urgent) {
+            return startRun(first, urgent, Integer.MAX_VALUE);
         }
 
         /** Chunks from `first` on over one connection: up to RUN_CHUNKS of them, not past `last` (bar the first). */
-        private void startRun(int first, boolean urgent, int last) {
+        private Run startRun(int first, boolean urgent, int last) {
             Run run = new Run();
             run.urgent = urgent;
             run.next = first;
@@ -540,6 +568,7 @@ final class RdStreamServer {
             for (int i : run.indices) claimed.put(i, run);
             runs.add(run);
             loaders.execute(() -> load(run));
+            return run;
         }
 
         private void load(Run run) {
@@ -765,6 +794,8 @@ final class RdStreamServer {
         volatile boolean preempted;
         volatile HttpURLConnection conn;
         boolean urgent;
+        /** The file's last chunks, loaded on open (warm): kept going wherever the film is. */
+        boolean tail;
         long startedAt;
     }
 

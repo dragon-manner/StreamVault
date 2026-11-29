@@ -49,6 +49,11 @@ app/
   phone signs in at `stream-vault.site/activate`; links that would open a
   browser show a QR code instead. Try it on a desktop with
   `localStorage['sv-tv'] = '1'`.
+- **Premium on Android plays in Android's own player** (ExoPlayer,
+  `android/…/PlayerActivity.java`, on phones, tablets and TVs): the picture on
+  the chip, every sound (FFmpeg's decoder for Dolby/DTS where the device has
+  none), the file read through the app's relay (`RdStreamServer`), opened and
+  warmed on the title page. See "Premium on Android" in the root CLAUDE.md.
 - **Offline downloads** are Premium: the app finds a release the way the
   Premium player does, asks Real-Debrid for the direct file, and hands it to
   Android's DownloadManager (or the desktop shell's resumable downloader). Files

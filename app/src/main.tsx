@@ -18,10 +18,9 @@ markAppRequests()
 document.documentElement.classList.add(isAndroid ? 'sv-android' : isDesktop ? 'sv-desktop' : 'sv-web')
 registerPremiumStreams()
 // A TV (Android TV / Google TV) gets the remote-driven, big-screen app: settled before the first render
-if (await detectTv()) {
-  startTvMode()
-  registerNativePlayer()
-}
+if (await detectTv()) startTvMode()
+// Android (phone, tablet, TV): Premium plays in Android's own player
+registerNativePlayer()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

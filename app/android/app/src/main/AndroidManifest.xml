@@ -3,6 +3,7 @@
 
     <application
         android:allowBackup="false"
+        android:largeHeap="true"
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@mipmap/ic_launcher"
@@ -46,7 +47,7 @@
 
         <!-- TV: Premium in Android's own player (the web view can't keep up on a TV's chip) -->
         <activity
-            android:name=".TvPlayerActivity"
+            android:name=".PlayerActivity"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:theme="@style/AppTheme.NoActionBar"
             android:screenOrientation="sensorLandscape"

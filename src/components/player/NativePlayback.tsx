@@ -2,11 +2,40 @@ import { useEffect, useRef, useState } from 'react'
 import { Play } from 'lucide-react'
 import type { DebridReadyPlayback } from '@/lib/debridApi'
 import { nearestDirectUrl, type EdgeChoice } from '@/lib/debridHost'
+import { openAppStream, type LocalStream } from '@/lib/localStream'
 import { toWebVtt, type NativePlayer, type NativePlayResult } from '@/lib/nativePlayer'
+import { claimPreroll, dropPreroll, peekPreroll } from '@/lib/premiumPreroll'
 import type { PlayerSubtitles } from '@/hooks/useSubtitles'
 
 /** How long to wait for the remembered subtitles to load before starting without them. */
 const SUBTITLES_WAIT_MS = 2500
+
+/** What Android's player reads, best first, and the app's stream to close when done. */
+interface Sources {
+  urls: string[]
+  stream: LocalStream | null
+}
+
+/**
+ * The file's links for Android's player: the app's relay first — the one
+ * opened on the title's page ahead of Play when there is one (its start and
+ * index already in memory: lib/premiumPreroll), else opened now — then the
+ * nearest Real-Debrid server, then the link it gave.
+ */
+async function openSources(playback: DebridReadyPlayback, edge: EdgeChoice | undefined): Promise<Sources> {
+  const taken = peekPreroll(playback)
+  const near = taken ? taken.nearUrl : nearestDirectUrl(playback, edge)
+  let stream: LocalStream | null
+  if (taken?.app && claimPreroll(playback)) {
+    stream = taken.app
+  } else {
+    // Not opened twice: a preload still being set up for it goes
+    dropPreroll(playback)
+    stream = await openAppStream(playback, near).catch(() => null)
+  }
+  const urls = [stream?.fileUrl, near, playback.directUrl].filter((u, i, all): u is string => !!u && all.indexOf(u) === i)
+  return { urls, stream }
+}
 
 interface NativePlaybackProps {
   player: NativePlayer
@@ -29,10 +58,11 @@ interface NativePlaybackProps {
 }
 
 /**
- * The TV app's Premium: the file plays in Android's own player
- * (lib/nativePlayer), and this stands behind it — starting it once the
- * remembered subtitles are in, saving where the film got to when the viewer
- * comes back, then the next episode or back to the details.
+ * The Android app's Premium: the file plays in Android's own player
+ * (lib/nativePlayer), and this stands behind it — opening the file through
+ * the app's relay, starting the player once the remembered subtitles are
+ * in, saving where the film got to when the viewer comes back, then the
+ * next episode or back to the details.
  */
 export function NativePlayback({
   player,
@@ -53,12 +83,21 @@ export function NativePlayback({
   const [stopped, setStopped] = useState<{ at: number } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const launchedFor = useRef(-1)
+  const sources = useRef<Promise<Sources> | null>(null)
   const subtitlesSettled = (subtitles.status !== 'loading' && !subtitles.loadingTrack) || waited
 
   useEffect(() => {
     const timer = setTimeout(() => setWaited(true), SUBTITLES_WAIT_MS)
-    return () => clearTimeout(timer)
-  }, [])
+    // The file is opened (or the preload taken over) at once, while the subtitles load
+    sources.current ??= openSources(playback, edge)
+    return () => {
+      clearTimeout(timer)
+      // Done with the film: the app lets go of what it loaded
+      void sources.current?.then(({ stream }) => stream?.close())
+      sources.current = null
+    }
+    // One file per mount (the parent keys it by the file)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The latest props, for the answer that comes back minutes later
   const latest = useRef({ onProgress, onNext, onDone, onFailed })
@@ -67,21 +106,22 @@ export function NativePlayback({
   useEffect(() => {
     if (!subtitlesSettled || launchedFor.current === attempt) return
     launchedFor.current = attempt
-    const near = nearestDirectUrl(playback, edge)
-    const urls = [near, playback.directUrl].filter((u, i, all): u is string => !!u && all.indexOf(u) === i)
     const from = stopped?.at ?? startAt
     const vtt = subtitles.language && subtitles.track ? toWebVtt(subtitles.track, subtitles.delay) : undefined
-    void player
-      .play({
-        urls,
-        convertedUrl: playback.hls,
-        title,
-        subtitle,
-        startS: from,
-        audioLang: audioLanguage,
-        subtitlesVtt: vtt,
-        subtitlesLang: subtitles.language ?? undefined,
-      })
+    sources.current ??= openSources(playback, edge)
+    void sources.current
+      .then(({ urls }) =>
+        player.play({
+          urls,
+          convertedUrl: playback.hls,
+          title,
+          subtitle,
+          startS: from,
+          audioLang: audioLanguage,
+          subtitlesVtt: vtt,
+          subtitlesLang: subtitles.language ?? undefined,
+        })
+      )
       .then((result: NativePlayResult) => {
         const { onProgress, onNext, onDone, onFailed } = latest.current
         if (result.durationS > 0) onProgress(result.positionS, result.durationS)
@@ -96,7 +136,7 @@ export function NativePlayback({
         if (result.ended && onNext) onNext()
         else onDone?.()
       })
-      .catch((err: unknown) => latest.current.onFailed(err instanceof Error ? err.message : 'The TV player didn’t start'))
+      .catch((err: unknown) => latest.current.onFailed(err instanceof Error ? err.message : 'The player didn’t start'))
     // Started once per attempt; later changes (a cue loading, the edge) don't restart the film
   }, [subtitlesSettled, attempt]) // eslint-disable-line react-hooks/exhaustive-deps
 

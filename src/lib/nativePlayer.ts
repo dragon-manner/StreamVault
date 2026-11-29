@@ -1,19 +1,29 @@
 /**
- * Playing Premium in the device's own video player — the TV app only.
+ * Playing Premium in the device's own video player — the Android app
+ * (phones, tablets, TVs).
  *
- * On a TV the web view can't keep up with a film: it draws every frame
- * through the GPU and, for Dolby/DTS files, the app converts the audio on
- * the TV's CPU. The TV app registers Android's own player here
- * (app/src/native/nativePlayer.ts → TvPlayerActivity), and the Premium
+ * Android's web view is a poor film player: it decodes no Dolby/DTS sound
+ * (so those files went through Real-Debrid's conversion of the whole film,
+ * minutes before the first frame), keeps ~10 s loaded (stalling whenever
+ * Real-Debrid's server sits), and on a TV draws every frame through the
+ * GPU. The Android app registers Android's own player here
+ * (app/src/native/nativePlayer.ts → PlayerActivity: ExoPlayer, with
+ * FFmpeg's decoder for the sounds the device has none for), and the Premium
  * player hands it the file instead of playing it in the page
- * (components/player/NativePlayback). Nothing registers on the website,
- * a phone or a computer, which play as before.
+ * (components/player/NativePlayback) — through the app's relay, opened on
+ * the title's page ahead of Play (lib/premiumPreroll), so it starts from
+ * memory. Nothing registers on the website or a computer, which play as
+ * before.
+ *
+ * So where it's registered, every sound plays as it is (appConvertsAudio)
+ * and the pictures that play are the chip's (detectBrowserVideoSupport).
  */
 
+import type { BrowserVideoSupport } from './releasePlayback'
 import type { SubtitleTrack } from './subtitles'
 
 export interface NativePlayRequest {
-  /** The file's links, best first (the nearest Real-Debrid server, then the one it gave). */
+  /** The file's links, best first (the app's relay, the nearest Real-Debrid server, then the one it gave). */
   urls: string[]
   /** Real-Debrid's conversion (HLS, H.264 + AAC): for when the file's audio can't play. */
   convertedUrl: string | null
@@ -38,12 +48,14 @@ export interface NativePlayResult {
 }
 
 export interface NativePlayer {
+  /** Which pictures the device decodes; unknown: what the web view says. */
+  support?: BrowserVideoSupport
   play(request: NativePlayRequest): Promise<NativePlayResult>
 }
 
 let current: NativePlayer | null = null
 
-/** Called by the TV app at startup. */
+/** Called by the Android app at startup. */
 export function setNativePlayer(player: NativePlayer | null): void {
   current = player
 }

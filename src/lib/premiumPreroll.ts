@@ -26,11 +26,15 @@
  * element loaded with another for these links (measured 2026-11-28), and
  * a page can't read Real-Debrid's bytes itself (no CORS).
  *
+ * Where Android's own player plays (the Android app: lib/nativePlayer) no
+ * hidden element is needed: the app's server loads the film's start and its
+ * index on its own as it opens the file (RdStreamServer.warm), and the
+ * player reads the file through it.
+ *
  * The preload is only for the title the viewer is looking at: one title at
  * a time (the latest), for a few minutes. It never runs on Data Saver or a
- * cellular connection, or in the TV app (Android's own player plays there).
- * Real-Debrid's own conversion (HLS) is never loaded ahead: its converter
- * runs once per request.
+ * cellular connection. Real-Debrid's own conversion (HLS) is never loaded
+ * ahead: its converter runs once per request.
  */
 
 import { fetchDebridMedia, type DebridReadyPlayback } from './debridApi'
@@ -106,11 +110,11 @@ interface ConnectionHint {
 /**
  * Whether loading ahead is welcome here: in the app (its own server holds
  * what's loaded), not on Data Saver or a cellular connection (the viewer may
- * never press Play), and not where Android's own player plays (the TV app).
+ * never press Play).
  */
 export function mayPreroll(): boolean {
   if (typeof document === 'undefined' || typeof navigator === 'undefined') return false
-  if (!localStreamProvider() || nativePlayer()) return false
+  if (!localStreamProvider()) return false
   const connection = (navigator as Navigator & { connection?: ConnectionHint }).connection
   return !connection?.saveData && connection?.type !== 'cellular'
 }
@@ -177,8 +181,10 @@ async function begin(
     // The app couldn't open it: the player asks the app itself, as ever
     if (!app) return dropIfCurrent(entry)
 
+    // Android's own player reads the file's tracks itself, and the app's server loads its start and index on open
+    const native = !!nativePlayer()
     let playback = answer
-    if (answer.mediaPending) {
+    if (answer.mediaPending && !native) {
       // The file's tracks, from its first bytes (or Real-Debrid, if sooner) — lib/premiumMedia
       const resolved = await resolvePendingMedia(answer, { fileUrl: app.fileUrl, token, signal: entry.abort.signal })
       if (entry.disposed) {
@@ -195,7 +201,7 @@ async function begin(
     entry.app = app
 
     // A player waiting for it takes it over at once: nothing to load ahead
-    if (!entry.forPlayer) {
+    if (!entry.forPlayer && !native) {
       // What the player will play first, worked out as the player does (DebridVideo)
       const first = planPlaybackModes(playback, detectBrowserVideoSupport(), nearUrl, app)[0]
       if (first?.kind === 'direct' && first.viaApp) {
@@ -226,7 +232,8 @@ export async function settlePendingPlayback(
   answer: DebridReadyPlayback,
   { audioLang, token }: { audioLang?: AudioLanguage; token?: string } = {}
 ): Promise<DebridReadyPlayback> {
-  if (!answer.mediaPending) return answer
+  // Android's own player reads the tracks as it opens the file (lib/nativePlayer)
+  if (!answer.mediaPending || nativePlayer()) return answer
   const joined = pendingFor(answer)
   if (!joined) prerollPremium(answer, { audioLang, token, forPlayer: true })
   const entry = joined ?? pendingFor(answer)

@@ -295,8 +295,8 @@ start, the index, the resume point). For Dolby/DTS audio, the app's
 conversion is started and its first seconds are kept (`ConvertedPrefetch`).
 `DebridVideo` takes all of it over: `peekPreroll` while rendering, then
 `claimPreroll` in an effect, which calls the relay's `play` to lift the
-cap. One title at a time, 8 min. It's skipped on Data Saver, on cellular,
-and on the TV app. App only: Chromium doesn't share what one element loaded
+cap. One title at a time, 8 min. It's skipped on Data Saver and on
+cellular. App only: Chromium doesn't share what one element loaded
 with another for Real-Debrid links (measured 2026-11-28), so on the website
 it would load the file twice.
 
@@ -313,14 +313,40 @@ which track to convert (`configure`). When Play comes before the preload is
 set up, `settlePendingPlayback` joins it, or sets one up for the player
 (`forPlayer`). The relay also loads the file's last 2 MB on open (the index
 the <video> and ffmpeg read), and converts from the very start of an MKV
-with `-seekable 0`, so ffmpeg doesn't jump to the end first. Android
-doesn't have `configure` yet, so it still gets full answers. The release
+with `-seekable 0`, so ffmpeg doesn't jump to the end first. The release
 search stops waiting for apibay once Torrentio has answered with cached
 releases. Measured cold on 2026-11-28 with a local backend and real
 Real-Debrid, from search to the first playable bytes: 2.7–4.3 s. That
 removes the media-info wait (~2 s), the apibay wait (0.5–2.5 s) and
 ffmpeg's jump to the index (~1.2 s). Production adds Render's round trips
 (0.25–0.8 s each, from India). The user had seen 7–8 s there.
+
+### Premium on Android plays in Android's own player
+On every Android device (phone, tablet, TV) Premium plays in ExoPlayer
+(`PlayerActivity.java`, started by `SvNative.playNative` from
+`components/player/NativePlayback`; `lib/nativePlayer` is registered by
+`app/src/native/nativePlayer.ts`), not the web view. The web view decodes no
+Dolby/DTS sound, so those files went through Real-Debrid's conversion of the
+whole film (2–3 min before the first frame on the user's tablet), and it
+keeps ~10 s loaded, stalling until a jump ahead whenever Real-Debrid's server
+sits. ExoPlayer decodes the picture on the chip (HEVC too; `SvNative.device`
+reports HEVC/AV1 decoders → `detectBrowserVideoSupport`) and every sound:
+the device's decoder first, else Media3's FFmpeg decoder
+(`org.jellyfin.media3:media3-ffmpeg-decoder`, AC-3/E-AC-3/TrueHD/DTS — so
+Media3 stays on 1.9.x to match it). So `appConvertsAudio()` is true there
+and nothing is converted. It reads the file through the app's relay first
+(then the nearest Real-Debrid server, the link it gave, and Real-Debrid's
+conversion only for a picture the chip can't decode). The title page's
+preload opens it (`preroll`; no hidden element: `RdStreamServer.warm` loads
+the start and the last 2 MB on open) and `NativePlayback` claims it. Answers
+are asked with `mediaWait: 0` (ExoPlayer reads the tracks itself;
+`settlePendingPlayback` passes them through). A player stuck loading 8 s
+mid-film asks again from where it is (the jump the user used to do by hand).
+The app asks for a large heap: the relay (≤160 MB) and ExoPlayer's buffer
+(≤96 MB) share it. Measured on the phone emulator, preloaded, 1080p HEVC +
+E-AC-3 5.1: first frame 1.1–1.25 s after Play, sound on
+`ffmpegLavc60.3.100-eac3`. A resume point isn't preloaded (only the start).
+If ExoPlayer can't play at all, the page's player takes over (`nativeFailed`).
 
 ### F1 archive
 `/f1` on the website (`src/pages/F1*.tsx`) and in the app

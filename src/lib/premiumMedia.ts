@@ -14,8 +14,9 @@
  * with its index at the end, a file the header reader doesn't know.
  *
  * Only where the app's relay can be told a file's tracks after opening it
- * (LocalStreamProvider.canConfigure — the Linux app). Elsewhere every
- * answer carries its media info, as before.
+ * (LocalStreamProvider.canConfigure — the Linux app), and where Android's
+ * own player plays (lib/nativePlayer), which reads them from the file as it
+ * opens it. Elsewhere every answer carries its media info, as before.
  */
 
 import { fetchDebridMedia, type DebridMediaStreams, type DebridMediaSummary, type DebridReadyPlayback } from './debridApi'
@@ -29,7 +30,7 @@ export const PENDING_MEDIA_BUDGET_MS = 6000
 
 /** Whether this app reads a file's tracks itself, so a start needn't wait for Real-Debrid's media info. */
 export function readsTracksItself(): boolean {
-  return !!localStreamProvider()?.canConfigure && !nativePlayer()
+  return !!nativePlayer() || !!localStreamProvider()?.canConfigure
 }
 
 /** What to ask POST /debrid/play and /warm for: the link alone, where the app reads the tracks itself. */

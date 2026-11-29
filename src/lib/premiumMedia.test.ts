@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import type { DebridMediaStreams, DebridMediaSummary, DebridReadyPlayback } from './debridApi'
 import { setLocalStreamProvider, type LocalStreamProvider } from './localStream'
+import { setNativePlayer } from './nativePlayer'
 import { mediaWaitOption, readsTracksItself, resolvePendingMedia } from './premiumMedia'
 
 const answer: DebridReadyPlayback = {
@@ -88,7 +89,10 @@ describe('resolvePendingMedia', () => {
 })
 
 describe('mediaWaitOption', () => {
-  afterEach(() => setLocalStreamProvider(null))
+  afterEach(() => {
+    setLocalStreamProvider(null)
+    setNativePlayer(null)
+  })
 
   it('asks for the link alone only where the app can be told a file’s tracks after opening it', () => {
     expect(readsTracksItself()).toBe(false)
@@ -97,6 +101,13 @@ describe('mediaWaitOption', () => {
     setLocalStreamProvider(android)
     expect(mediaWaitOption()).toEqual({})
     setLocalStreamProvider({ ...android, canConfigure: true })
+    expect(mediaWaitOption()).toEqual({ mediaWait: 0 })
+  })
+
+  it('asks for the link alone where Android’s own player plays: it reads the tracks as it opens the file', () => {
+    setLocalStreamProvider({ canConvert: true, open: async () => null })
+    setNativePlayer({ play: async () => ({ positionS: 0, durationS: 0, ended: false }) })
+    expect(readsTracksItself()).toBe(true)
     expect(mediaWaitOption()).toEqual({ mediaWait: 0 })
   })
 })

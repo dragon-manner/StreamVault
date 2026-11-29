@@ -1,14 +1,16 @@
 import { setNativePlayer, type NativePlayRequest, type NativePlayResult } from '@/lib/nativePlayer'
-import { isTv, SvNative } from '@app/native/platform'
+import { deviceVideo, isAndroid, SvNative } from '@app/native/platform'
 
 /**
- * TV only: Premium plays in Android's own player (TvPlayerActivity), which a
- * TV's chip keeps up with — see src/lib/nativePlayer.ts. Phones and the
- * desktop app keep the page's player. Call after detectTv().
+ * Android — phones, tablets and TVs: Premium plays in Android's own player
+ * (PlayerActivity), which decodes what the web view can't — see
+ * src/lib/nativePlayer.ts. The desktop app keeps the page's player. Call
+ * after detectTv(), which learns what the device's chip decodes.
  */
 export function registerNativePlayer(): void {
-  if (!isTv || !SvNative.playNative) return
+  if (!isAndroid || !SvNative.playNative) return
   setNativePlayer({
+    ...(deviceVideo ? { support: deviceVideo } : {}),
     play: (request: NativePlayRequest): Promise<NativePlayResult> => SvNative.playNative!(request),
   })
 }
