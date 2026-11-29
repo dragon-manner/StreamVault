@@ -301,8 +301,9 @@ with another for Real-Debrid links (measured 2026-11-28), so on the website
 it would load the file twice.
 
 A cold start doesn't wait for Real-Debrid's media info either (it takes
-~2 s for every file). In the Linux app (`LocalStreamProvider.canConfigure`,
-`lib/premiumMedia`), `/debrid/play` and `/warm` are asked with
+~2 s for every file). In the app (`LocalStreamProvider.canConfigure`: Linux
+and Windows, and Android since 2026-11-29 — `SvNative.rdConfigure`,
+`RdStreamServer.configure`; `lib/premiumMedia`), `/debrid/play` and `/warm` are asked with
 `mediaWait: 0`: the backend answers as soon as the link is ready, marked
 `mediaPending`, and keeps fetching the media info for
 `GET /debrid/media/:downloadId`. The app opens the file through its relay at
@@ -333,6 +334,21 @@ reading through the app's relay first, with Media3's FFmpeg audio decoder
 Media3 stays on 1.9.x to match it). On the TV the title page's preload opens
 the file for it, answers come with `mediaWait: 0`, and `SvNative.device`'s
 HEVC/AV1 decoders feed `detectBrowserVideoSupport`.
+
+The converted stream (`ConvertedFeed`, Dolby/DTS files in the app) is sized
+in bytes as well as seconds: Chrome refuses Media Source data past ~150 MB of
+video (measured: a 20 Mbit/s film refused at 155 MB, 64 s in; less on a
+low-end phone), and the feed used to load 90 s ahead and give up after three
+refusals — the player then fell to Real-Debrid's conversion ("converting
+this file for your browser", minutes). Now ≤64 MB ahead and ≤24 MB behind
+(dropped as the film plays), and a refusal lowers the cap and waits for the
+film to play some — the same bytes appended again, never skipped (a skip
+leaves a hole the film stops at). Tested with the real module in headless
+Chrome at 4×: old gave up at 65.8 s, new played all 100 s. And a playhead
+that sits 2 s with the film loaded right by it is moved on
+(`streamRecovery.unstickTarget`: a hole in a Media Source stream stepped
+over, a decoder stuck on a frame nudged 0.1 s), up to 3 times, before the
+8 s reconnect.
 
 For StreamVault's player on Android: the relay (`RdStreamServer`) loads the
 start and last 2 MB on open (`warm`), its memory budget comes from the real

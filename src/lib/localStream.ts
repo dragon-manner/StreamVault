@@ -132,8 +132,26 @@ export async function openAppStream(
 
 /** Loaded ahead of the playhead before the feed waits (the app goes on loading the file meanwhile). */
 const MAX_AHEAD_S = 90
-/** Kept behind the playhead, for a jump back; older is let go when memory runs short. */
+/** Kept behind the playhead, for a jump back; older is let go as the film plays. */
 const KEEP_BEHIND_S = 30
+/**
+ * The browser holds only so much of a Media Source stream: Chrome refuses
+ * more past ~150 MB of video on a computer (measured 2026-11-29: a 20 Mbit/s
+ * film, refused at 155 MB, 64 s in) and less on a low-end phone. The feed
+ * used to load 90 s ahead whatever the bitrate, and three refusals in a row
+ * gave up the app's conversion — a Dolby film then went to Real-Debrid's
+ * conversion of the whole film, minutes before it played. So the stretch
+ * ahead and behind is sized in bytes too, from the stream's own bitrate.
+ */
+const MAX_AHEAD_BYTES = 64 * 1024 * 1024
+const MAX_BEHIND_BYTES = 24 * 1024 * 1024
+/** After a refusal anyway (a smaller cap than ours), the stretch ahead is cut to this share of what was loaded — never below MIN_AHEAD_BYTES. */
+const REFUSED_SHARE = 0.6
+const MIN_AHEAD_BYTES = 8 * 1024 * 1024
+/** At least this much ahead, however heavy the film: less, and the feed would wait on every fragment. */
+const MIN_AHEAD_S = 8
+/** The film's bitrate is read once this much of it is in (before that, the time limits alone). */
+const RATE_AFTER_S = 4
 /** How often a waiting feed looks whether the playhead has moved on. */
 const WAIT_STEP_MS = 500
 
@@ -294,6 +312,11 @@ export class ConvertedFeed {
   /** Bumped by every (re)start: an older feed stops at its next step. */
   private generation = 0
   private destroyed = false
+  /** This run's bytes appended and where its film time began — the stream's bitrate, for sizing in bytes. */
+  private runBytes = 0
+  private runFrom = 0
+  /** The most to load ahead, in bytes: MAX_AHEAD_BYTES until the browser refuses sooner. */
+  private aheadCap = MAX_AHEAD_BYTES
 
   constructor(
     private readonly video: HTMLVideoElement,
@@ -391,15 +414,21 @@ export class ConvertedFeed {
       // A new stream: drop whatever of the last one was half-read, and place it at the film's time.
       if (this.ms.readyState === 'open') sb.abort()
       sb.timestampOffset = startTime !== null && Number.isFinite(startTime) && startTime >= 0 ? startTime : at
+      this.runBytes = 0
+      this.runFrom = sb.timestampOffset
       for (;;) {
-        while (live() && this.loadedUntil() - this.video.currentTime > MAX_AHEAD_S) await sleep(WAIT_STEP_MS)
+        while (live() && this.loadedUntil() - this.video.currentTime > this.aheadLimit()) await sleep(WAIT_STEP_MS)
         const { done, value } = await reader.read()
         if (!live()) {
           reader.cancel()
           return
         }
         if (done) break
-        if (value) await this.append(value)
+        if (value) {
+          await this.dropBehind()
+          await this.append(value, live)
+          this.runBytes += value.byteLength
+        }
       }
       // The end of the film: without this the element waits for more at the last frame.
       if (live() && this.ms.readyState === 'open') {
@@ -450,8 +479,40 @@ export class ConvertedFeed {
     return new Promise((resolve) => sb.addEventListener('updateend', () => resolve(), { once: true }))
   }
 
-  /** Append, making room first when the browser says its media memory is full. */
-  private async append(data: Uint8Array): Promise<void> {
+  /** The stream's bytes per second of film, once enough of this run is in to tell; null before. */
+  private byteRate(): number | null {
+    const seconds = this.loadedUntil() - this.runFrom
+    return seconds >= RATE_AFTER_S && this.runBytes > 0 ? this.runBytes / seconds : null
+  }
+
+  /** How far ahead to load, in seconds: MAX_AHEAD_S, or less where that many seconds would be too many bytes. */
+  private aheadLimit(): number {
+    const rate = this.byteRate()
+    return rate ? Math.max(MIN_AHEAD_S, Math.min(MAX_AHEAD_S, this.aheadCap / rate)) : MAX_AHEAD_S
+  }
+
+  /** Let go of what's behind the playhead past KEEP_BEHIND_S (or MAX_BEHIND_BYTES' worth), as the film plays. */
+  private async dropBehind(keepS = KEEP_BEHIND_S): Promise<void> {
+    const { buffered } = this.video
+    if (!buffered.length) return
+    const rate = this.byteRate()
+    const keep = rate ? Math.min(keepS, MAX_BEHIND_BYTES / rate) : keepS
+    const upTo = this.video.currentTime - keep
+    // Only when there's a few seconds' worth to let go: each removal is a round of work for the browser
+    if (upTo - buffered.start(0) < 5) return
+    const sb = this.sourceBuffer()
+    await this.idle()
+    sb.remove(0, upTo)
+    await this.idle()
+  }
+
+  /**
+   * Append. When the browser says its media memory is full: let go of what's
+   * behind, then load less ahead from now on and wait for the film to play
+   * some of what's loaded — and append the same bytes again. Never skipped
+   * (that would leave a hole the film stops at) and never given up for this.
+   */
+  private async append(data: Uint8Array, live: () => boolean = () => !this.destroyed): Promise<void> {
     const sb = this.sourceBuffer()
     for (let attempt = 0; ; attempt++) {
       await this.idle()
@@ -461,26 +522,21 @@ export class ConvertedFeed {
         await this.idle()
         return
       } catch (err) {
-        if (!(err instanceof DOMException && err.name === 'QuotaExceededError') || attempt >= 3) throw err
-        await this.trim()
+        if (!(err instanceof DOMException && err.name === 'QuotaExceededError')) throw err
+        if (attempt === 0) {
+          await this.dropBehind(2)
+          continue
+        }
+        // A smaller cap than ours: load less ahead from now on, and wait for the film to play some of it
+        const ahead = this.loadedUntil() - this.video.currentTime
+        const rate = this.byteRate()
+        if (rate) this.aheadCap = Math.max(MIN_AHEAD_BYTES, Math.min(this.aheadCap, ahead * rate * REFUSED_SHARE))
+        const until = Math.max(1, ahead * REFUSED_SHARE)
+        console.warn(`Converted stream: the browser holds no more (${Math.round(ahead)} s ahead) — waiting for the film to play some`)
+        while (live() && this.loadedUntil() - this.video.currentTime > until) await sleep(WAIT_STEP_MS)
+        if (!live()) return
+        await this.dropBehind(2)
       }
-    }
-  }
-
-  /** Let go of what's well behind the playhead, then of what's far beyond what's needed ahead. */
-  private async trim(): Promise<void> {
-    const sb = this.sourceBuffer()
-    const at = this.video.currentTime
-    const behind = at - KEEP_BEHIND_S
-    await this.idle()
-    if (behind > 0) {
-      sb.remove(0, behind)
-      await this.idle()
-    }
-    const far = at + MAX_AHEAD_S + 30
-    if (this.video.buffered.length && this.video.buffered.end(this.video.buffered.length - 1) > far) {
-      sb.remove(far, Infinity)
-      await this.idle()
     }
   }
 }

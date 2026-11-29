@@ -34,6 +34,7 @@ function shell(): Shell | null {
       caps: () => SvNative.rdCaps(),
       open: (request) => SvNative.rdOpen(request),
       play: (token) => SvNative.rdPlay?.({ token }) ?? Promise.resolve(),
+      configure: (token: string, media: LocalStreamMedia) => SvNative.rdConfigure?.({ token, ...media }) ?? Promise.resolve(),
       close: (token) => SvNative.rdClose({ token }),
     }
   }

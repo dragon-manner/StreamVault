@@ -35,6 +35,8 @@ interface SvNativePlugin {
   rdOpen(options: LocalStreamRequest): Promise<OpenedStream>
   /** A file opened ahead of Play (`preroll`) is being played: it loads ahead in full. Missing on builds older than it. */
   rdPlay?(options: { token: string }): Promise<void>
+  /** What a file opened before its tracks were known holds (src/lib/premiumMedia). */
+  rdConfigure?(options: { token: string } & LocalStreamMedia): Promise<void>
   rdClose(options: { token: string }): Promise<void>
 }
 

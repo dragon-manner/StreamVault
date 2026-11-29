@@ -102,6 +102,21 @@ public class SvNativePlugin extends Plugin {
         }
     }
 
+    /** What a file opened before its tracks were known holds (src/lib/premiumMedia) — RdStreamServer.configure. */
+    @PluginMethod
+    public void rdConfigure(PluginCall call) {
+        String token = call.getString("token");
+        if (token != null && rdServer != null) {
+            rdServer.configure(
+                    token,
+                    call.getData().optDouble("duration", 0),
+                    call.getData().optInt("audioIndex", -1),
+                    call.getData().optString("videoCodec", "")
+            );
+        }
+        call.resolve();
+    }
+
     @PluginMethod
     public void rdPlay(PluginCall call) {
         String token = call.getString("token");

@@ -154,3 +154,43 @@ export function stallThroughputKbps(bufferedS: number, stallMs: number, fileKbps
   if (ratio >= 1) return null
   return Math.max(1, Math.round(ratio * fileKbps))
 }
+
+/** A loaded stretch of the film, [start, end) in seconds — as in a media element's `buffered`. */
+export type LoadedSpan = readonly [number, number]
+
+/** A hole in a Media Source stream this short is stepped over: longer is film still to come. */
+export const MAX_GAP_S = 2
+/** How far a playhead stuck with the film loaded ahead of it is moved on. */
+export const NUDGE_S = 0.1
+/** "Loaded ahead" for a nudge: at least this much past the playhead in the same stretch. */
+const NUDGE_NEEDS_AHEAD_S = 1
+
+/**
+ * Where to move a playhead that sits waiting while the film is loaded right
+ * by it — what the user did by jumping 5-10 s ahead (2026-11-29), but only as
+ * far as needed:
+ *   - inside a loaded stretch, with a second or more ahead of it (the
+ *     decoder sat on a frame): on by NUDGE_S;
+ *   - at a hole in a Media Source stream (`mse`: the app's converted stream,
+ *     which a browser never steps over by itself) with the next stretch
+ *     starting within MAX_GAP_S: to that stretch's start.
+ * Null when the film just isn't loaded there yet — a plain file's `buffered`
+ * has holes that are simply still to load, so those are left alone.
+ */
+export function unstickTarget(at: number, spans: readonly LoadedSpan[], { mse }: { mse: boolean }): number | null {
+  const sorted = [...spans].sort((a, b) => a[0] - b[0])
+  const inside = sorted.find(([start, end]) => start <= at + 0.05 && at < end)
+  if (inside && inside[1] - at >= NUDGE_NEEDS_AHEAD_S) return at + NUDGE_S
+  if (!mse) return null
+  const next = sorted.find(([start]) => start > at + 0.05)
+  if (!next || next[0] - at > MAX_GAP_S) return null
+  // Past the hole, just inside the next stretch
+  return next[0] + 0.05
+}
+
+/** A media element's `buffered`, as spans. */
+export function loadedSpans(buffered: TimeRanges): LoadedSpan[] {
+  const spans: LoadedSpan[] = []
+  for (let i = 0; i < buffered.length; i++) spans.push([buffered.start(i), buffered.end(i)])
+  return spans
+}

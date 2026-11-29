@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { FrameMeter, reconnectDelayMs, shouldHedge, StallMeter, stallThroughputKbps, startupPatience } from './streamRecovery'
+import { FrameMeter, MAX_GAP_S, NUDGE_S, reconnectDelayMs, shouldHedge, StallMeter, stallThroughputKbps, startupPatience, unstickTarget } from './streamRecovery'
 
 describe('startupPatience', () => {
   it('gives a fast or unknown connection the usual time', () => {
@@ -149,5 +149,29 @@ describe('FrameMeter', () => {
     for (let s = 0; s <= 40; s++) meter.note(s * 1000, Math.floor(s / 2), (dropped = Math.floor(s / 4)))
     expect(dropped).toBeGreaterThan(0)
     expect(meter.struggling()).toBe(false)
+  })
+})
+
+describe('unstickTarget', () => {
+  it('nudges a playhead stuck with the film loaded ahead of it, in a plain file or a converted stream', () => {
+    expect(unstickTarget(42, [[0, 60]], { mse: false })).toBeCloseTo(42 + NUDGE_S)
+    expect(unstickTarget(42, [[30, 60]], { mse: true })).toBeCloseTo(42 + NUDGE_S)
+  })
+
+  it('steps a converted stream over a hole to where the film goes on', () => {
+    // At the end of one stretch, the next starting 0.5 s on
+    expect(unstickTarget(29.98, [[0, 30], [30.5, 90]], { mse: true })).toBeCloseTo(30.55)
+    // In the hole itself
+    expect(unstickTarget(30.2, [[0, 30], [30.5, 90]], { mse: true })).toBeCloseTo(30.55)
+  })
+
+  it('leaves film that is still to come alone', () => {
+    // A plain file's holes are just not loaded yet
+    expect(unstickTarget(29.98, [[0, 30], [30.5, 90]], { mse: false })).toBeNull()
+    // Too far to be a hole: the stream is still being converted up to there
+    expect(unstickTarget(29.98, [[0, 30], [30 + MAX_GAP_S + 1, 90]], { mse: true })).toBeNull()
+    // Nothing loaded past the playhead
+    expect(unstickTarget(29.98, [[0, 30]], { mse: true })).toBeNull()
+    expect(unstickTarget(5, [], { mse: true })).toBeNull()
   })
 })

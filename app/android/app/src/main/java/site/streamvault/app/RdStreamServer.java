@@ -193,6 +193,19 @@ final class RdStreamServer {
         return token.toString();
     }
 
+    /**
+     * What a file opened before its tracks were known holds (src/lib/premiumMedia):
+     * the audio track to convert, the video codec, and the running time — which
+     * sizes how far ahead it loads. As rdStream.cjs's configure.
+     */
+    void configure(String token, double duration, int audioIndex, String videoCodec) {
+        Entry entry = files.get(token);
+        if (entry == null) return;
+        if (audioIndex >= 0) entry.audioIndex = audioIndex;
+        if (videoCodec != null && !videoCodec.isEmpty()) entry.videoCodec = videoCodec.toLowerCase(Locale.ROOT);
+        if (duration > 0) entry.file.configure(duration);
+    }
+
     /** A file opened ahead of Play is being played: it loads ahead in full from now on. */
     void play(String token) {
         Entry entry = files.get(token);
@@ -287,6 +300,9 @@ final class RdStreamServer {
         List<String> args = new ArrayList<>();
         java.util.Collections.addAll(args, "-nostdin", "-hide_banner", "-loglevel", "error");
         if (at > 0) java.util.Collections.addAll(args, "-ss", String.valueOf(at), "-noaccurate_seek");
+        // From the very start of a Matroska file, ffmpeg needn't jump to its end for the index (Tags, Cues):
+        // read as a stream, the conversion's first output comes 0.1-0.3 s in, not 1.2-1.5 s (rdStream.cjs measured it)
+        if (at == 0 && entry.file.isMatroska()) java.util.Collections.addAll(args, "-seekable", "0");
         java.util.Collections.addAll(args, "-i", "http://127.0.0.1:" + socket.getLocalPort() + "/" + token + "/file");
         // Where it starts: the first video packet's own timestamp (opened first: a plain file never blocks)
         java.util.Collections.addAll(args, "-map", "0:v:0", "-c", "copy", "-copyts", "-frames:v", "1", "-flush_packets", "1", "-f", "framecrc", "-y", startFile.getAbsolutePath());
@@ -367,8 +383,8 @@ final class RdStreamServer {
 
     private static final class Entry {
         RelayFile file;
-        int audioIndex;
-        String videoCodec;
+        volatile int audioIndex;
+        volatile String videoCodec;
         volatile FFmpegSession converter;
     }
 
@@ -384,7 +400,7 @@ final class RdStreamServer {
         private int refusals;
         private long retryAt;
         private long size;
-        private final double duration;
+        private double duration;
         private final HashMap<Integer, byte[]> chunks = new HashMap<>();
         private final HashMap<Integer, Run> claimed = new HashMap<>();
         private final HashSet<Run> runs = new HashSet<>();
@@ -408,6 +424,13 @@ final class RdStreamServer {
         synchronized void play() {
             if (!prerolling) return;
             prerolling = false;
+            schedule();
+        }
+
+        /** The running time, learned after opening: how far ahead to load. */
+        synchronized void configure(double seconds) {
+            if (duration > 0 || !(seconds > 0)) return;
+            duration = seconds;
             schedule();
         }
 
@@ -450,6 +473,17 @@ final class RdStreamServer {
 
         private synchronized String url() {
             return urls.get(Math.min(urlIndex, urls.size() - 1));
+        }
+
+        /** A Matroska (.mkv/.webm) file, by its links' names. */
+        boolean isMatroska() {
+            for (String u : urls) {
+                String path = u.toLowerCase(Locale.ROOT);
+                int q = path.indexOf('?');
+                if (q >= 0) path = path.substring(0, q);
+                if (path.endsWith(".mkv") || path.endsWith(".webm")) return true;
+            }
+            return false;
         }
 
         /** Learn the file's size from Real-Debrid when the player didn't know it. */

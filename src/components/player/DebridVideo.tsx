@@ -63,7 +63,16 @@ import {
   type PlaybackMode,
   type StruggleCause,
 } from '@/lib/releasePlayback'
-import { FrameMeter, reconnectDelayMs, shouldHedge, StallMeter, stallThroughputKbps, startupPatience } from '@/lib/streamRecovery'
+import {
+  FrameMeter,
+  loadedSpans,
+  reconnectDelayMs,
+  shouldHedge,
+  StallMeter,
+  stallThroughputKbps,
+  startupPatience,
+  unstickTarget,
+} from '@/lib/streamRecovery'
 import { cn } from '@/lib/utils'
 import { PlayerControls, type PlayerControlsProps, type PlayerTimeline } from './PlayerControls'
 
@@ -190,6 +199,14 @@ const DIRECT_STALL_RELOAD_MS = 15_000
  * restarts on a reconnect.
  */
 const STUCK_RELOAD_MS = 8_000
+/**
+ * Waiting this long with the film loaded right by the playhead: it's moved
+ * on (a hole in the converted stream stepped over, a decoder that sat on a
+ * frame nudged — lib/streamRecovery unstickTarget), up to UNSTICK_TRIES
+ * times a stall, before the reconnect above.
+ */
+const UNSTICK_AFTER_MS = 2_000
+const UNSTICK_TRIES = 3
 /**
  * Reconnects in a row, with nothing playing in between, before a mode is
  * given up on (with the waits in between, about half a minute). Not counted
@@ -642,7 +659,7 @@ export function DebridVideo({
 
     let lastReportAt = 0
     /** The stall under way: when it began, how much was loaded ahead then, and whether it's the connection's doing. */
-    let stall: { since: number; bufferedAtStart: number; counts: boolean } | null = null
+    let stall: { since: number; bufferedAtStart: number; counts: boolean; unstuck?: number } | null = null
     let stallTick: ReturnType<typeof setInterval> | null = null
     let lastSeekAt = 0
 
@@ -708,6 +725,16 @@ export function DebridVideo({
         endStall(false)
         networkFailureRef.current('stalled with nothing arriving')
         return
+      }
+      // The film loaded right by the playhead, yet it sits: move it on, as a jump ahead by hand would (hls.js has its own)
+      if (mode.kind !== 'hls' && !video.seeking && ms >= UNSTICK_AFTER_MS * ((s.unstuck ?? 0) + 1) && (s.unstuck ?? 0) < UNSTICK_TRIES) {
+        const to = unstickTarget(video.currentTime, loadedSpans(video.buffered), { mse: mode.kind === 'local' })
+        if (to !== null) {
+          s.unstuck = (s.unstuck ?? 0) + 1
+          console.warn(`Debrid ${mode.label} stream stuck at ${video.currentTime.toFixed(2)}s with the film loaded by it — moving on to ${to.toFixed(2)}s`)
+          video.currentTime = to
+          return
+        }
       }
       // Bytes trickling but the film not moving: the same reconnect, sooner
       if (mode.kind !== 'hls' && s.counts && ms >= STUCK_RELOAD_MS && bufferedAhead(video) - s.bufferedAtStart < 1) {
