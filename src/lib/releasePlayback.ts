@@ -14,6 +14,7 @@
 
 import { parseTorrentQuality, isImaxRelease, type DebridRelease, type DebridReadyPlayback } from './debridApi'
 import { DEFAULT_AUDIO_LANGUAGE, releaseLanguageRank, type AudioLanguage } from './audioLanguage'
+import { canFeedConverted } from './localStream'
 import { nativePlayer } from './nativePlayer'
 
 export type ReleaseVideoCodec = 'avc' | 'hevc' | 'av1'
@@ -260,7 +261,8 @@ export function rankReleasesForPlayback(
 ): DebridRelease[] {
   const key = (r: DebridRelease): number[] => {
     const size = parseInt(r.size, 10)
-    const audio = appConvertsAudio ? 0 : audioRank(r.name)
+    const converts = appConvertsAudio && appConvertsFor(assumedVideoCodec(r.name))
+    const audio = converts ? 0 : audioRank(r.name)
     return [
       isBrowserPlayable(r.name, support) ? 0 : 1,
       r.cached ? 0 : 1,
@@ -268,7 +270,7 @@ export function rankReleasesForPlayback(
       releaseLanguageRank(r, audioLang, audioBase),
       audio === 2 ? 1 : 0,
       resolutionRank(r.name),
-      !appConvertsAudio && isMultiAudio(r.name) ? 1 : 0,
+      !converts && isMultiAudio(r.name) ? 1 : 0,
       isRemux(r.name) ? 1 : 0,
       isHeavyRelease(r, durationS) ? 1 : 0,
       audio,
@@ -559,13 +561,27 @@ export function planPlaybackModes(
 }
 
 /**
+ * Whether the app's conversion of the sound (lib/localStream) can carry a
+ * picture in this codec: the converted stream goes through Media Source,
+ * and some Android web views play HEVC from a file but not that way. Then
+ * a Dolby/DTS HEVC file plays only through Real-Debrid's conversion of the
+ * whole film — minutes on a tablet — so the release choice must know.
+ * Android's own player (the TV app) decodes it all itself.
+ */
+function appConvertsFor(videoCodec: string | null): boolean {
+  if (nativePlayer()) return true
+  return !videoCodec || !/^(hevc|h265)$/i.test(videoCodec) || canFeedConverted('hevc')
+}
+
+/**
  * Whether the file plays without Real-Debrid's transcode — from its link, or
  * converted by the StreamVault app (`appConverts`). What the release search
  * prefers: the transcode re-encodes the whole film live and restarts on
  * every jump.
  */
 export function playsWithoutRdTranscode(playback: DebridReadyPlayback, support: BrowserVideoSupport, appConverts = false): boolean {
-  const app = appConverts ? { fileUrl: 'app', convertUrl: 'app' } : null
+  // As the player will have it (lib/localStream openAppStream): no conversion of a picture this browser can't take converted
+  const app = appConverts ? { fileUrl: 'app', convertUrl: appConvertsFor(playback.media?.videoCodec ?? null) ? 'app' : null } : null
   return planPlaybackModes(playback, support, null, app)[0]?.kind !== 'hls'
 }
 

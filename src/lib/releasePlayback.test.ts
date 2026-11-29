@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'bun:test'
 import {
+  playsWithoutRdTranscode,
   parseVideoCodec,
   assumedVideoCodec,
   isDolbyVisionOnly,
@@ -169,6 +170,20 @@ describe('rankReleasesForPlayback', () => {
   })
 })
 
+describe('rankReleasesForPlayback — the app’s conversion', () => {
+  const rel = (name: string, seeders: string): DebridRelease =>
+    ({ name, info_hash: name, size: '3000000000', seeders, num_files: '1', cached: true }) as DebridRelease
+
+  it('passes over a Dolby HEVC release when the app can’t take HEVC converted (it would need Real-Debrid’s conversion)', () => {
+    const ranked = rankReleasesForPlayback(
+      [rel('Film.2020.1080p.WEB-DL.DDP5.1.x265', '900'), rel('Film.2020.1080p.WEB-DL.DDP5.1.H.264', '20')],
+      { hevc: true, av1: false },
+      { appConvertsAudio: true }
+    )
+    expect(ranked[0].name).toBe('Film.2020.1080p.WEB-DL.DDP5.1.H.264')
+  })
+})
+
 describe('rankReleasesForPlayback — audio languages', () => {
   // The shape of Sinners' list on 2026-11-10: a Hindi-first "Dual" WEB-DL
   // (IMAX, so it won every other tie) over a single-language YTS encode.
@@ -302,6 +317,15 @@ describe('planPlaybackModes', () => {
     expect(planPlaybackModes(playback(eac3), noHevc, near).map((m) => m.kind)).toEqual(['hls', 'direct', 'direct'])
     // Not listed twice when it's the same link
     expect(planPlaybackModes(playback(media()), noHevc, playback(null).directUrl)).toHaveLength(2)
+  })
+
+  it('counts on the app converting a Dolby HEVC file only where that conversion can carry HEVC', () => {
+    const withHevc = { hevc: true, av1: false }
+    const eac3 = (videoCodec: string) =>
+      media({ videoCodec, audioTracks: [{ id: 'eng1', lang: 'English', langIso: 'eng', codec: 'eac3', channels: 6 }] })
+    // Bun has no Media Source: like an Android web view that plays HEVC from a file but can't take it converted
+    expect(playsWithoutRdTranscode(playback(eac3('h264')), withHevc, true)).toBe(true)
+    expect(playsWithoutRdTranscode(playback(eac3('hevc')), withHevc, true)).toBe(false)
   })
 
   it('tries direct first when there is no media info', () => {

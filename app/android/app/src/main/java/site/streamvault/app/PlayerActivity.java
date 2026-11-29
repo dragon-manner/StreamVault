@@ -52,8 +52,9 @@ import java.io.File;
 import java.util.Collections;
 
 /**
- * Premium on Android — phones, tablets and TVs — played by Android's own
- * player (ExoPlayer) instead of the web view. The picture goes straight to
+ * Premium on a TV played by Android's own player (ExoPlayer) instead of the
+ * web view (phones and tablets keep StreamVault's own player: the user wants
+ * that one there). The picture goes straight to
  * the screen's video layer, decoded by the chip (HEVC included), and every
  * sound a film carries plays: the device's own decoder where it has one,
  * else FFmpeg's (media3-ffmpeg-decoder: Dolby Digital/Plus, TrueHD, DTS).
@@ -69,8 +70,7 @@ import java.util.Collections;
  * file's picture is one this device can't decode. If nothing plays it
  * reports an error and the app's own player takes over.
  *
- * Touch: the usual controls (tap to show; audio and subtitle tracks in their
- * settings) and a back arrow. The remote: OK plays/pauses, ← → jump 10 s
+ * A TV with a touch screen gets a back arrow too. The remote: OK plays/pauses, ← → jump 10 s
  * (and then scrub the time bar), ↑ ↓ bring the controls, Back goes back to
  * the app — which saves where the film stopped, and plays the next episode
  * when one ended.

@@ -22,7 +22,7 @@ registerPremiumStreams()
 if (await detectTv()) startTvMode()
 // A tablet in landscape gets the wide layout
 fitTabletLayout()
-// Android (phone, tablet, TV): Premium plays in Android's own player
+// A TV: Premium plays in Android's own player (phones and tablets keep StreamVault's)
 registerNativePlayer()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

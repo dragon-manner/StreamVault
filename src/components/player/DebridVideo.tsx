@@ -183,6 +183,14 @@ const DECODE_RELOAD_BUDGET_RESET_MS = 60_000
  */
 const DIRECT_STALL_RELOAD_MS = 15_000
 /**
+ * Waiting this long with the film not loading any further — bytes may still
+ * trickle in, but less than a second of film arrives — is reconnected at the
+ * same spot. A stuck request was why a film sat "buffering" until the viewer
+ * jumped ahead by hand (2026-11-29). Not Real-Debrid's conversion, which
+ * restarts on a reconnect.
+ */
+const STUCK_RELOAD_MS = 8_000
+/**
  * Reconnects in a row, with nothing playing in between, before a mode is
  * given up on (with the waits in between, about half a minute). Not counted
  * while the browser is offline: then the player just waits.
@@ -699,6 +707,12 @@ export function DebridVideo({
       if (mode.kind === 'direct' && now - lastBytesAtRef.current >= DIRECT_STALL_RELOAD_MS) {
         endStall(false)
         networkFailureRef.current('stalled with nothing arriving')
+        return
+      }
+      // Bytes trickling but the film not moving: the same reconnect, sooner
+      if (mode.kind !== 'hls' && s.counts && ms >= STUCK_RELOAD_MS && bufferedAhead(video) - s.bufferedAtStart < 1) {
+        endStall(false)
+        networkFailureRef.current('stuck with no film arriving')
       }
     }
     const ready = () => {

@@ -1,19 +1,17 @@
 /**
- * Playing Premium in the device's own video player — the Android app
- * (phones, tablets, TVs).
+ * Playing Premium in the device's own video player — the TV app only.
  *
- * Android's web view is a poor film player: it decodes no Dolby/DTS sound
- * (so those files went through Real-Debrid's conversion of the whole film,
- * minutes before the first frame), keeps ~10 s loaded (stalling whenever
- * Real-Debrid's server sits), and on a TV draws every frame through the
- * GPU. The Android app registers Android's own player here
- * (app/src/native/nativePlayer.ts → PlayerActivity: ExoPlayer, with
- * FFmpeg's decoder for the sounds the device has none for), and the Premium
- * player hands it the file instead of playing it in the page
- * (components/player/NativePlayback) — through the app's relay, opened on
- * the title's page ahead of Play (lib/premiumPreroll), so it starts from
- * memory. Nothing registers on the website or a computer, which play as
- * before.
+ * On a TV the web view can't keep up with a film: it draws every frame
+ * through the GPU, and Dolby/DTS sound is converted on the TV's CPU. The TV
+ * app registers Android's own player here (app/src/native/nativePlayer.ts →
+ * PlayerActivity: ExoPlayer, with FFmpeg's decoder for the sounds the TV has
+ * none for), and the Premium player hands it the file instead of playing it
+ * in the page (components/player/NativePlayback) — through the app's relay,
+ * opened on the title's page ahead of Play (lib/premiumPreroll), so it
+ * starts from memory. Nothing registers on the website, a phone, a tablet
+ * or a computer: they play in StreamVault's own player (DebridVideo), with
+ * its settings, subtitles and release picker — the user wants that one
+ * there (2026-11-29).
  *
  * So where it's registered, every sound plays as it is (appConvertsAudio)
  * and the pictures that play are the chip's (detectBrowserVideoSupport).
@@ -55,7 +53,7 @@ export interface NativePlayer {
 
 let current: NativePlayer | null = null
 
-/** Called by the Android app at startup. */
+/** Called by the TV app at startup. */
 export function setNativePlayer(player: NativePlayer | null): void {
   current = player
 }
