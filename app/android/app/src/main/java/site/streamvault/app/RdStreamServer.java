@@ -68,6 +68,8 @@ final class RdStreamServer {
     private static final long MB = 1024L * 1024L;
     /** The unit the file is loaded, kept and handed to readers in. */
     private static final int CHUNK = (int) MB;
+    /** A chunk still loading is passed on to waiting readers every this many new bytes. */
+    private static final int PASS_ON = 32 * 1024;
     private static final int RUN_CHUNKS = 16;
     private static final int WORKERS = 4;
     /** Until the film has this much loaded ahead, a single connection (the first frame gets the whole line). */
@@ -630,6 +632,10 @@ final class RdStreamServer {
                 int index = run.indices.get(0);
                 byte[] buf = new byte[chunkLength(index)];
                 int filled = 0;
+                int told = 0;
+                run.fillBuf = buf;
+                run.filled = 0;
+                run.fillIndex = index;
                 long pos = start;
                 while (pos < end && !run.preempted && !closed) {
                     int n = in.read(buf, filled, (int) Math.min(buf.length - filled, end - pos));
@@ -637,13 +643,25 @@ final class RdStreamServer {
                     run.gotBytes = true;
                     filled += n;
                     pos += n;
+                    run.filled = filled;
                     if (filled == buf.length) {
                         store(index, buf);
                         index++;
                         run.next = index;
+                        told = 0;
                         if (pos < end) {
                             buf = new byte[chunkLength(index)];
                             filled = 0;
+                            run.fillBuf = buf;
+                            run.filled = 0;
+                            run.fillIndex = index;
+                        } else {
+                            run.fillIndex = -1;
+                        }
+                    } else if (filled - told >= PASS_ON) {
+                        told = filled;
+                        synchronized (this) {
+                            notifyAll();
                         }
                     }
                 }
@@ -725,8 +743,12 @@ final class RdStreamServer {
             }
         }
 
-        /** A complete chunk, waiting for it to load when needed. */
-        private synchronized byte[] get(int index) throws IOException {
+        /**
+         * Chunk `index` past byte `from` of it, waiting for it to load when
+         * needed: the whole chunk once it's in, before that what its run has
+         * brought so far ([0] the bytes, [1] how many of them are good).
+         */
+        private synchronized Object[] get(int index, int from) throws IOException {
             long[] w = waiting.get(index);
             if (w == null) waiting.put(index, w = new long[] {0, System.currentTimeMillis()});
             w[0]++;
@@ -735,7 +757,14 @@ final class RdStreamServer {
                     if (broken != null) throw broken;
                     if (closed) throw new IOException("closed");
                     byte[] have = chunks.get(index);
-                    if (have != null) return have;
+                    if (have != null) return new Object[] {have, have.length};
+                    Run carrier = carrierOf(index);
+                    if (carrier != null && !carrier.preempted && carrier.fillIndex == index) {
+                        byte[] part = carrier.fillBuf;
+                        int filled = carrier.filled;
+                        // Read in that order: a run moving on sets fillIndex last, so re-check it.
+                        if (carrier.fillIndex == index && part != null && filled > from) return new Object[] {part, filled};
+                    }
                     schedule();
                     replaceSlow();
                     try {
@@ -792,9 +821,10 @@ final class RdStreamServer {
                     synchronized (this) {
                         reader.pos = pos;
                     }
-                    byte[] buf = get(index);
                     int from = (int) (pos - (long) index * CHUNK);
-                    int to = (int) Math.min(buf.length, end - (long) index * CHUNK + 1);
+                    Object[] got = get(index, from);
+                    byte[] buf = (byte[]) got[0];
+                    int to = (int) Math.min((int) got[1], end - (long) index * CHUNK + 1);
                     out.write(buf, from, to - from);
                     pos += to - from;
                     synchronized (this) {
@@ -825,6 +855,16 @@ final class RdStreamServer {
         final List<Integer> indices = new ArrayList<>();
         volatile int next;
         volatile boolean gotBytes;
+        /**
+         * The chunk this run is filling and how much of it is in: readers are
+         * handed those bytes as they arrive instead of waiting for the whole
+         * MB (a second per chunk on a phone's 8 Mbit/s, several times before
+         * the first frame). `filled` is written after the bytes, so a reader
+         * that sees it sees them.
+         */
+        volatile byte[] fillBuf;
+        volatile int fillIndex = -1;
+        volatile int filled;
         volatile boolean preempted;
         volatile HttpURLConnection conn;
         boolean urgent;

@@ -351,7 +351,10 @@ over, a decoder stuck on a frame nudged 0.1 s), up to 3 times, before the
 8 s reconnect.
 
 For StreamVault's player on Android: the relay (`RdStreamServer`) loads the
-start and last 2 MB on open (`warm`), its memory budget comes from the real
+start and last 2 MB on open (`warm`), passes a chunk on to the player as its
+bytes arrive (every 32 KB, not once the whole MB is in: measured on the
+emulator against an 8 Mbit/s stand-in, first frame 4.6–4.8 s → 3.7–4.2 s;
+the desktop relay still serves whole chunks), its memory budget comes from the real
 heap (the app asks for a large heap, ≤160 MB), and a film stuck 8 s with
 under a second more of it arriving is reconnected at the same spot
 (`STUCK_RELOAD_MS`: the user used to jump ahead by hand). Release choice and
