@@ -394,20 +394,35 @@ so read it inside functions), a 1280-px layout fitted to the screen, remote
 navigation (`tvRemote.ts`; `[data-tv-autofocus]` marks a screen's first
 control, `data-tv-initial` the Premium player's). It moves like a TV app: a
 row slides so the focused card stays at its start, a row brought up or down
-lands under the top bar with its title showing, a single press glides and a
-held one jumps, only what lies that way is measured (along a row, only the
-row), and every move ticks with the TV's own navigation sound
-(`SvNative.navSound` → `NavSounds.java`, played even with system sounds
-off). On a TV, backdrops stop at TMDB's w1280 (the 1920w `original` is often
-4K — seconds to decode on a TV box) and the Home hero stops rotating once
-scrolled past. The TV's Premium player (`PlayerActivity`) has StreamVault's
-own remote-first controls, not ExoPlayer's: ← → add 10 s a press (held: 30 s,
-then 60 s) and seek once when the presses stop (`SeekBarView` shows where);
-↓ to play/pause, ±10, Audio, Subtitles (the file's tracks + the app's),
-Next episode (`hasNext`); Back closes a menu, the controls, then the player.
-Seeks land on a keyframe up to 4 s early (`SeekParameters`) and play again
-after 1 s of buffer — measured on the emulator through the relay: +10 s in
-0.12 s, −10 s in 0.32 s, +60 s in 0.69 s. **TV-only builds**:
+lands under the top bar with its title showing, ↓ into a row lands on its
+start, a single press glides and a held one jumps, only what lies that way is
+measured (along a row, only the row). Glides are the browser's own smooth
+scroll, which the compositor runs (a glide stepped by script each frame
+stuttered on a real TV; the focused card's big shadow went for the same
+reason). Only OK clicks (`SvNative.navSound` → `NavSounds.java`, played even
+with system sounds off): a tick on every move was too much sound (the user,
+2026-12-05). On a TV, backdrops stop at TMDB's w1280 (the 1920w `original` is
+often 4K — seconds to decode on a TV box) and the Home hero stops rotating
+once scrolled past. The TV's Premium player (`PlayerActivity`) has
+StreamVault's own remote-first controls, not ExoPlayer's: ← → add 10 s a press
+(held: 30 s, then 60 s), shown Netflix-style in a badge on that side of the
+film without bringing up the controls, and seek once when the presses stop;
+↓ brings play/pause, Audio, Subtitles (the file's tracks + the app's), Next
+episode (`hasNext`), ↑ the time bar (`SeekBarView`); Back closes a menu, the
+controls, then the player. Seeks land on a keyframe up to 4 s early
+(`SeekParameters`) and play again after 1 s of buffer — on the emulator
+through the relay, +10 s in 0.1–0.3 s. Through the relay, ExoPlayer keeps
+only 15–40 s (≤48 MB): the relay holds minutes, and both on one small TV heap
+didn't fit. **Crashes on a TV** ("Play takes me back to the TV's home
+screen"): while the player covers the app, the web view's renderer would drop
+to a background process's standing and be ended for a 4K film's memory, and
+Capacitor then let Android end the whole app, player included. MainActivity
+keeps the renderer at the app's standing and, if it dies anyway, drops it and
+rebuilds the app when the viewer comes back (tested with `chrome://crash`
+behind the player). The relay catches OutOfMemoryError (it used to kill the
+app from a loader thread) and shrinks its budget. `Diagnostics.java` writes
+down Java crashes, those events and Android's exit reason (11+); the TV shows
+it once at start (`useTvCrashReport`), since a TV has no log to read. **TV-only builds**:
 `gh workflow run app-release.yml -f tv_only=true` builds just the APK, tags
 it `tv-v<version>` (pre-release) and mirrors `latest-tv.json`, which only the
 TV app reads (`updates.ts`), so phones and computers get no prompt;

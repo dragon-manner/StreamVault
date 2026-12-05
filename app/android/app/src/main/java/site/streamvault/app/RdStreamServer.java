@@ -102,7 +102,8 @@ final class RdStreamServer {
 
     private final Context context;
     private final boolean allowTestHosts;
-    private final long budget;
+    /** What the relay may hold; lowered for good when the heap runs short (see lackOfMemory). */
+    private volatile long budget;
     private final AtomicLong used = new AtomicLong();
     private final Map<String, Entry> files = new ConcurrentHashMap<>();
     private final ExecutorService connections = Executors.newCachedThreadPool();
@@ -130,7 +131,13 @@ final class RdStreamServer {
             while (!socket.isClosed()) {
                 try {
                     Socket client = socket.accept();
-                    connections.execute(() -> handle(client));
+                    connections.execute(() -> {
+                        try {
+                            handle(client);
+                        } catch (OutOfMemoryError e) {
+                            lackOfMemory();
+                        }
+                    });
                 } catch (IOException ignored) {
                     // closed
                 }
@@ -138,6 +145,18 @@ final class RdStreamServer {
         }, "sv-rd-server");
         accept.setDaemon(true);
         accept.start();
+    }
+
+    /**
+     * The heap ran out (Android's player buffers on the same heap, and a TV's
+     * is small): an uncaught OutOfMemoryError in a relay thread used to end
+     * the whole app. The relay holds less from now on, and lets go at once.
+     */
+    private void lackOfMemory() {
+        long before = budget;
+        budget = Math.max(24 * MB, before * 3 / 4);
+        Diagnostics.note(context, "the relay ran short of memory: it now keeps " + (budget / MB) + " MB, was " + (before / MB) + " MB");
+        for (Entry entry : files.values()) if (entry.file != null) entry.file.shed();
     }
 
     void stop() {
@@ -668,6 +687,10 @@ final class RdStreamServer {
                 ok = !run.preempted;
             } catch (IOException e) {
                 error = e.getMessage();
+            } catch (OutOfMemoryError e) {
+                // Not the link's fault: the stretch is asked for again once there's room
+                error = "out of memory";
+                lackOfMemory();
             } finally {
                 if (conn != null) conn.disconnect();
                 finish(run, ok, refused, error);
@@ -704,6 +727,11 @@ final class RdStreamServer {
             evict();
             schedule();
             notifyAll();
+        }
+
+        /** The budget was lowered: down to it now. */
+        synchronized void shed() {
+            evict();
         }
 
         /** Over budget: what's furthest behind the film goes first, then what's furthest beyond what it needs. */

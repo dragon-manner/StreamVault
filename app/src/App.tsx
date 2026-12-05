@@ -3,10 +3,11 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } 
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { MotionConfig } from 'framer-motion'
+import { toast } from 'sonner'
 import { FavoritesProvider } from '@/context/FavoritesContext'
 import { DislikesProvider } from '@/context/DislikesContext'
 import { AccountSync } from '@/components/layout/AccountSync'
-import { desktop, isAndroid, isTv } from '@app/native/platform'
+import { desktop, isAndroid, isTv, SvNative } from '@app/native/platform'
 import { useSettings } from '@app/lib/settings'
 import { TitleBar } from '@app/components/shell/TitleBar'
 import { TabBar } from '@app/components/shell/TabBar'
@@ -62,6 +63,7 @@ export function App() {
   const location = useLocation()
   useAndroidBackButton()
   useTvFocus(settings.acceptedTerms)
+  useTvCrashReport()
   useEscapeBridge()
   useScrollMemory()
   useFramelessClass()
@@ -260,6 +262,25 @@ function useAndroidBackButton() {
     })
     return () => remove?.()
   }, [navigate])
+}
+
+/**
+ * TV: when the app closed on its own last time (a crash, Android ending it
+ * for memory), say why — there's no log to read on a TV, and the viewer can
+ * pass the line on (app/android/.../Diagnostics.java). Once per occurrence.
+ */
+function useTvCrashReport() {
+  useEffect(() => {
+    if (!isTv || !SvNative.diagnostics) return
+    const timer = setTimeout(() => {
+      void SvNative.diagnostics?.()
+        .then(({ report }) => {
+          if (report) toast('StreamVault ran into a problem last time', { description: report, duration: 15_000 })
+        })
+        .catch(() => {})
+    }, 2500)
+    return () => clearTimeout(timer)
+  }, [])
 }
 
 /** The tabs of the top bar: Back from one of them goes Home. */
