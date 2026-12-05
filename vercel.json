@@ -1,12 +1,22 @@
 {
   "redirects": [
     {
-      "source": "/apk",
+      "source": "/:link([Aa][Pp][Kk])",
       "destination": "https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/StreamVault.apk",
       "permanent": false
     },
     {
-      "source": "/tvapk",
+      "source": "/:link([Aa][Pp][Kk])/",
+      "destination": "https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/StreamVault.apk",
+      "permanent": false
+    },
+    {
+      "source": "/:link([Tt][Vv][Aa][Pp][Kk])",
+      "destination": "https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/StreamVault-TV.apk",
+      "permanent": false
+    },
+    {
+      "source": "/:link([Tt][Vv][Aa][Pp][Kk])/",
       "destination": "https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/StreamVault-TV.apk",
       "permanent": false
     }
