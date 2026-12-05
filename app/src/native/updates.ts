@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { APP_VERSION, desktop, isAndroid, isWindows } from './platform'
+import { APP_VERSION, desktop, isAndroid, isTv, isWindows } from './platform'
 
 /** Where releases are published (the workflow in .github/workflows/app-release.yml). */
 export const GITHUB_REPO = 'dragon-manner/StreamVault'
@@ -74,12 +74,24 @@ function pickAsset(assets: GithubRelease['assets']): GithubRelease['assets'][num
   return undefined
 }
 
-/** The mirror's latest.json — fast, and no GitHub API rate limit. */
-async function fetchFromMirror(): Promise<AppRelease | null> {
+async function fetchManifest(name: string): Promise<MirrorManifest> {
   // An hourly query string keeps the check fresh past any CDN copy
-  const res = await fetch(`${MIRROR_BASE}/latest.json?h=${Math.floor(Date.now() / 3_600_000)}`)
+  const res = await fetch(`${MIRROR_BASE}/${name}?h=${Math.floor(Date.now() / 3_600_000)}`)
   if (!res.ok) throw new Error(`mirror answered ${res.status}`)
-  const m = (await res.json()) as MirrorManifest
+  return (await res.json()) as MirrorManifest
+}
+
+/**
+ * The mirror's latest.json — fast, and no GitHub API rate limit. A TV also
+ * reads latest-tv.json (TV-only releases, app/scripts/mirror-release.sh … tv)
+ * and takes whichever is newer; phones and computers never see those.
+ */
+async function fetchFromMirror(): Promise<AppRelease | null> {
+  const [main, tv] = await Promise.all([fetchManifest('latest.json'), isTv ? fetchManifest('latest-tv.json').catch(() => null) : null])
+  return fromManifest(tv?.android && compareVersions(tv.version, main.version) > 0 ? tv : main)
+}
+
+function fromManifest(m: MirrorManifest): AppRelease {
   const parted = isWindows ? m.windows?.installer : desktop ? m.linux?.appimage : undefined
   const base = { version: m.version, notes: '', publishedAt: m.publishedAt, pageUrl: m.page }
   if (isAndroid && m.android) return { ...base, assetUrl: m.android.url, assetSize: m.android.size, assetSha256: m.android.sha256 }

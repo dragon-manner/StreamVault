@@ -27,7 +27,9 @@ interface SvNativePlugin {
   device?(): Promise<{ tv: boolean; hevc?: boolean; av1?: boolean }>
   /** Raise the on-screen keyboard for the focused field (a TV's remote doesn't always). */
   showKeyboard?(): Promise<void>
-  /** Play a Premium file in Android's own player (phone, tablet, TV); answers where it got to (src/lib/nativePlayer.ts). */
+  /** The TV's navigation tick for a move the remote made (NavSounds.java). Missing on builds older than it. */
+  navSound?(options: { kind: 'up' | 'down' | 'left' | 'right' | 'select' }): Promise<void>
+  /** Play a Premium file in Android's own player (TV); answers where it got to (src/lib/nativePlayer.ts). */
   playNative?(request: import('@/lib/nativePlayer').NativePlayRequest): Promise<import('@/lib/nativePlayer').NativePlayResult>
   /** Premium through the app (RdStreamServer.java): whether it can convert audio (it has ffmpeg). */
   rdCaps(): Promise<{ canConvert: boolean }>
@@ -147,7 +149,7 @@ export async function detectTv(): Promise<boolean> {
   }
   if (!isAndroid) return false
   try {
-    const answer = await Promise.race([
+    const answer = await Promise.race<{ tv: boolean; hevc?: boolean; av1?: boolean }>([
       SvNative.device?.() ?? Promise.resolve({ tv: false }),
       new Promise<{ tv: boolean; hevc?: boolean; av1?: boolean }>((resolve) => setTimeout(() => resolve({ tv: false }), 1500)),
     ])

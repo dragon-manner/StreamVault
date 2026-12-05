@@ -449,6 +449,7 @@ public class SvNativePlugin extends Plugin {
         Double startS = call.getDouble("startS");
         intent.putExtra(PlayerActivity.EXTRA_START_MS, startS == null ? 0L : Math.round(startS * 1000));
         intent.putExtra(PlayerActivity.EXTRA_AUDIO_LANG, call.getString("audioLang"));
+        intent.putExtra(PlayerActivity.EXTRA_HAS_NEXT, Boolean.TRUE.equals(call.getBoolean("hasNext", false)));
         String vtt = call.getString("subtitlesVtt");
         File subs = new File(getContext().getCacheDir(), "player-subtitles.vtt");
         if (subs.exists()) subs.delete();
@@ -475,6 +476,17 @@ public class SvNativePlugin extends Plugin {
         String error = data == null ? null : data.getStringExtra(PlayerActivity.RESULT_ERROR);
         if (error != null) answer.put("error", error);
         call.resolve(answer);
+    }
+
+    /**
+     * The TV's navigation tick (or OK's click) for a move the web page made —
+     * its remote navigation is its own (app/src/tv/tvRemote.ts), so Android
+     * never plays them for it. Answered at once; the sound plays on its own.
+     */
+    @PluginMethod
+    public void navSound(PluginCall call) {
+        NavSounds.play(getContext(), NavSounds.forName(call.getString("kind")));
+        call.resolve();
     }
 
     /** A TV's web view doesn't always raise the keyboard when a field is chosen with the remote. */

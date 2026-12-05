@@ -11,6 +11,11 @@ name: "App Release (Android, Linux, Windows)"
 # count). Any other time, start it by hand: Actions → App Release → Run
 # workflow, or `gh workflow run app-release.yml`. Version: major.minor from
 # app/package.json, patch = this workflow's run number (1.0.<run>).
+#
+# TV only (`gh workflow run app-release.yml -f tv_only=true`): just the APK,
+# published as a pre-release tagged tv-v<version> and mirrored as
+# latest-tv.json, which only the Android TV app reads — phones (the same
+# APK) and computers get no update prompt. The next full release supersedes it.
 
 on:
   push:
@@ -21,6 +26,11 @@ on:
       - "app/**"
       - ".github/workflows/app-release.yml"
   workflow_dispatch:
+    inputs:
+      tv_only:
+        description: "TV only: build just the APK and offer it to the Android TV app (latest-tv.json) — phones and computers aren't told"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -153,7 +163,7 @@ jobs:
   linux:
     name: "Linux packages"
     needs: version
-    if: needs.version.outputs.build == 'true'
+    if: needs.version.outputs.build == 'true' && !inputs.tv_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -191,7 +201,7 @@ jobs:
   windows:
     name: "Windows installer"
     needs: version
-    if: needs.version.outputs.build == 'true'
+    if: needs.version.outputs.build == 'true' && !inputs.tv_only
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -230,7 +240,7 @@ jobs:
 
   release:
     name: "Publish release"
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !inputs.tv_only
     needs: [version, android, linux, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -288,3 +298,53 @@ jobs:
             exit 0
           fi
           bash app/scripts/mirror-release.sh dist-release "$APP_VERSION"
+
+  release-tv:
+    name: "Publish TV release"
+    if: github.event_name == 'workflow_dispatch' && inputs.tv_only
+    needs: [version, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      APP_VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android
+          path: dist-release
+      - name: Create the pre-release
+        # A pre-release, so GitHub's "latest" (and the apps' GitHub fallback, which reads app-v tags only) stay on the full release
+        run: |
+          {
+            echo "StreamVault ${APP_VERSION} for Android TV only."
+            echo
+            echo "On the TV: Downloader → \`stream-vault.site/tvapk\`, or let the TV app offer it. Phones and computers stay on the last full release."
+            echo
+            echo "### Changes"
+            last=$(git describe --tags --match 'app-v*' --abbrev=0 2>/dev/null || true)
+            git log --no-merges --pretty='- %s' ${last:+"$last"..}HEAD -n 40 -- app src
+          } > notes.md
+          cp "dist-release/StreamVault-${APP_VERSION}.apk" dist-release/StreamVault-TV.apk
+          gh release create "tv-v${APP_VERSION}" dist-release/* \
+            --title "StreamVault ${APP_VERSION} (Android TV)" \
+            --notes-file notes.md \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --latest=false
+      - name: Mirror to Supabase Storage (the TV app's update check)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "::error::SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are not set — the TV app finds TV releases only on the mirror."
+            exit 1
+          fi
+          bash app/scripts/mirror-release.sh dist-release "$APP_VERSION" tv

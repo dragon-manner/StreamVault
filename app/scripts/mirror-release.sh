@@ -8,6 +8,7 @@
 # bucket "app-releases":
 #   android/StreamVault-<v>.apk     every version (the newest 5 are kept)
 #   StreamVault.apk                 the newest APK (README link)
+#   StreamVault-TV.apk              the same, for TVs (stream-vault.site/tvapk)
 #   linux/StreamVault.AppImage.part1..4
 #                                   the newest AppImage in 4 equal parts — the
 #                                   free plan refuses files over 50 MiB; curl
@@ -18,10 +19,19 @@
 #                                   the newest Windows installer, in parts under
 #                                   45 MiB (the app joins them to update itself)
 #   latest.json                     what the apps' update check reads
+#
+#   app/scripts/mirror-release.sh <dir> <version> tv
+#
+# A TV-only release (the workflow's "tv_only" run): just the APK, as
+#   android/StreamVault-<v>.apk     (kept with the others)
+#   StreamVault-TV.apk              the newest TV build (stream-vault.site/tvapk)
+#   latest-tv.json                  read only by the TV app (app/src/native/updates.ts),
+#                                   so phones and computers are not offered it
 set -euo pipefail
 
 dir=$1
 version=$2
+channel=${3:-all}
 bucket=app-releases
 api="$SUPABASE_URL/storage/v1/object"
 public="$api/public/$bucket"
@@ -51,6 +61,38 @@ put_parts() { # <file> <object path, ".part<i>" is added> <number of parts>; pri
 }
 
 apk="$dir/StreamVault-$version.apk"
+
+prune_apks() { # Keep the newest 5 versioned APKs
+  local old
+  old=$(curl -sSf "${auth[@]}" -H "Content-Type: application/json" -X POST "$api/list/$bucket" \
+    -d '{"prefix":"android/","limit":1000,"sortBy":{"column":"created_at","order":"desc"}}' |
+    python3 -c 'import json,sys; print(json.dumps(["android/"+o["name"] for o in json.load(sys.stdin)][5:]))')
+  if [ "$old" != "[]" ]; then
+    curl -sSf "${auth[@]}" -H "Content-Type: application/json" -X DELETE "$api/$bucket" -d "{\"prefixes\":$old}" > /dev/null
+    echo "pruned $old"
+  fi
+}
+
+if [ "$channel" = tv ]; then
+  put "$apk" "android/StreamVault-$version.apk" application/vnd.android.package-archive 31536000
+  put "$apk" "StreamVault-TV.apk" application/vnd.android.package-archive 300
+  cat > "$dir/latest-tv.json" <<JSON
+{
+  "version": "$version",
+  "publishedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "page": "https://github.com/dragon-manner/StreamVault/releases/tag/tv-v$version",
+  "android": {
+    "url": "$public/android/StreamVault-$version.apk",
+    "size": $(stat -c%s "$apk"),
+    "sha256": "$(sha256sum "$apk" | cut -d' ' -f1)"
+  }
+}
+JSON
+  put "$dir/latest-tv.json" latest-tv.json application/json 60
+  prune_apks
+  exit 0
+fi
+
 appimage="$dir/StreamVault-$version.AppImage"
 deb="$dir/StreamVault-$version.deb"
 pacman="$dir/StreamVault-$version.pacman"
@@ -58,6 +100,8 @@ installer="$dir/StreamVault-Setup-$version.exe"
 
 put "$apk" "android/StreamVault-$version.apk" application/vnd.android.package-archive 31536000
 put "$apk" "StreamVault.apk" application/vnd.android.package-archive 300
+# A full release is the newest TV build too (stream-vault.site/tvapk)
+put "$apk" "StreamVault-TV.apk" application/vnd.android.package-archive 300
 
 # Always 4: the README's one-line Linux installs ask for part[1-4]
 appimage_parts=$(put_parts "$appimage" linux/StreamVault.AppImage 4)
@@ -102,11 +146,4 @@ cat > "$dir/latest.json" <<JSON
 JSON
 put "$dir/latest.json" latest.json application/json 60
 
-# Keep the newest 5 versioned APKs
-old=$(curl -sSf "${auth[@]}" -H "Content-Type: application/json" -X POST "$api/list/$bucket" \
-  -d '{"prefix":"android/","limit":1000,"sortBy":{"column":"created_at","order":"desc"}}' |
-  python3 -c 'import json,sys; print(json.dumps(["android/"+o["name"] for o in json.load(sys.stdin)][5:]))')
-if [ "$old" != "[]" ]; then
-  curl -sSf "${auth[@]}" -H "Content-Type: application/json" -X DELETE "$api/$bucket" -d "{\"prefixes\":$old}" > /dev/null
-  echo "pruned $old"
-fi
+prune_apks
