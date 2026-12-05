@@ -120,6 +120,7 @@ export function NativePlayback({
           audioLang: audioLanguage,
           subtitlesVtt: vtt,
           subtitlesLang: subtitles.language ?? undefined,
+          hasNext: !!latest.current.onNext,
         })
       )
       .then((result: NativePlayResult) => {

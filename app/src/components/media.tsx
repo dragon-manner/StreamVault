@@ -7,6 +7,7 @@ import type { Media } from '@/lib/config'
 import { cn } from '@/lib/utils'
 import { item, stagger } from '@app/lib/motion'
 import { prefetchTitleDetails } from '@app/lib/useTitle'
+import { isTv } from '@app/native/platform'
 import { previewTrigger } from './HoverPreview'
 
 export type MediaKind = 'movie' | 'tv'
@@ -24,7 +25,11 @@ export function tmdbImg(path: string | null | undefined, size: TmdbSize): string
  * (sometimes 3840) — loading it everywhere took long to arrive and longer to decode.
  */
 export function backdropSrcSet(path: string | null | undefined): string | undefined {
-  return path ? `${tmdbImg(path, 'w780')} 780w, ${tmdbImg(path, 'w1280')} 1280w, ${tmdbImg(path, 'original')} 1920w` : undefined
+  if (!path) return undefined
+  // A TV (1280 CSS px at 1.5x) would pick the original — often 4K, seconds of a TV box's time to decode
+  // and ~33 MB of memory each; 1280 wide is what TV apps show there
+  if (isTv) return `${tmdbImg(path, 'w780')} 780w, ${tmdbImg(path, 'w1280')} 1280w`
+  return `${tmdbImg(path, 'w780')} 780w, ${tmdbImg(path, 'w1280')} 1280w, ${tmdbImg(path, 'original')} 1920w`
 }
 
 /** Movie or show — list endpoints only say so in blended feeds. */

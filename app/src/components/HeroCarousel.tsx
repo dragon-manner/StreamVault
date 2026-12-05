@@ -69,6 +69,8 @@ export function HeroCarousel({ items, fallbackKind }: { items: Media[]; fallback
     // A hidden window (minimized, another app on top) holds the current title
     const timer = setInterval(() => {
       if (document.hidden) return
+      // A TV scrolled down to the rows: the hero is out of sight, and a new backdrop to decode would stall the remote
+      if (isTv && window.scrollY > window.innerHeight * 0.5) return
       setDirection(1)
       setIndex((i) => (i + 1) % slides.length)
     }, ADVANCE_MS)

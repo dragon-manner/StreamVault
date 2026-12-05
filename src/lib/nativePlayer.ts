@@ -35,6 +35,8 @@ export interface NativePlayRequest {
   /** The subtitles on screen, as WebVTT. */
   subtitlesVtt?: string
   subtitlesLang?: string
+  /** There's an episode after this one: the player offers it (the answer comes back `ended`). */
+  hasNext?: boolean
 }
 
 export interface NativePlayResult {

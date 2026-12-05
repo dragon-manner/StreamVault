@@ -567,14 +567,36 @@ textarea {
   outline: 3px solid #fff;
   outline-offset: 3px;
 }
-/* Cards: the artwork grows and takes the ring */
+/* Buttons and chips answer the remote at once: a quick lift, not the mouse's slow ease */
+.sv-tv :where(a[href], button, [tabindex]) {
+  transition-duration: 120ms;
+}
+/* Cards: the artwork grows and takes the ring, lifted off the row by a shadow */
 .sv-tv .group\/card:focus {
   outline: none;
 }
+.sv-tv .group\/card > :first-child {
+  transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
 .sv-tv .group\/card:focus > :first-child {
-  transform: scale(1.06);
+  transform: scale(1.08);
   outline: 3px solid #fff;
   outline-offset: 3px;
+  box-shadow: 0 14px 34px -6px rgb(0 0 0 / 0.75);
+  z-index: 1;
+}
+/* The line under a landscape card's artwork steps down out of the grown artwork's way */
+.sv-tv .group\/card > p {
+  transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sv-tv .group\/card:focus > p {
+  transform: translateY(12px);
+}
+/* A row has room above and below for the grown card and its ring — not clipped by the row's scroller,
+   and clear of the row's title */
+.sv-tv .row-scroll {
+  padding-block: 22px 30px;
+  margin-block: -10px -24px;
 }
 /* A TV box can't afford a page of breathing placeholders: they sit still */
 .sv-tv .skeleton {

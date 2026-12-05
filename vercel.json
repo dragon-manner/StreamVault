@@ -4,6 +4,11 @@
       "source": "/apk",
       "destination": "https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/StreamVault.apk",
       "permanent": false
+    },
+    {
+      "source": "/tvapk",
+      "destination": "https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/StreamVault-TV.apk",
+      "permanent": false
     }
   ],
   "rewrites": [

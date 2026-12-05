@@ -392,7 +392,26 @@ leanback launcher + banner, `MainActivity.isTv` → `isTv` in
 `app/src/native/platform.ts` (settled by `detectTv()` before the first render,
 so read it inside functions), a 1280-px layout fitted to the screen, remote
 navigation (`tvRemote.ts`; `[data-tv-autofocus]` marks a screen's first
-control, `data-tv-initial` the Premium player's). Sign-in goes through a phone:
+control, `data-tv-initial` the Premium player's). It moves like a TV app: a
+row slides so the focused card stays at its start, a row brought up or down
+lands under the top bar with its title showing, a single press glides and a
+held one jumps, only what lies that way is measured (along a row, only the
+row), and every move ticks with the TV's own navigation sound
+(`SvNative.navSound` → `NavSounds.java`, played even with system sounds
+off). On a TV, backdrops stop at TMDB's w1280 (the 1920w `original` is often
+4K — seconds to decode on a TV box) and the Home hero stops rotating once
+scrolled past. The TV's Premium player (`PlayerActivity`) has StreamVault's
+own remote-first controls, not ExoPlayer's: ← → add 10 s a press (held: 30 s,
+then 60 s) and seek once when the presses stop (`SeekBarView` shows where);
+↓ to play/pause, ±10, Audio, Subtitles (the file's tracks + the app's),
+Next episode (`hasNext`); Back closes a menu, the controls, then the player.
+Seeks land on a keyframe up to 4 s early (`SeekParameters`) and play again
+after 1 s of buffer — measured on the emulator through the relay: +10 s in
+0.12 s, −10 s in 0.32 s, +60 s in 0.69 s. **TV-only builds**:
+`gh workflow run app-release.yml -f tv_only=true` builds just the APK, tags
+it `tv-v<version>` (pre-release) and mirrors `latest-tv.json`, which only the
+TV app reads (`updates.ts`), so phones and computers get no prompt;
+`stream-vault.site/tvapk` is always the newest TV build. Sign-in goes through a phone:
 `/tv-link` on the backend (codes live 10 min in the cache), `/activate` on the
 site, the relay in `src/lib/appSignIn.ts`. `stream-vault.site/apk` (vercel.json)
 redirects to the newest APK for Downloader. Force TV mode in a desktop browser

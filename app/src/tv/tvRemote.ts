@@ -64,7 +64,7 @@ interface Candidate {
  * endless rows) holds hundreds: only those within a couple of screens of the
  * view are looked at closely — the next row is never further than that.
  */
-function candidates(scope: ParentNode, nearView = false): Candidate[] {
+function candidates(scope: ParentNode, nearView = false, keep?: (r: DOMRect) => boolean): Candidate[] {
   const above = -window.innerHeight * 1.5
   const below = window.innerHeight * 2.5
   const out: Candidate[] = []
@@ -73,6 +73,7 @@ function candidates(scope: ParentNode, nearView = false): Candidate[] {
     const r = el.getBoundingClientRect()
     if (r.width < 4 || r.height < 4) continue
     if (nearView && (r.bottom < above || r.top > below)) continue
+    if (keep && !keep(r)) continue
     if (!visible(el)) continue
     out.push({ el, box: { left: r.left, top: r.top, right: r.right, bottom: r.bottom } })
   }
@@ -98,22 +99,109 @@ function inFixedLayer(el: HTMLElement): boolean {
   return !!el.closest('.fixed, [role="dialog"]')
 }
 
+/** How long a glide takes: what TV apps take — the browser's own smooth scroll takes ~0.75 s for a row's height. */
+const GLIDE_MS = 200
+const glides = new Map<HTMLElement | Window, number>()
+
 /**
- * Bring a newly focused control into view: its row scrolls to it, the page
- * follows; near the top, the page goes all the way up. It jumps rather than
- * glides: every frame of a glide costs a TV box a layout, and glides queued
- * behind each other are what lag looks like.
+ * Scroll the page or a row to `to` along one axis — gliding for
+ * `smooth`, by time not by frames, so a TV box that drops frames still
+ * arrives on time; a newer move takes over from wherever it got to.
  */
-function reveal(el: HTMLElement, behavior: ScrollBehavior = 'auto'): void {
-  el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior })
-  if (inFixedLayer(el)) return
-  const pageTop = el.getBoundingClientRect().top + window.scrollY
-  if (pageTop < window.innerHeight * 0.55 && window.scrollY > 0) window.scrollTo({ top: 0, behavior })
+function scrollAxis(target: HTMLElement | Window, axis: 'x' | 'y', to: number, behavior: ScrollBehavior): void {
+  const el = target === window ? document.documentElement : (target as HTMLElement)
+  const max = axis === 'y' ? el.scrollHeight - (target === window ? window.innerHeight : el.clientHeight) : el.scrollWidth - el.clientWidth
+  const goal = Math.max(0, Math.min(Math.max(0, max), to))
+  const read = () => (target === window ? (axis === 'y' ? window.scrollY : window.scrollX) : axis === 'y' ? el.scrollTop : el.scrollLeft)
+  const write = (value: number) => target.scrollTo(axis === 'y' ? { top: value, behavior: 'instant' } : { left: value, behavior: 'instant' })
+  const running = glides.get(target)
+  if (running !== undefined) cancelAnimationFrame(running)
+  glides.delete(target)
+  const from = read()
+  if (Math.abs(goal - from) < 1) return
+  if (behavior !== 'smooth') {
+    write(goal)
+    return
+  }
+  const start = performance.now()
+  const step = (now: number) => {
+    const t = Math.min(1, (now - start) / GLIDE_MS)
+    write(from + (goal - from) * (1 - Math.pow(1 - t, 3)))
+    if (t < 1) glides.set(target, requestAnimationFrame(step))
+    else glides.delete(target)
+  }
+  glides.set(target, requestAnimationFrame(step))
 }
 
-export function focusOn(el: HTMLElement, behavior: ScrollBehavior = 'auto'): void {
+/** The top bar's bottom edge: a row brought up the screen stops under it. */
+function topBarBottom(): number {
+  const header = document.querySelector<HTMLElement>('header')
+  const bottom = header && inFixedLayer(header) ? header.getBoundingClientRect().bottom : 0
+  return Math.max(0, Math.min(200, bottom))
+}
+
+/** The row of cards (or chips) a control sits in, when it scrolls sideways. */
+function sidewaysScroller(el: HTMLElement): HTMLElement | null {
+  for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+    if (node.scrollWidth <= node.clientWidth + 1) continue
+    const overflow = getComputedStyle(node).overflowX
+    if (overflow === 'auto' || overflow === 'scroll') return node
+  }
+  return null
+}
+
+/**
+ * Bring a newly focused control into view the way a TV app does: the focus
+ * stays put and the screen moves under it.
+ *   - In a row of cards the focused card sits at the row's start (a sliver
+ *     of the one before still showing); the row slides, not the focus.
+ *   - Going up or down a page of rows, the row comes up to just under the
+ *     top bar, its title showing — every row lands in the same place.
+ *     A control on the page's first screen takes the page all the way up (the hero).
+ * A single press glides (`smooth`); a held button or quick presses jump,
+ * so glides never queue behind each other on a TV box.
+ */
+function reveal(el: HTMLElement, behavior: ScrollBehavior = 'auto', direction?: Direction): void {
+  const row = sidewaysScroller(el)
+  if (row) {
+    const box = el.getBoundingClientRect()
+    const rowBox = row.getBoundingClientRect()
+    if (row.classList.contains('row-scroll')) {
+      const inset = parseFloat(getComputedStyle(row).paddingLeft) || 0
+      scrollAxis(row, 'x', row.scrollLeft + box.left - rowBox.left - inset, behavior)
+    } else if (box.left < rowBox.left || box.right > rowBox.right) {
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior })
+    }
+  }
+  if (inFixedLayer(el)) {
+    if (!row) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior })
+    return
+  }
+  const box = el.getBoundingClientRect()
+  // On the page's first screen (the hero's buttons, a title's Play): the page goes all the way up
+  if (box.bottom + window.scrollY <= window.innerHeight - 16) {
+    if (window.scrollY > 0) scrollAxis(window, 'y', 0, behavior)
+    return
+  }
+  const vertical = direction === 'up' || direction === 'down'
+  const under = topBarBottom()
+  if (vertical || box.top < under || box.bottom > window.innerHeight) {
+    // The row with its title, when the whole of it fits; else the control itself, a title's height down
+    const section = el.closest('section')
+    const sectionBox = section?.getBoundingClientRect()
+    const anchorTop = sectionBox && sectionBox.height < window.innerHeight * 0.75 && sectionBox.top <= box.top ? sectionBox.top : box.top - 56
+    scrollAxis(window, 'y', window.scrollY + anchorTop - under - 12, behavior)
+  }
+}
+
+export function focusOn(el: HTMLElement, behavior: ScrollBehavior = 'auto', direction?: Direction): void {
   el.focus({ preventScroll: true })
-  reveal(el, behavior)
+  reveal(el, behavior, direction)
+}
+
+/** The TV's own navigation tick (NavSounds.java): a move the remote made, or OK. */
+export function tick(kind: Direction | 'select'): void {
+  void SvNative.navSound?.({ kind }).catch(() => {})
 }
 
 function inViewport(list: HTMLElement[]): HTMLElement[] {
@@ -161,21 +249,54 @@ function firstInReadingOrder(list: HTMLElement[]): HTMLElement | null {
 }
 
 /** Move the focus one step; false when there's nothing that way. */
-export function moveFocus(direction: Direction, scope: HTMLElement = currentScope(), behavior: ScrollBehavior = 'auto'): boolean {
-  const list = candidates(scope, scope === document.body)
+export function moveFocus(direction: Direction, scope: HTMLElement = currentScope(), behavior: ScrollBehavior = 'auto', sound = false): boolean {
   const active = document.activeElement as HTMLElement | null
   const current = active && active !== document.body && scope.contains(active) && isNavigable(active) ? active : null
   if (!current) {
-    const start = startingPoint(elements(list))
+    const start = startingPoint(elements(candidates(scope, scope === document.body)))
     if (!start) return false
     focusOn(start, behavior)
     return true
   }
-  const others = list.filter((c) => c.el !== current && !c.el.contains(current) && !current.contains(c.el))
-  const index = pickNext(boxOf(current), others.map((c) => c.box), direction)
+  // Only what lies that way is looked at — and along a row of cards, only the row (a page holds hundreds;
+  // a TV box's CPU measures every one it's asked about, on every press)
+  const from = boxOf(current)
+  const horizontal = direction === 'left' || direction === 'right'
+  const row = horizontal ? current.closest<HTMLElement>('.row-scroll') : null
+  const ahead = (r: DOMRect) =>
+    direction === 'right' ? r.right > from.right : direction === 'left' ? r.left < from.left : direction === 'down' ? r.bottom > from.bottom : r.top < from.top
+  const list = candidates(row && scope.contains(row) ? row : scope, scope === document.body, ahead)
+  let others = list.filter((c) => c.el !== current && !c.el.contains(current) && !current.contains(c.el))
+  // From the page, the page first: the row above can sit behind the see-through top bar, and the bar
+  // would otherwise count as nearer — ↑ jumped to "Movies" instead of the row above
+  if (!inFixedLayer(current)) {
+    const inPage = others.filter((c) => !inFixedLayer(c.el))
+    if (pickNext(from, inPage.map((c) => c.box), direction) >= 0) others = inPage
+  }
+  const index = pickNext(from, others.map((c) => c.box), direction)
   if (index < 0) return false
-  focusOn(others[index].el, behavior)
+  const target = horizontal ? others[index].el : rowStart(others[index].el, current, others)
+  // The tick is asked for first: it crosses to Android while the page moves
+  if (sound) tick(direction)
+  focusOn(target, behavior, direction)
   return true
+}
+
+/**
+ * Up or down into another row of cards that scrolls: the card at the row's
+ * start (where the row was left — rows keep their focused card there), not
+ * whichever card happens to be under the focus. What TV apps do.
+ */
+function rowStart(target: HTMLElement, current: HTMLElement, list: Candidate[]): HTMLElement {
+  const row = target.closest<HTMLElement>('.row-scroll')
+  if (!row || row.contains(current) || row.scrollWidth <= row.clientWidth + 1) return target
+  const start = row.getBoundingClientRect().left + (parseFloat(getComputedStyle(row).paddingLeft) || 0) - 8
+  let best: Candidate | null = null
+  for (const c of list) {
+    if (c.box.left < start || !row.contains(c.el)) continue
+    if (!best || c.box.left < best.box.left) best = c
+  }
+  return best?.el ?? target
 }
 
 /** Send a key as if pressed (the players listen for Space and the arrows). */
@@ -224,7 +345,7 @@ function handlePlayer(e: KeyboardEvent, direction: Direction | undefined, active
     // On the seek bar, ← → seek (the player does it); ↑ ↓ leave it
     if (active?.matches('[role="slider"]') && (direction === 'left' || direction === 'right')) return true
     e.preventDefault()
-    moveFocus(direction, controls)
+    moveFocus(direction, controls, 'auto', true)
     return true
   }
 
@@ -269,7 +390,7 @@ function handlePlayer(e: KeyboardEvent, direction: Direction | undefined, active
   }
   if (!direction) return false
   e.preventDefault()
-  const moved = moveFocus(direction, player)
+  const moved = moveFocus(direction, player, 'auto', true)
   if (!moved && direction === 'down') frame.focus()
   return true
 }
@@ -314,7 +435,9 @@ function caretAtEdge(el: HTMLInputElement | HTMLTextAreaElement, direction: Dire
 
 /** When the last arrow was acted on: a held-down button repeats faster than a TV box can lay out. */
 let lastMoveAt = 0
-const REPEAT_MS = 110
+const REPEAT_MS = 90
+/** Presses closer together than this jump rather than glide (a glide would still be under way). */
+const GLIDE_GAP_MS = 150
 
 function onKeyDown(e: KeyboardEvent): void {
   if (ownEvents.has(e) || e.altKey || e.ctrlKey || e.metaKey) return
@@ -334,6 +457,8 @@ function onKeyDown(e: KeyboardEvent): void {
       }
       return
     }
+    if (e.repeat) return
+    if (active && active !== document.body) tick('select')
     if (active && active.matches(ROLE_CONTROLS) && !active.matches(NATIVE_CONTROLS)) {
       e.preventDefault()
       active.click()
@@ -346,12 +471,14 @@ function onKeyDown(e: KeyboardEvent): void {
   e.preventDefault()
   const now = performance.now()
   if (e.repeat && now - lastMoveAt < REPEAT_MS) return
+  const behavior: ScrollBehavior = e.repeat || now - lastMoveAt < GLIDE_GAP_MS ? 'auto' : 'smooth'
   lastMoveAt = now
   const scope = currentScope()
-  const moved = moveFocus(direction, scope)
+  const moved = moveFocus(direction, scope, behavior, true)
+  if (moved) return
   // Nothing that way on a page of text: scroll it instead
-  if (!moved && scope === document.body && (direction === 'up' || direction === 'down')) {
-    window.scrollBy({ top: (direction === 'down' ? 1 : -1) * window.innerHeight * 0.4, behavior: 'auto' })
+  if (scope === document.body && (direction === 'up' || direction === 'down')) {
+    window.scrollBy({ top: (direction === 'down' ? 1 : -1) * window.innerHeight * 0.4, behavior })
   }
 }
 
