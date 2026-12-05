@@ -27,8 +27,10 @@ interface SvNativePlugin {
   device?(): Promise<{ tv: boolean; hevc?: boolean; av1?: boolean }>
   /** Raise the on-screen keyboard for the focused field (a TV's remote doesn't always). */
   showKeyboard?(): Promise<void>
-  /** The TV's navigation tick for a move the remote made (NavSounds.java). Missing on builds older than it. */
+  /** The TV's click for OK (NavSounds.java). Missing on builds older than it. */
   navSound?(options: { kind: 'up' | 'down' | 'left' | 'right' | 'select' }): Promise<void>
+  /** Why the app last closed on its own, once (Diagnostics.java); no report when nothing went wrong. Missing on older builds. */
+  diagnostics?(): Promise<{ report?: string }>
   /** Play a Premium file in Android's own player (TV); answers where it got to (src/lib/nativePlayer.ts). */
   playNative?(request: import('@/lib/nativePlayer').NativePlayRequest): Promise<import('@/lib/nativePlayer').NativePlayResult>
   /** Premium through the app (RdStreamServer.java): whether it can convert audio (it has ffmpeg). */

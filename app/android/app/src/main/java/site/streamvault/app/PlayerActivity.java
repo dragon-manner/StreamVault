@@ -86,12 +86,13 @@ import java.util.List;
  * The controls are StreamVault's, made for a remote (not ExoPlayer's
  * stock ones, which were made for touch):
  *   - OK plays/pauses; ← → jump — each press adds 10 s (held: 30 s, then
- *     60 s steps) and the bar shows where it will land; the jump is made
- *     once, when the presses stop, so ten presses are one seek, not ten;
- *   - ↓ from the bar goes to the buttons: play/pause, back/ahead 10 s,
- *     Audio, Subtitles, Next episode; ↑ back to the bar;
+ *     60 s steps), shown Netflix-style in a badge on that side of the film
+ *     (and on the bar, when it's up); the jump is made once, when the
+ *     presses stop, so ten presses are one seek, not ten;
+ *   - ↓ brings the buttons: play/pause, Audio, Subtitles, Next episode;
+ *     ↑ the time bar;
  *   - Back closes a menu, then the controls, then the player.
- * Every move ticks (NavSounds), like any TV app. Seeks land on the nearest
+ * OK clicks (NavSounds); moves are silent. Seeks land on the nearest
  * keyframe within a few seconds (SeekParameters) rather than decoding up to
  * the exact frame, which is what made a jump take seconds on a TV's chip.
  */
@@ -130,6 +131,8 @@ public class PlayerActivity extends AppCompatActivity {
     private static final long STUCK_MS = 8_000;
     /** Android's own buffer: the relay behind it holds minutes more. */
     private static final int MAX_BUFFER_BYTES = 96 * 1024 * 1024;
+    /** Reading through the relay, which holds minutes ahead itself. */
+    private static final int RELAYED_BUFFER_BYTES = 48 * 1024 * 1024;
 
     private ExoPlayer player;
     private PlayerView view;
@@ -163,6 +166,11 @@ public class PlayerActivity extends AppCompatActivity {
     private TextView subtitlesButton;
     private LinearLayout buttons;
     private ProgressBar spinner;
+    /** The jump being chosen, Netflix-style: a round badge on the side it goes — "« 10" / "30 »". */
+    private View backBadge;
+    private View aheadBadge;
+    private TextView backBadgeText;
+    private TextView aheadBadgeText;
     private FrameLayout panel;
     private LinearLayout panelList;
     private TextView panelTitle;
@@ -171,11 +179,10 @@ public class PlayerActivity extends AppCompatActivity {
     private boolean hasNext = false;
     /** Where a jump being chosen lands, or -1. */
     private long scrubTarget = -1;
+    /** Where the film was when the jump began: the badge shows how far from there. */
+    private long scrubFrom = 0;
     /** The key whose release is ours (its press was handled here, so the release mustn't click what got the focus). */
     private int swallowUp = -1;
-    /** The last arrow pressed and when: a focus move right after it ticks. */
-    private int lastArrow = -1;
-    private long lastArrowAt = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -199,11 +206,15 @@ public class PlayerActivity extends AppCompatActivity {
 
         buildViews(intent.getStringExtra(EXTRA_TITLE), intent.getStringExtra(EXTRA_SUBTITLE));
 
-        // Start once 1 s is in (from the relay's memory, at once) — after a jump too; keep 30-120 s within
-        // MAX_BUFFER_BYTES. The buffer lives on the app's heap, shared with the relay's.
-        int bufferBytes = (int) Math.min(MAX_BUFFER_BYTES, Runtime.getRuntime().maxMemory() / 4);
+        // Start once 1 s is in (from the relay's memory, at once) — after a jump too. The buffer lives on the
+        // app's heap, shared with the relay's — and the relay already holds minutes of the film, so through it
+        // Android's player keeps only 15-40 s (≤48 MB): two full copies of a 4K film's next minutes didn't fit a
+        // TV's heap. Straight from Real-Debrid it keeps 30-120 s (≤96 MB).
+        boolean relayed = urls.length > 0 && urls[0].startsWith("http://127.0.0.1");
+        long heap = Runtime.getRuntime().maxMemory();
+        int bufferBytes = (int) (relayed ? Math.min(RELAYED_BUFFER_BYTES, heap / 8) : Math.min(MAX_BUFFER_BYTES, heap / 4));
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30_000, 120_000, 1_000, 2_000)
+            .setBufferDurationsMs(relayed ? 15_000 : 30_000, relayed ? 40_000 : 120_000, 1_000, 2_000)
             .setTargetBufferBytes(bufferBytes)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build();
@@ -332,8 +343,6 @@ public class PlayerActivity extends AppCompatActivity {
         buttons.setClipToPadding(false);
         playPause = button(androidx.media3.ui.R.drawable.exo_icon_pause, null, "Pause", v -> togglePlay());
         buttons.addView(playPause);
-        buttons.addView(button(androidx.media3.ui.R.drawable.exo_icon_rewind, "10", "Back 10 seconds", v -> jumpBy(-STEP_MS)));
-        buttons.addView(button(androidx.media3.ui.R.drawable.exo_icon_fastforward, "10", "Ahead 10 seconds", v -> jumpBy(STEP_MS)));
         audioButton = button(androidx.media3.ui.R.drawable.exo_ic_audiotrack, "Audio", "Audio", v -> openPanel(C.TRACK_TYPE_AUDIO, v));
         buttons.addView(audioButton);
         subtitlesButton = button(androidx.media3.ui.R.drawable.exo_ic_subtitle_off, "Subtitles", "Subtitles", v -> openPanel(C.TRACK_TYPE_TEXT, v));
@@ -352,6 +361,17 @@ public class PlayerActivity extends AppCompatActivity {
         spinner.setIndeterminateTintList(ColorStateList.valueOf(Color.WHITE));
         spinner.setVisibility(View.GONE);
         root.addView(spinner, new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER));
+
+        backBadge = seekBadge(androidx.media3.ui.R.drawable.exo_icon_rewind, true);
+        backBadgeText = (TextView) ((ViewGroup) backBadge).getChildAt(1);
+        aheadBadge = seekBadge(androidx.media3.ui.R.drawable.exo_icon_fastforward, false);
+        aheadBadgeText = (TextView) ((ViewGroup) aheadBadge).getChildAt(1);
+        FrameLayout.LayoutParams backAt = new FrameLayout.LayoutParams(dp(132), dp(132), Gravity.CENTER_VERTICAL | Gravity.START);
+        backAt.setMarginStart(dp(120));
+        root.addView(backBadge, backAt);
+        FrameLayout.LayoutParams aheadAt = new FrameLayout.LayoutParams(dp(132), dp(132), Gravity.CENTER_VERTICAL | Gravity.END);
+        aheadAt.setMarginEnd(dp(120));
+        root.addView(aheadBadge, aheadAt);
 
         // The audio / subtitles menu, on the right
         panel = new FrameLayout(this);
@@ -376,14 +396,62 @@ public class PlayerActivity extends AppCompatActivity {
 
         setContentView(root);
         root.requestFocus();
-        // A move made with the arrows ticks (the system's own sound doesn't play for this app's views)
-        root.getViewTreeObserver().addOnGlobalFocusChangeListener((oldFocus, newFocus) -> {
-            if (newFocus != null && oldFocus != null && lastArrow >= 0 && SystemClock.uptimeMillis() - lastArrowAt < 300) {
-                NavSounds.play(this, lastArrow);
-                lastArrow = -1;
-            }
-        });
     }
+
+    /** A round dark badge: the arrows, and how far ("10", "+30 s"). */
+    private View seekBadge(int icon, boolean back) {
+        LinearLayout badge = new LinearLayout(this);
+        badge.setOrientation(LinearLayout.VERTICAL);
+        badge.setGravity(Gravity.CENTER);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(0x99000000);
+        badge.setBackground(circle);
+        android.widget.ImageView arrows = new android.widget.ImageView(this);
+        arrows.setImageResource(icon);
+        arrows.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+        badge.addView(arrows, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView amount = text("10", 20, Color.WHITE, true);
+        amount.setGravity(Gravity.CENTER);
+        badge.addView(amount);
+        badge.setContentDescription(back ? "Back" : "Ahead");
+        badge.setVisibility(View.GONE);
+        badge.setAlpha(0f);
+        return badge;
+    }
+
+    /** The badge for a jump of `deltaMs` (negative: back), popping in; the other one goes. */
+    private void showSeekBadge(long deltaMs) {
+        boolean back = deltaMs < 0;
+        View badge = back ? backBadge : aheadBadge;
+        View other = back ? aheadBadge : backBadge;
+        long seconds = Math.abs(deltaMs) / 1000;
+        String amount = seconds < 60 ? String.valueOf(seconds) : seconds % 60 == 0 ? (seconds / 60) + " min" : (seconds / 60) + ":" + String.format(java.util.Locale.ROOT, "%02d", seconds % 60);
+        (back ? backBadgeText : aheadBadgeText).setText(amount);
+        other.animate().cancel();
+        other.setVisibility(View.GONE);
+        other.setAlpha(0f);
+        handler.removeCallbacks(hideBadges);
+        badge.animate().cancel();
+        if (badge.getVisibility() != View.VISIBLE) {
+            badge.setVisibility(View.VISIBLE);
+            badge.setScaleX(0.8f);
+            badge.setScaleY(0.8f);
+        } else {
+            // Another press: a small pulse
+            badge.setScaleX(0.92f);
+            badge.setScaleY(0.92f);
+        }
+        badge.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start();
+    }
+
+    private final Runnable hideBadges = () -> {
+        for (View badge : new View[] { backBadge, aheadBadge }) {
+            if (badge.getVisibility() != View.VISIBLE) continue;
+            badge.animate().cancel();
+            badge.animate().alpha(0f).scaleX(1.1f).scaleY(1.1f).setDuration(220).withEndAction(() -> badge.setVisibility(View.GONE)).start();
+        }
+    };
 
     private FrameLayout.LayoutParams match() {
         return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
@@ -453,8 +521,8 @@ public class PlayerActivity extends AppCompatActivity {
     private void showControls(View focus) {
         boolean wasShown = controlsShown;
         controlsShown = true;
-        topBar.setVisibility(View.VISIBLE);
-        bottomBar.setVisibility(View.VISIBLE);
+        fadeIn(topBar);
+        fadeIn(bottomBar);
         SubtitleView subs = view.getSubtitleView();
         if (subs != null) subs.setBottomPaddingFraction(0.3f);
         if (focus != null && (!wasShown || getCurrentFocus() == null || getCurrentFocus() == root)) focus.requestFocus();
@@ -468,13 +536,28 @@ public class PlayerActivity extends AppCompatActivity {
         controlsShown = false;
         cancelScrub();
         closePanel();
-        bottomBar.setVisibility(View.GONE);
-        if (started) topBar.setVisibility(View.GONE);
+        fadeOut(bottomBar);
+        if (started) fadeOut(topBar);
         SubtitleView subs = view.getSubtitleView();
         if (subs != null) subs.setBottomPaddingFraction(0.07f);
         handler.removeCallbacks(hideRunnable);
         handler.removeCallbacks(progressTick);
         root.requestFocus();
+    }
+
+    private static void fadeIn(View v) {
+        v.animate().cancel();
+        if (v.getVisibility() != View.VISIBLE) {
+            v.setAlpha(0f);
+            v.setVisibility(View.VISIBLE);
+        }
+        v.animate().alpha(1f).setDuration(160).start();
+    }
+
+    private static void fadeOut(View v) {
+        v.animate().cancel();
+        if (v.getVisibility() != View.VISIBLE) return;
+        v.animate().alpha(0f).setDuration(220).withEndAction(() -> v.setVisibility(View.GONE)).start();
     }
 
     private final Runnable hideRunnable = () -> {
@@ -528,13 +611,14 @@ public class PlayerActivity extends AppCompatActivity {
         // Taps: 10 s each. Held: 10 s, then 30 s, then a minute a step
         long step = repeat < 10 ? STEP_MS : repeat < 25 ? 30_000 : 60_000;
         long duration = player.getDuration();
-        long base = scrubTarget >= 0 ? scrubTarget : Math.max(0, player.getCurrentPosition());
+        if (scrubTarget < 0) scrubFrom = Math.max(0, player.getCurrentPosition());
+        long base = scrubTarget >= 0 ? scrubTarget : scrubFrom;
         long target = Math.max(0, base + direction * step);
         if (duration != C.TIME_UNSET && duration > 0) target = Math.min(target, Math.max(0, duration - 1_000));
         scrubTarget = target;
         seekBar.setTarget(target);
         elapsed.setText(SeekBarView.formatTime(target));
-        NavSounds.play(this, direction > 0 ? NavSounds.RIGHT : NavSounds.LEFT);
+        if (target != scrubFrom) showSeekBadge(target - scrubFrom);
         handler.removeCallbacks(commitScrub);
         handler.postDelayed(commitScrub, SCRUB_COMMIT_MS);
         handler.removeCallbacks(hideRunnable);
@@ -550,24 +634,14 @@ public class PlayerActivity extends AppCompatActivity {
         player.seekTo(target);
         updateProgress();
         scheduleHide();
+        handler.postDelayed(hideBadges, 450);
     };
 
     private void cancelScrub() {
         handler.removeCallbacks(commitScrub);
         scrubTarget = -1;
         if (seekBar != null) seekBar.setTarget(-1);
-    }
-
-    /** The −10 / +10 buttons: at once (one press, one jump). */
-    private void jumpBy(long ms) {
-        if (player == null) return;
-        long duration = player.getDuration();
-        long target = Math.max(0, player.getCurrentPosition() + ms);
-        if (duration != C.TIME_UNSET && duration > 0) target = Math.min(target, Math.max(0, duration - 1_000));
-        jumpedAt = SystemClock.elapsedRealtime();
-        player.seekTo(target);
-        updateProgress();
-        scheduleHide();
+        if (backBadge != null) hideBadges.run();
     }
 
     private void playNext() {
@@ -738,11 +812,6 @@ public class PlayerActivity extends AppCompatActivity {
             return super.dispatchKeyEvent(event);
         }
         if (event.getAction() != KeyEvent.ACTION_DOWN || player == null || finishing) return super.dispatchKeyEvent(event);
-        int arrow = arrowOf(key);
-        if (arrow >= 0) {
-            lastArrow = arrow;
-            lastArrowAt = SystemClock.uptimeMillis();
-        }
         if (onKeyPressed(key, event)) {
             swallowUp = key;
             return true;
@@ -771,12 +840,10 @@ public class PlayerActivity extends AppCompatActivity {
                 return true;
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
             case KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD:
-                showControls(seekBar);
                 scrub(1, event);
                 return true;
             case KeyEvent.KEYCODE_MEDIA_REWIND:
             case KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD:
-                showControls(seekBar);
                 scrub(-1, event);
                 return true;
             case KeyEvent.KEYCODE_MEDIA_NEXT:
@@ -806,15 +873,24 @@ public class PlayerActivity extends AppCompatActivity {
 
         if (!controlsShown) {
             if (ok) {
+                // OK with a jump being chosen makes it now; else plays/pauses
+                if (scrubTarget >= 0) {
+                    handler.removeCallbacks(commitScrub);
+                    commitScrub.run();
+                    return true;
+                }
                 togglePlay();
                 NavSounds.play(this, NavSounds.SELECT);
                 showControls(seekBar);
                 return true;
             }
-            // ↓ goes straight to the buttons (Audio, Subtitles, ...); ↑ ← → to the time bar
+            // ← →: the jump, shown on the film (Netflix-style), the controls staying away
+            if (arrow == NavSounds.LEFT || arrow == NavSounds.RIGHT) {
+                scrub(arrow == NavSounds.RIGHT ? 1 : -1, event);
+                return true;
+            }
+            // ↓ goes straight to the buttons (Audio, Subtitles, ...); ↑ to the time bar
             showControls(arrow == NavSounds.DOWN ? playPause : seekBar);
-            if (arrow == NavSounds.LEFT || arrow == NavSounds.RIGHT) scrub(arrow == NavSounds.RIGHT ? 1 : -1, event);
-            else NavSounds.play(this, arrow);
             return true;
         }
 
@@ -842,7 +918,6 @@ public class PlayerActivity extends AppCompatActivity {
                     commitScrub.run();
                 }
                 playPause.requestFocus();
-                NavSounds.play(this, NavSounds.DOWN);
                 return true;
             }
             return true; // ↑: nothing above the bar
@@ -850,7 +925,6 @@ public class PlayerActivity extends AppCompatActivity {
         if (focused != null && isInside(focused, buttons)) {
             if (arrow == NavSounds.UP) {
                 seekBar.requestFocus();
-                NavSounds.play(this, NavSounds.UP);
                 return true;
             }
             if (arrow == NavSounds.DOWN) return true;

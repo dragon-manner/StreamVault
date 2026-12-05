@@ -99,38 +99,18 @@ function inFixedLayer(el: HTMLElement): boolean {
   return !!el.closest('.fixed, [role="dialog"]')
 }
 
-/** How long a glide takes: what TV apps take — the browser's own smooth scroll takes ~0.75 s for a row's height. */
-const GLIDE_MS = 200
-const glides = new Map<HTMLElement | Window, number>()
-
 /**
- * Scroll the page or a row to `to` along one axis — gliding for
- * `smooth`, by time not by frames, so a TV box that drops frames still
- * arrives on time; a newer move takes over from wherever it got to.
+ * Scroll the page or a row to `to` along one axis. A glide is the
+ * browser's own smooth scroll, which the compositor runs on the GPU — a TV
+ * box's slow CPU can be busy (a poster decoding, a row arriving) and the
+ * glide still runs smoothly. (A glide stepped by script each frame, as
+ * before, stuttered whenever it was.)
  */
 function scrollAxis(target: HTMLElement | Window, axis: 'x' | 'y', to: number, behavior: ScrollBehavior): void {
-  const el = target === window ? document.documentElement : (target as HTMLElement)
-  const max = axis === 'y' ? el.scrollHeight - (target === window ? window.innerHeight : el.clientHeight) : el.scrollWidth - el.clientWidth
-  const goal = Math.max(0, Math.min(Math.max(0, max), to))
-  const read = () => (target === window ? (axis === 'y' ? window.scrollY : window.scrollX) : axis === 'y' ? el.scrollTop : el.scrollLeft)
-  const write = (value: number) => target.scrollTo(axis === 'y' ? { top: value, behavior: 'instant' } : { left: value, behavior: 'instant' })
-  const running = glides.get(target)
-  if (running !== undefined) cancelAnimationFrame(running)
-  glides.delete(target)
-  const from = read()
-  if (Math.abs(goal - from) < 1) return
-  if (behavior !== 'smooth') {
-    write(goal)
-    return
-  }
-  const start = performance.now()
-  const step = (now: number) => {
-    const t = Math.min(1, (now - start) / GLIDE_MS)
-    write(from + (goal - from) * (1 - Math.pow(1 - t, 3)))
-    if (t < 1) glides.set(target, requestAnimationFrame(step))
-    else glides.delete(target)
-  }
-  glides.set(target, requestAnimationFrame(step))
+  const value = Math.max(0, to)
+  const current = target === window ? (axis === 'y' ? window.scrollY : window.scrollX) : axis === 'y' ? (target as HTMLElement).scrollTop : (target as HTMLElement).scrollLeft
+  if (Math.abs(value - current) < 1) return
+  target.scrollTo(axis === 'y' ? { top: value, behavior: behavior === 'smooth' ? 'smooth' : 'instant' } : { left: value, behavior: behavior === 'smooth' ? 'smooth' : 'instant' })
 }
 
 /** The top bar's bottom edge: a row brought up the screen stops under it. */
@@ -158,8 +138,8 @@ function sidewaysScroller(el: HTMLElement): HTMLElement | null {
  *   - Going up or down a page of rows, the row comes up to just under the
  *     top bar, its title showing — every row lands in the same place.
  *     A control on the page's first screen takes the page all the way up (the hero).
- * A single press glides (`smooth`); a held button or quick presses jump,
- * so glides never queue behind each other on a TV box.
+ * A single press glides (`smooth`, run by the compositor); a held button or
+ * quick presses jump, so glides never queue behind each other on a TV box.
  */
 function reveal(el: HTMLElement, behavior: ScrollBehavior = 'auto', direction?: Direction): void {
   const row = sidewaysScroller(el)
@@ -199,8 +179,11 @@ export function focusOn(el: HTMLElement, behavior: ScrollBehavior = 'auto', dire
   reveal(el, behavior, direction)
 }
 
-/** The TV's own navigation tick (NavSounds.java): a move the remote made, or OK. */
-export function tick(kind: Direction | 'select'): void {
+/**
+ * The TV's own click (NavSounds.java) for OK on a control. Moves are silent:
+ * a tick on every arrow was too much sound (the user, 2026-12-05).
+ */
+export function tick(kind: 'select'): void {
   void SvNative.navSound?.({ kind }).catch(() => {})
 }
 
@@ -249,7 +232,7 @@ function firstInReadingOrder(list: HTMLElement[]): HTMLElement | null {
 }
 
 /** Move the focus one step; false when there's nothing that way. */
-export function moveFocus(direction: Direction, scope: HTMLElement = currentScope(), behavior: ScrollBehavior = 'auto', sound = false): boolean {
+export function moveFocus(direction: Direction, scope: HTMLElement = currentScope(), behavior: ScrollBehavior = 'auto'): boolean {
   const active = document.activeElement as HTMLElement | null
   const current = active && active !== document.body && scope.contains(active) && isNavigable(active) ? active : null
   if (!current) {
@@ -276,8 +259,6 @@ export function moveFocus(direction: Direction, scope: HTMLElement = currentScop
   const index = pickNext(from, others.map((c) => c.box), direction)
   if (index < 0) return false
   const target = horizontal ? others[index].el : rowStart(others[index].el, current, others)
-  // The tick is asked for first: it crosses to Android while the page moves
-  if (sound) tick(direction)
   focusOn(target, behavior, direction)
   return true
 }
@@ -290,7 +271,7 @@ export function moveFocus(direction: Direction, scope: HTMLElement = currentScop
 function rowStart(target: HTMLElement, current: HTMLElement, list: Candidate[]): HTMLElement {
   const row = target.closest<HTMLElement>('.row-scroll')
   if (!row || row.contains(current) || row.scrollWidth <= row.clientWidth + 1) return target
-  const start = row.getBoundingClientRect().left + (parseFloat(getComputedStyle(row).paddingLeft) || 0) - 8
+  const start = (row.parentElement ?? row).getBoundingClientRect().left + (parseFloat(getComputedStyle(row).paddingLeft) || 0) - 8
   let best: Candidate | null = null
   for (const c of list) {
     if (c.box.left < start || !row.contains(c.el)) continue
@@ -345,7 +326,7 @@ function handlePlayer(e: KeyboardEvent, direction: Direction | undefined, active
     // On the seek bar, ← → seek (the player does it); ↑ ↓ leave it
     if (active?.matches('[role="slider"]') && (direction === 'left' || direction === 'right')) return true
     e.preventDefault()
-    moveFocus(direction, controls, 'auto', true)
+    moveFocus(direction, controls)
     return true
   }
 
@@ -390,7 +371,7 @@ function handlePlayer(e: KeyboardEvent, direction: Direction | undefined, active
   }
   if (!direction) return false
   e.preventDefault()
-  const moved = moveFocus(direction, player, 'auto', true)
+  const moved = moveFocus(direction, player)
   if (!moved && direction === 'down') frame.focus()
   return true
 }
@@ -474,7 +455,7 @@ function onKeyDown(e: KeyboardEvent): void {
   const behavior: ScrollBehavior = e.repeat || now - lastMoveAt < GLIDE_GAP_MS ? 'auto' : 'smooth'
   lastMoveAt = now
   const scope = currentScope()
-  const moved = moveFocus(direction, scope, behavior, true)
+  const moved = moveFocus(direction, scope, behavior)
   if (moved) return
   // Nothing that way on a page of text: scroll it instead
   if (scope === document.body && (direction === 'up' || direction === 'down')) {

@@ -571,7 +571,7 @@ textarea {
 .sv-tv :where(a[href], button, [tabindex]) {
   transition-duration: 120ms;
 }
-/* Cards: the artwork grows and takes the ring, lifted off the row by a shadow */
+/* Cards: the artwork grows and takes the ring (no shadow: a big blurred one repainted every frame of the lift on a TV box) */
 .sv-tv .group\/card:focus {
   outline: none;
 }
@@ -582,7 +582,6 @@ textarea {
   transform: scale(1.08);
   outline: 3px solid #fff;
   outline-offset: 3px;
-  box-shadow: 0 14px 34px -6px rgb(0 0 0 / 0.75);
   z-index: 1;
 }
 /* The line under a landscape card's artwork steps down out of the grown artwork's way */

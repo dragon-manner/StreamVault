@@ -489,6 +489,19 @@ public class SvNativePlugin extends Plugin {
         call.resolve();
     }
 
+    /**
+     * Why the app last closed on its own, once (Diagnostics): a crash written
+     * down, the page's renderer replaced, Android's reason for ending it.
+     * Null when nothing went wrong.
+     */
+    @PluginMethod
+    public void diagnostics(PluginCall call) {
+        JSObject result = new JSObject();
+        String report = Diagnostics.takeReport(getContext());
+        if (report != null) result.put("report", report);
+        call.resolve(result);
+    }
+
     /** A TV's web view doesn't always raise the keyboard when a field is chosen with the remote. */
     @PluginMethod
     public void showKeyboard(PluginCall call) {
