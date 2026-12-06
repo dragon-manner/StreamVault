@@ -413,14 +413,24 @@ controls, then the player. Seeks land on a keyframe up to 4 s early
 (`SeekParameters`) and play again after 1 s of buffer — on the emulator
 through the relay, +10 s in 0.1–0.3 s. Through the relay, ExoPlayer keeps
 only 15–40 s (≤48 MB): the relay holds minutes, and both on one small TV heap
-didn't fit. **Crashes on a TV** ("Play takes me back to the TV's home
-screen"): while the player covers the app, the web view's renderer would drop
-to a background process's standing and be ended for a 4K film's memory, and
-Capacitor then let Android end the whole app, player included. MainActivity
-keeps the renderer at the app's standing and, if it dies anyway, drops it and
-rebuilds the app when the viewer comes back (tested with `chrome://crash`
-behind the player). The relay catches OutOfMemoryError (it used to kill the
-app from a loader thread) and shrinks its budget. `Diagnostics.java` writes
+didn't fit. **Crashes on a TV** ("Play takes me back to the TV's home screen",
+Spider-Man, then Interstellar on 1.0.83): a 4K film needs the memory the page's
+renderer holds, and by default the renderer counts as important even while the
+player hides it, so Android ended the whole app, player included. While the
+player is in front (only then — a phone plays Premium in the page),
+`MainActivity.yieldRenderer` sets `RENDERER_PRIORITY_BOUND` waived when hidden,
+so Android can end the renderer instead; it handles that end (Capacitor alone
+let the app die): the
+dead web view goes and the app is rebuilt when the viewer comes back. The
+player's answer is kept natively with what it was for
+(`SvNativePlugin.takeNativeResult`, the `context` the app's
+`registerNativePlayer` adds from PlayerScreen's `setNativePlaybackContext`),
+so the rebuilt page saves the progress and goes back to the title
+(`useTvPlaybackRecovery`) — tested with `chrome://crash` behind the playing
+player: back on the title, Continue Watching saved. On a TV the relay keeps
+≤96 MB (a quarter of the heap) and, through it, ExoPlayer 15–40 s (≤48 MB);
+the relay catches OutOfMemoryError (it used to kill the app from a loader
+thread) and shrinks its budget. `Diagnostics.java` writes
 down Java crashes, those events and Android's exit reason (11+); the TV shows
 it once at start (`useTvCrashReport`), since a TV has no log to read. **TV-only builds**:
 `gh workflow run app-release.yml -f tv_only=true` builds just the APK, tags

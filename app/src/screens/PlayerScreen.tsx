@@ -26,7 +26,8 @@ import { ServerList, serverName, useServerOptions } from '@app/components/Server
 import { Sheet } from '@app/components/Sheet'
 import { SegmentedControl } from '@app/components/kit'
 import { CONTINUE_WATCHING_KEY } from '@app/components/ContinueWatchingRow'
-import { tmdbImg } from '@app/components/media'
+import { titlePath, tmdbImg } from '@app/components/media'
+import { setNativePlaybackContext } from '@app/native/nativePlayer'
 
 /** How far into an episode on Premium the next one is got ready. */
 const NEXT_EPISODE_HEAD_START_MS = 60_000
@@ -135,6 +136,16 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   const position = usable.findIndex((o) => o.id === server)
   const nextServer =
     usable.find((o, i) => i > position && !failed.has(o.id)) ?? usable.find((o) => o.id !== server && !failed.has(o.id)) ?? null
+
+  // What Android's player (TV) saves against if the page is rebuilt while it plays (app/src/native/nativePlayer.ts)
+  useEffect(() => {
+    if (!isTv) return
+    setNativePlaybackContext({
+      returnTo: titlePath(media, kind),
+      item: { tmdbId: media.id, mediaType: kind, season: kind === 'tv' ? season : undefined, episode: kind === 'tv' ? episode : undefined, server },
+    })
+    return () => setNativePlaybackContext(null)
+  }, [media, kind, season, episode, server])
 
   // ── Progress, as the website keeps it ──────────────────────────────────────
   const saveProgress = useCallback(

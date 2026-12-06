@@ -462,7 +462,40 @@ public class SvNativePlugin extends Plugin {
                 // Plays without them
             }
         }
+        // What the page needs to finish the job (save the progress, go back to the title) if it's rebuilt while
+        // the player plays — the reply below then has no page to go to (MainActivity: the renderer ended for memory)
+        getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE).edit()
+            .putString("context", call.getString("context"))
+            .remove("result")
+            .apply();
+        // Behind the player, the page's renderer may go first if the film needs its memory (MainActivity)
+        Activity activity = getActivity();
+        if (activity instanceof MainActivity) activity.runOnUiThread(() -> ((MainActivity) activity).yieldRenderer(true));
         startActivityForResult(call, intent, "nativePlayerDone");
+    }
+
+    private static final String PENDING_PREFS = "sv-native-playback";
+
+    /**
+     * The player's answer, kept until the page takes it: the page that asked
+     * may have been rebuilt meanwhile, and the new one finishes the job.
+     * Taking it clears it (the page that asked takes it too, so it's never
+     * applied twice).
+     */
+    @PluginMethod
+    public void takeNativeResult(PluginCall call) {
+        android.content.SharedPreferences prefs = getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
+        String result = prefs.getString("result", null);
+        prefs.edit().remove("result").remove("context").apply();
+        JSObject answer = new JSObject();
+        if (result != null) {
+            try {
+                answer.put("result", new JSObject(result));
+            } catch (JSONException e) {
+                // Unreadable: nothing to finish
+            }
+        }
+        call.resolve(answer);
     }
 
     @ActivityCallback
@@ -475,6 +508,16 @@ public class SvNativePlugin extends Plugin {
         answer.put("ended", data != null && data.getBooleanExtra(PlayerActivity.RESULT_ENDED, false));
         String error = data == null ? null : data.getStringExtra(PlayerActivity.RESULT_ERROR);
         if (error != null) answer.put("error", error);
+        android.content.SharedPreferences prefs = getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
+        String context = prefs.getString("context", null);
+        if (context != null) {
+            JSObject pending = new JSObject();
+            pending.put("context", context);
+            pending.put("positionS", answer.optDouble("positionS", 0));
+            pending.put("durationS", answer.optDouble("durationS", 0));
+            pending.put("ended", answer.optBoolean("ended", false));
+            prefs.edit().putString("result", pending.toString()).apply();
+        }
         call.resolve(answer);
     }
 

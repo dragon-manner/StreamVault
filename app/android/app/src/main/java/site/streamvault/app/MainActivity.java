@@ -34,15 +34,9 @@ public class MainActivity extends BridgeActivity {
             settings.setUseWideViewPort(true);
             settings.setLoadWithOverviewMode(true);
         }
-        // While Android's own player (PlayerActivity) covers the app, the web view's renderer would drop to a
-        // background process's standing — the first thing Android ends when a 4K film needs the memory. It keeps
-        // the app's standing instead.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
-        }
-        // If the renderer dies anyway (ended for memory, or crashed), Capacitor would let Android end the whole
-        // app — the player playing in front of it included: "Play takes me back to the TV's home screen". The
-        // dead web view goes, and the app is rebuilt when the viewer comes back to it.
+        // When the renderer ends (for memory, or a crash), Capacitor would let Android end the whole app — the
+        // player playing in front of it included. The dead web view goes, and the app is rebuilt when the viewer
+        // comes back to it; the page then finishes what the player's answer was for (SvNativePlugin.takeNativeResult).
         getBridge().addWebViewListener(new WebViewListener() {
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
@@ -65,7 +59,24 @@ public class MainActivity extends BridgeActivity {
         if (rendererGone) {
             rendererGone = false;
             recreate();
+            return;
         }
+        yieldRenderer(false);
+    }
+
+    /**
+     * While Android's own player (PlayerActivity) covers the app, the page's renderer — hundreds of MB of posters
+     * and layers on a TV — may be ended for memory: a 4K film needs it, and by default (important whether seen or
+     * not) Android had to end the whole app instead, player included ("Interstellar: the app crashed
+     * completely"). Allowed only while the player is in front, and only because its end is handled (above): the
+     * rest of the time the page keeps the app's standing — a phone plays Premium in the page itself, and a
+     * minute in another app mustn't cost it.
+     */
+    void yieldRenderer(boolean yield) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || rendererGone || getBridge() == null) return;
+        WebView web = getBridge().getWebView();
+        if (web == null) return;
+        web.setRendererPriorityPolicy(yield ? WebView.RENDERER_PRIORITY_BOUND : WebView.RENDERER_PRIORITY_IMPORTANT, yield);
     }
 
     @Override

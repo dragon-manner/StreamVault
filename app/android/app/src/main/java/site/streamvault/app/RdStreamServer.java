@@ -122,7 +122,11 @@ final class RdStreamServer {
             ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
             heapMb = am != null ? am.getMemoryClass() : 192;
         }
-        this.budget = Math.max(48, Math.min(160, heapMb / 3)) * MB;
+        // A TV plays in Android's own player, which buffers on the same heap, while the film's 4K pictures take
+        // much of the TV's memory: a quarter of the heap, at most 96 MB, there.
+        this.budget = MainActivity.isTv(context)
+            ? Math.max(48, Math.min(96, heapMb / 4)) * MB
+            : Math.max(48, Math.min(160, heapMb / 3)) * MB;
     }
 
     void start() throws IOException {

@@ -18,6 +18,7 @@ import { HomeScreen } from '@app/screens/HomeScreen'
 import { HoverPreviewLayer } from '@app/components/HoverPreview'
 import { TvOpenOnPhoneLayer } from '@app/tv/TvOpenOnPhone'
 import { focusOn, focusScreen, isNavigable, markFocus, restoreFocus, type FocusMark } from '@app/tv/tvRemote'
+import { finishNativePlayback, progressSaver } from '@app/native/nativePlayer'
 
 /** The screens past Home, loaded on first use — and fetched in the background right after start, so none opens blank. */
 const screens = {
@@ -64,6 +65,7 @@ export function App() {
   useAndroidBackButton()
   useTvFocus(settings.acceptedTerms)
   useTvCrashReport()
+  useTvPlaybackRecovery()
   useEscapeBridge()
   useScrollMemory()
   useFramelessClass()
@@ -281,6 +283,24 @@ function useTvCrashReport() {
     }, 2500)
     return () => clearTimeout(timer)
   }, [])
+}
+
+/**
+ * TV: the page was rebuilt while Android's player played (its renderer ended
+ * for a 4K film's memory — MainActivity): save where the film got to and go
+ * back to the title, as the page that started it would have.
+ */
+function useTvPlaybackRecovery() {
+  const { isAuthenticated, isLoading, getAccessTokenSilently } = useAuth0()
+  const navigate = useNavigate()
+  const done = useRef(false)
+  useEffect(() => {
+    if (!isTv || isLoading || done.current) return
+    done.current = true
+    void finishNativePlayback(progressSaver(isAuthenticated, () => getAccessTokenSilently())).then((returnTo) => {
+      if (returnTo) navigate(returnTo)
+    })
+  }, [isLoading, isAuthenticated, getAccessTokenSilently, navigate])
 }
 
 /** The tabs of the top bar: Back from one of them goes Home. */

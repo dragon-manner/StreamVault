@@ -32,7 +32,9 @@ interface SvNativePlugin {
   /** Why the app last closed on its own, once (Diagnostics.java); no report when nothing went wrong. Missing on older builds. */
   diagnostics?(): Promise<{ report?: string }>
   /** Play a Premium file in Android's own player (TV); answers where it got to (src/lib/nativePlayer.ts). */
-  playNative?(request: import('@/lib/nativePlayer').NativePlayRequest): Promise<import('@/lib/nativePlayer').NativePlayResult>
+  playNative?(request: import('@/lib/nativePlayer').NativePlayRequest & { context?: string }): Promise<import('@/lib/nativePlayer').NativePlayResult>
+  /** The player's last answer with the context it was asked with, kept for a page rebuilt meanwhile; taking it clears it. */
+  takeNativeResult?(): Promise<{ result?: { context: string; positionS: number; durationS: number; ended: boolean } }>
   /** Premium through the app (RdStreamServer.java): whether it can convert audio (it has ffmpeg). */
   rdCaps(): Promise<{ canConvert: boolean }>
   /** Start relaying a Real-Debrid file; its addresses on the phone's own server. */
