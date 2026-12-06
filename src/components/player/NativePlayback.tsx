@@ -3,11 +3,12 @@ import { Play } from 'lucide-react'
 import type { DebridReadyPlayback } from '@/lib/debridApi'
 import { nearestDirectUrl, type EdgeChoice } from '@/lib/debridHost'
 import { openAppStream, type LocalStream } from '@/lib/localStream'
-import { toWebVtt, type NativePlayer, type NativePlayResult } from '@/lib/nativePlayer'
+import { toWebVtt, type NativeEpisode, type NativePlayer, type NativePlayResult, type NativeSource } from '@/lib/nativePlayer'
 import { claimPreroll, dropPreroll, peekPreroll } from '@/lib/premiumPreroll'
+import type { SkipSegments } from '@/lib/skipSegments'
 import type { PlayerSubtitles } from '@/hooks/useSubtitles'
 
-/** How long to wait for the remembered subtitles to load before starting without them. */
+/** How long to wait for the remembered subtitles (and the skip times) to load before starting without them. */
 const SUBTITLES_WAIT_MS = 2500
 
 /** What Android's player reads, best first, and the app's stream to close when done. */
@@ -51,6 +52,21 @@ interface NativePlaybackProps {
   /** Where it got to — saved like the page player's progress. */
   onProgress: (position: number, duration: number) => void
   onNext?: () => void
+  /** What the next episode is: "S1 · E5". */
+  nextLabel?: string
+  /** What this is about, for the paused film's screen. */
+  overview?: string
+  /** The other copies (the player's Quality menu), the one playing, and what to do when another is picked. */
+  sources?: NativeSource[]
+  activeSourceId?: string | null
+  onSourceChange?: (id: string) => void
+  /** The season's episodes (the player's Episodes menu), and what to do when one is picked. */
+  episodes?: NativeEpisode[]
+  season?: number
+  episode?: number
+  onPickEpisode?: (season: number, episode: number) => void
+  /** Skip times: null while they load, undefined when there are none to ask for. */
+  segments?: SkipSegments | null
   /** The viewer came back from the player. */
   onDone?: () => void
   /** It couldn't play at all: the page's own player takes over. */
@@ -76,15 +92,29 @@ export function NativePlayback({
   backdropUrl,
   onProgress,
   onNext,
+  nextLabel,
+  overview,
+  sources: copies,
+  activeSourceId,
+  onSourceChange,
+  episodes,
+  season,
+  episode,
+  onPickEpisode,
+  segments,
   onDone,
   onFailed,
 }: NativePlaybackProps) {
   const [waited, setWaited] = useState(false)
   const [stopped, setStopped] = useState<{ at: number } | null>(null)
   const [attempt, setAttempt] = useState(0)
+  /** Where to start again when the same copy is played again from the player's menu. */
+  const [resumeAt, setResumeAt] = useState<number | undefined>(undefined)
   const launchedFor = useRef(-1)
   const sources = useRef<Promise<Sources> | null>(null)
   const subtitlesSettled = (subtitles.status !== 'loading' && !subtitles.loadingTrack) || waited
+  // The skip times usually answer from the backend's cache in well under a second
+  const settled = subtitlesSettled && (segments !== null || waited)
 
   useEffect(() => {
     const timer = setTimeout(() => setWaited(true), SUBTITLES_WAIT_MS)
@@ -100,13 +130,13 @@ export function NativePlayback({
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The latest props, for the answer that comes back minutes later
-  const latest = useRef({ onProgress, onNext, onDone, onFailed })
-  latest.current = { onProgress, onNext, onDone, onFailed }
+  const latest = useRef({ onProgress, onNext, onDone, onFailed, onSourceChange, onPickEpisode, copies, activeSourceId })
+  latest.current = { onProgress, onNext, onDone, onFailed, onSourceChange, onPickEpisode, copies, activeSourceId }
 
   useEffect(() => {
-    if (!subtitlesSettled || launchedFor.current === attempt) return
+    if (!settled || launchedFor.current === attempt) return
     launchedFor.current = attempt
-    const from = stopped?.at ?? startAt
+    const from = stopped?.at ?? resumeAt ?? startAt
     const vtt = subtitles.language && subtitles.track ? toWebVtt(subtitles.track, subtitles.delay) : undefined
     sources.current ??= openSources(playback, edge)
     void sources.current
@@ -121,11 +151,34 @@ export function NativePlayback({
           subtitlesVtt: vtt,
           subtitlesLang: subtitles.language ?? undefined,
           hasNext: !!latest.current.onNext,
+          nextLabel,
+          overview,
+          sources: copies && copies.length > 1 ? copies : undefined,
+          activeSource: activeSourceId ?? undefined,
+          episodes: episodes && episodes.length > 0 ? episodes : undefined,
+          season,
+          episode,
+          segments: segments ?? undefined,
         })
       )
       .then((result: NativePlayResult) => {
-        const { onProgress, onNext, onDone, onFailed } = latest.current
+        const { onProgress, onNext, onDone, onFailed, onSourceChange, onPickEpisode, copies, activeSourceId } = latest.current
         if (result.durationS > 0) onProgress(result.positionS, result.durationS)
+        // Picked in the player's menus: another copy (it starts where the film was), or another episode
+        if (result.switchTo) {
+          if (onSourceChange && result.switchTo !== activeSourceId && copies?.some((c) => c.id === result.switchTo)) {
+            onSourceChange(result.switchTo)
+          } else {
+            setStopped(null)
+            setResumeAt(result.positionS)
+            setAttempt((n) => n + 1)
+          }
+          return
+        }
+        if (result.playSeason !== undefined && result.playEpisode !== undefined && onPickEpisode) {
+          onPickEpisode(result.playSeason, result.playEpisode)
+          return
+        }
         if (result.error && !result.error.startsWith('stopped')) {
           onFailed(result.error)
           return
@@ -139,7 +192,7 @@ export function NativePlayback({
       })
       .catch((err: unknown) => latest.current.onFailed(err instanceof Error ? err.message : 'The player didn’t start'))
     // Started once per attempt; later changes (a cue loading, the edge) don't restart the film
-  }, [subtitlesSettled, attempt]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settled, attempt]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-black">

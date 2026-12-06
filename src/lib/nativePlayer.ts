@@ -18,7 +18,28 @@
  */
 
 import type { BrowserVideoSupport } from './releasePlayback'
+import type { SkipSegments } from './skipSegments'
 import type { SubtitleTrack } from './subtitles'
+
+/** One copy of the film in the TV player's Quality menu. */
+export interface NativeSource {
+  id: string
+  /** "1080p", "4K" */
+  label: string
+  /** "HDR", "DV", "IMAX"... */
+  tags?: string[]
+  /** "2.4 GB" */
+  size?: string
+}
+
+/** One episode in the TV player's Episodes menu. */
+export interface NativeEpisode {
+  season: number
+  episode: number
+  name: string
+  /** Minutes; 0 when unknown. */
+  runtime: number
+}
 
 export interface NativePlayRequest {
   /** The file's links, best first (the app's relay, the nearest Real-Debrid server, then the one it gave). */
@@ -37,6 +58,19 @@ export interface NativePlayRequest {
   subtitlesLang?: string
   /** There's an episode after this one: the player offers it (the answer comes back `ended`). */
   hasNext?: boolean
+  /** What the next one is: "S1 · E5". */
+  nextLabel?: string
+  /** What this is about — the paused film's "You're watching" screen. */
+  overview?: string
+  /** The other copies of the film (Quality), and which one plays. */
+  sources?: NativeSource[]
+  activeSource?: string
+  /** The season's episodes (Episodes), and which one this is. */
+  episodes?: NativeEpisode[]
+  season?: number
+  episode?: number
+  /** Skip Intro / Skip Recap, and when the credits start. */
+  segments?: SkipSegments
 }
 
 export interface NativePlayResult {
@@ -45,6 +79,11 @@ export interface NativePlayResult {
   ended: boolean
   /** It couldn't play — "stopped: …" when it did for a while first. */
   error?: string
+  /** The viewer picked another copy in Quality: it starts where the film was. */
+  switchTo?: string
+  /** The viewer picked an episode in Episodes. */
+  playSeason?: number
+  playEpisode?: number
 }
 
 export interface NativePlayer {

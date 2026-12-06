@@ -407,9 +407,26 @@ once scrolled past. The TV's Premium player (`PlayerActivity`) has
 StreamVault's own remote-first controls, not ExoPlayer's: ← → add 10 s a press
 (held: 30 s, then 60 s), shown Netflix-style in a badge on that side of the
 film without bringing up the controls, and seek once when the presses stop;
-↓ brings play/pause, Audio, Subtitles (the file's tracks + the app's), Next
-episode (`hasNext`), ↑ the time bar (`SeekBarView`); Back closes a menu, the
-controls, then the player. Seeks land on a keyframe up to 4 s early
+↓ brings play/pause, Episodes, Next episode (`hasNext`), Audio, Subtitles
+(the file's tracks + the app's), Quality (the other releases: 4K, 1080p...)
+and Settings (speed, brightness, picture size, subtitle size/style, skip
+intros automatically, playback info), ↑ the time bar (`SeekBarView`); Back
+closes a menu, the controls, then the player. The button row scrolls with
+focus rather than run off a small screen. Netflix's features as in the page
+player: Skip Intro/Recap (OK takes it), the next episode counted down as the
+credits start (only credits in the file's last quarter count), "Are you still
+watching?" after three episodes ran on by themselves, and the paused film's
+"You're watching" after 12 s. `NativePlayback` passes the releases, the
+season's episodes (`episodeList`, as data — the page player's `episodes` is
+UI), the skip times and the overview; a Quality or Episodes pick comes back
+in the result (`switchTo`, `playSeason`/`playEpisode`) and the page starts
+it, the new release where the film was. Brightness: dimmer is a black layer
+over the picture; brighter (to 150%) is a gamma LUT on the GPU
+(media3-effect), which needs the player rebuilt with an effects pipeline at
+the first step past 100% — so only for a copy ≤1080p and not HDR, and taken
+back if playback fails within 15 s. The player is released in `done()`,
+before the window's surface goes: detaching the surface from a playing
+player with that pipeline timed out (`ExoTimeoutException`) and held Back up. Seeks land on a keyframe up to 4 s early
 (`SeekParameters`) and play again after 1 s of buffer — on the emulator
 through the relay, +10 s in 0.1–0.3 s. Through the relay, ExoPlayer keeps
 only 15–40 s (≤48 MB): the relay holds minutes, and both on one small TV heap

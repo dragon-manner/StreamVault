@@ -55,7 +55,7 @@ import {
   type StruggleCause,
 } from '@/lib/releasePlayback'
 import { appConvertsAudio } from '@/lib/localStream'
-import { nativePlayer } from '@/lib/nativePlayer'
+import { nativePlayer, type NativeEpisode } from '@/lib/nativePlayer'
 import { NativePlayback } from './NativePlayback'
 import {
   DEFAULT_AUDIO_LANGUAGE,
@@ -141,6 +141,13 @@ export interface DebridPlayerPaneProps {
   tmdbId?: number
   /** What the film or episode is about — the paused film's "You're watching" screen. */
   overview?: string
+  /**
+   * The season's episodes as data, for the TV's player (its Episodes menu
+   * draws its own list) — the page's player takes `episodes` instead.
+   */
+  episodeList?: NativeEpisode[]
+  /** An episode picked in the TV player's Episodes menu. */
+  onPickEpisode?: (season: number, episode: number) => void
 }
 
 /** What the page shows under the player: the releases to switch between, and the playing file to save. */
@@ -330,6 +337,8 @@ export function DebridPlayerPane({
   languageChoices = SWITCHABLE_LANGUAGES,
   tmdbId,
   overview,
+  episodeList,
+  onPickEpisode,
 }: DebridPlayerPaneProps) {
   /**
    * Read when a search or a file starts, not watched: picking a language in
@@ -1286,6 +1295,16 @@ export function DebridPlayerPane({
         backdropUrl={backdropUrl}
         onProgress={handleProgress}
         onNext={onNext}
+        nextLabel={nextLabel}
+        overview={overview}
+        sources={sources}
+        activeSourceId={activeRelease?.info_hash ?? null}
+        onSourceChange={selectRelease}
+        episodes={episodeList}
+        season={mediaType === 'tv' ? season : undefined}
+        episode={mediaType === 'tv' ? episode : undefined}
+        onPickEpisode={onPickEpisode}
+        segments={!releaseSource && tmdbId ? segments : undefined}
         onDone={onBack}
         onFailed={() => setNativeFailed(true)}
       />

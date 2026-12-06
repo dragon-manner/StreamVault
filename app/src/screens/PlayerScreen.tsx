@@ -346,6 +346,12 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
               onNext={next ? () => goTo(next.season, next.episode) : undefined}
               nextLabel={next ? `S${next.season} · E${next.episode}` : undefined}
               episodes={episodesList}
+              episodeList={
+                kind === 'tv' && seasonEpisodes
+                  ? seasonEpisodes.map((ep) => ({ season, episode: ep.episode_number, name: ep.name, runtime: ep.runtime ?? 0 }))
+                  : undefined
+              }
+              onPickEpisode={goTo}
               topActions={
                 serverButton
               }

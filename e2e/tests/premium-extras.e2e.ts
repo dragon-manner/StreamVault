@@ -15,7 +15,10 @@ import { adminTest } from './fixtures'
 import { MOVIE, convertedPlayback, watchPath } from '../fixtures/data'
 
 /** Run in the page: the film paused. */
-const PAUSE = () => document.querySelector('video')?.pause()
+const PAUSE = () => {
+  document.querySelector('video')?.pause()
+  return null
+}
 
 adminTest('Skip Intro shows while the intro plays and jumps past it', async ({ app, screen, browser, mockApi }) => {
   // The 90 s converted stream: seekable (the 8 s clip is served whole, so a browser won't seek in it)
@@ -27,7 +30,7 @@ adminTest('Skip Intro shows while the intro plays and jumps past it', async ({ a
   await screen.getByRole('button', /^Play( Now)?$/).first().tap()
   await expect(screen.getByTestId('debrid-video')).toBeVisible()
   await expect.poll(() => browser.evaluate(() => (document.querySelector('video')?.currentTime ?? 0) > 0)).toBe(true)
-  await browser.evaluate(() => document.querySelector('video')?.pause())
+  await browser.evaluate(PAUSE)
 
   const skip = screen.getByRole('button', 'Skip Intro')
   await expect(skip).toBeVisible()
@@ -65,9 +68,9 @@ adminTest('Brightness in the settings lifts the picture, and resets to 100%', as
   await screen.getByRole('button', 'Brighter').tap()
   await screen.getByRole('button', 'Brighter').tap()
   await expect(screen.getByText('120%')).toBeVisible()
-  expect(await browser.evaluate(() => document.querySelector('video')?.style.filter)).toBe('brightness(1.2)')
+  expect(await browser.evaluate(() => document.querySelector('video')?.style.filter ?? null)).toBe('brightness(1.2)')
 
   await screen.getByRole('button', 'Reset to 100%').tap()
   await expect(screen.getByText('100%')).toBeVisible()
-  expect(await browser.evaluate(() => document.querySelector('video')?.style.filter), 'no filter at all at 100%').toBe('')
+  expect(await browser.evaluate(() => document.querySelector('video')?.style.filter ?? null), 'no filter at all at 100%').toBe('')
 })

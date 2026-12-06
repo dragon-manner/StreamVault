@@ -493,6 +493,20 @@ public class SvNativePlugin extends Plugin {
         intent.putExtra(PlayerActivity.EXTRA_START_MS, startS == null ? 0L : Math.round(startS * 1000));
         intent.putExtra(PlayerActivity.EXTRA_AUDIO_LANG, call.getString("audioLang"));
         intent.putExtra(PlayerActivity.EXTRA_HAS_NEXT, Boolean.TRUE.equals(call.getBoolean("hasNext", false)));
+        intent.putExtra(PlayerActivity.EXTRA_NEXT_LABEL, call.getString("nextLabel"));
+        intent.putExtra(PlayerActivity.EXTRA_OVERVIEW, call.getString("overview"));
+        // Quality, Episodes and the skip times go as JSON text (PlayerActivity reads them)
+        JSArray sources = call.getArray("sources");
+        if (sources != null) intent.putExtra(PlayerActivity.EXTRA_SOURCES, sources.toString());
+        intent.putExtra(PlayerActivity.EXTRA_ACTIVE_SOURCE, call.getString("activeSource"));
+        JSArray episodes = call.getArray("episodes");
+        if (episodes != null) intent.putExtra(PlayerActivity.EXTRA_EPISODES, episodes.toString());
+        Integer season = call.getInt("season");
+        Integer episode = call.getInt("episode");
+        if (season != null) intent.putExtra(PlayerActivity.EXTRA_SEASON, (int) season);
+        if (episode != null) intent.putExtra(PlayerActivity.EXTRA_EPISODE, (int) episode);
+        JSObject segments = call.getObject("segments");
+        if (segments != null) intent.putExtra(PlayerActivity.EXTRA_SEGMENTS, segments.toString());
         String vtt = call.getString("subtitlesVtt");
         File subs = new File(getContext().getCacheDir(), "player-subtitles.vtt");
         if (subs.exists()) subs.delete();
@@ -551,6 +565,12 @@ public class SvNativePlugin extends Plugin {
         answer.put("ended", data != null && data.getBooleanExtra(PlayerActivity.RESULT_ENDED, false));
         String error = data == null ? null : data.getStringExtra(PlayerActivity.RESULT_ERROR);
         if (error != null) answer.put("error", error);
+        String switchTo = data == null ? null : data.getStringExtra(PlayerActivity.RESULT_SWITCH_TO);
+        if (switchTo != null) answer.put("switchTo", switchTo);
+        if (data != null && data.hasExtra(PlayerActivity.RESULT_PLAY_EPISODE)) {
+            answer.put("playSeason", data.getIntExtra(PlayerActivity.RESULT_PLAY_SEASON, 0));
+            answer.put("playEpisode", data.getIntExtra(PlayerActivity.RESULT_PLAY_EPISODE, 0));
+        }
         android.content.SharedPreferences prefs = getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
         String context = prefs.getString("context", null);
         if (context != null) {
