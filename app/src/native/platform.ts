@@ -141,7 +141,7 @@ export let isTv = false
  * what Android's own player can play (src/lib/nativePlayer). Null off Android,
  * or when the device didn't say. Settled by detectTv().
  */
-export let deviceVideo: { hevc: boolean; av1: boolean } | null = null
+export let deviceVideo: { hevc: boolean; av1: boolean; av1Hardware: boolean } | null = null
 
 /** Ask Android once at start. `localStorage['sv-tv'] = '1'` turns TV mode on anywhere (testing on a desktop). */
 export async function detectTv(): Promise<boolean> {
@@ -161,7 +161,8 @@ export async function detectTv(): Promise<boolean> {
       new Promise<{ tv: boolean; hevc?: boolean; av1?: boolean }>((resolve) => setTimeout(() => resolve({ tv: false }), 1500)),
     ])
     isTv = !!answer?.tv
-    if (typeof answer?.hevc === 'boolean') deviceVideo = { hevc: answer.hevc, av1: !!answer.av1 }
+    // The device names only AV1 decoders in its chip (SvNativePlugin.device)
+    if (typeof answer?.hevc === 'boolean') deviceVideo = { hevc: answer.hevc, av1: !!answer.av1, av1Hardware: !!answer.av1 }
   } catch {
     isTv = false
   }

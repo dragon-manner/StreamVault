@@ -160,6 +160,16 @@ const WAIT_STEP_MS = 500
  * in 0.6 s, each one seeking in the file afresh (spinners of 1-13 s).
  */
 export const SEEK_SETTLE_MS = 250
+/**
+ * A restart begins at the keyframe at or before the spot jumped to (the
+ * video is copied, never re-encoded), and the browser then decodes every
+ * frame from there to the spot before it shows one: up to 10 s of film in a
+ * Blu-ray encode, 2-3 s of a 4.6 s far jump in the desktop app (measured
+ * 2026-12-07). A far jump (`exact: false` — the seek bar, a number key)
+ * lands on that keyframe instead when it's at most this far before the spot:
+ * the picture is there at once. A press of ← → stays exact.
+ */
+const SNAP_MAX_S = 12
 
 /** Codec strings for the source buffer: the app always sends AAC audio, and the video as the file has it. */
 function mimeFor(videoCodec: string | null): string {
@@ -327,6 +337,8 @@ export class ConvertedFeed {
   private runAt = -1
   /** A restart waiting for the jumps to stop (SEEK_SETTLE_MS). */
   private restartTimer: ReturnType<typeof setTimeout> | null = null
+  /** The jump waiting to restart was a far one: it may land on the keyframe the restart begins at (SNAP_MAX_S). */
+  private snapNext = false
 
   constructor(
     private readonly video: HTMLVideoElement,
@@ -388,7 +400,9 @@ export class ConvertedFeed {
     this.runAt = -1
     this.restartTimer = setTimeout(() => {
       this.restartTimer = null
-      if (!this.destroyed) void this.start(this.video.currentTime)
+      const snap = this.snapNext
+      this.snapNext = false
+      if (!this.destroyed) void this.start(this.video.currentTime, { snap })
     }, SEEK_SETTLE_MS)
   }
 
@@ -419,18 +433,37 @@ export class ConvertedFeed {
     return at
   }
 
-  /** Jump to `time`: within what's loaded, as is; anywhere else, the app converts from there once the jumps stop. */
-  seek(time: number): void {
+  /**
+   * Jump to `time`: within what's loaded, as is; anywhere else, the app
+   * converts from there once the jumps stop — a far jump (`exact: false`)
+   * landing on the keyframe the conversion begins at (SNAP_MAX_S).
+   */
+  seek(time: number, { exact = true }: { exact?: boolean } = {}): void {
     const target = Math.max(0, time)
     this.video.currentTime = target
-    if (!this.covers(target)) this.restartSoon()
+    if (!this.covers(target)) {
+      // The last jump of a run decides (six presses of → are exact, whatever came before)
+      this.snapNext = !exact
+      this.restartSoon()
+    }
+  }
+
+  /** Where the stretch just loaded begins, when it begins between `from` (its keyframe) and `at` (the spot asked for). */
+  private loadedStartBetween(from: number, at: number): number | null {
+    const { buffered } = this.video
+    for (let i = 0; i < buffered.length; i++) {
+      const start = buffered.start(i)
+      if (start >= from - 0.5 && start < at && buffered.end(i) > start + 0.5) return start
+    }
+    return null
   }
 
   /**
    * (Re)start the stream at `at` seconds into the film — the playhead moved
    * there too, unless `keepPlayhead` (loading on from the end of what's in).
+   * `snap`: a far jump, which may land where the stream begins (SNAP_MAX_S).
    */
-  async start(at: number, { keepPlayhead = false } = {}): Promise<void> {
+  async start(at: number, { keepPlayhead = false, snap = false } = {}): Promise<void> {
     const generation = ++this.generation
     this.ctrl?.abort()
     this.runAt = at
@@ -468,6 +501,8 @@ export class ConvertedFeed {
       sb.timestampOffset = startTime !== null && Number.isFinite(startTime) && startTime >= 0 ? startTime : at
       this.runBytes = 0
       this.runFrom = sb.timestampOffset
+      // A far jump lands on the keyframe this stream begins at, once its first frames are in (SNAP_MAX_S)
+      let snapping = snap && !keepPlayhead && startTime !== null && startTime < at - 0.25 && at - startTime <= SNAP_MAX_S
       for (;;) {
         while (live() && this.loadedUntil() - this.video.currentTime > this.aheadLimit()) await sleep(WAIT_STEP_MS)
         const { done, value } = await reader.read()
@@ -480,6 +515,15 @@ export class ConvertedFeed {
           await this.dropBehind()
           await this.append(value, live)
           this.runBytes += value.byteLength
+          if (snapping && startTime !== null) {
+            const from = this.loadedStartBetween(startTime, at)
+            if (from !== null) {
+              snapping = false
+              // Moved by the feed itself: not a jump to restart for (onSeeking)
+              this.runAt = from
+              if (Math.abs(this.video.currentTime - at) < 0.5) this.video.currentTime = from + 0.001
+            } else if (this.runBytes > 4 * 1024 * 1024) snapping = false
+          }
         }
       }
       // The end of the film: without this the element waits for more at the last frame.

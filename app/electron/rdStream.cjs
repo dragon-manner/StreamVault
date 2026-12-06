@@ -73,6 +73,18 @@ const PREROLL_AHEAD_MAX = 48 * MB
  * for Real-Debrid's first byte (~1 s from India, measured 2026-11-28).
  */
 const TAIL_BYTES = 2 * MB
+/**
+ * The file's start (its header, and what ffmpeg reads to learn the tracks)
+ * and its end (TAIL_BYTES: the index) are kept for as long as the file is
+ * open, wherever the film is. Every restart of the conversion (a jump) reads
+ * both again before the spot jumped to: let go as the film moved on, they
+ * were two more waits on Real-Debrid per jump (measured 2026-12-07: 2.3 s of
+ * a 3.5 s restart). ffmpeg reads up to 5 MB from just after the header to
+ * learn the tracks (its default probe size) before it jumps.
+ */
+const HEAD_BYTES = 6 * MB
+/** A chunk still loading is passed on to waiting readers every this many new bytes (ffmpeg and the <video> start on the first ones). */
+const PASS_ON = 32 * 1024
 /** A connection with no first byte by now, or no byte for this long once going, is dropped and asked again. */
 const FIRST_BYTE_MS = 8000
 const QUIET_MS = 4000
@@ -176,13 +188,20 @@ class RelayFile {
     return Math.min(AHEAD_MAX, Math.max(AHEAD_MIN, bps ? bps * AHEAD_S : AHEAD_MIN))
   }
 
-  /** Load the file's end now (TAIL_BYTES), over a connection of its own. */
+  /**
+   * Load the file's end now (TAIL_BYTES), a connection per chunk, the last
+   * one first: what's read first there (a Matroska file's Cues, an MP4's
+   * moov) is usually in the last few hundred KB, and over one connection it
+   * came last — 2-4 s after the rest (Joker, 2026-12-07).
+   */
   loadTail() {
     if (this.closed || !this.size || this.chunkCount < 4) return
     const first = Math.floor(Math.max(0, this.size - TAIL_BYTES) / CHUNK)
-    if (this.chunks.has(first) || this.carrierOf(first)) return
-    // Urgent: the window's prefetching leaves it be, as for a chunk a reader waits on
-    this.startRun(first, { urgent: true })
+    for (let i = this.chunkCount - 1; i >= first; i--) {
+      if (this.chunks.has(i) || this.carrierOf(i)) continue
+      // Urgent: the window's prefetching leaves it be, as for a chunk a reader waits on
+      this.startRun(i, { urgent: true, last: i })
+    }
   }
 
   /** Play was pressed: load ahead as far as for any film. */
@@ -223,15 +242,47 @@ class RelayFile {
 
   /** A complete chunk, loading it first when needed. */
   get(index) {
+    return this.read(index, 0, { whole: true }).then(({ buf }) => buf)
+  }
+
+  /**
+   * Chunk `index` past byte `offset` of it: the whole chunk once it's in,
+   * before that what its connection has brought so far — `available` bytes
+   * of `buf` are good (PASS_ON at a time). Loads it first when needed.
+   */
+  read(index, offset, { whole = false } = {}) {
     if (this.broken) return Promise.reject(this.broken)
     const have = this.chunks.get(index)
-    if (have) return Promise.resolve(have)
+    if (have) return Promise.resolve({ buf: have, available: have.length })
+    const carrier = this.carrierOf(index)
+    if (!whole && carrier && !carrier.preempted && carrier.fillIndex === index && carrier.filled > offset) {
+      return Promise.resolve({ buf: carrier.fillBuf, available: carrier.filled })
+    }
     return new Promise((resolve, reject) => {
       const list = this.waiters.get(index) || []
-      list.push({ resolve, reject, since: Date.now() })
+      list.push({ resolve, reject, since: Date.now(), offset: whole ? Infinity : offset })
       this.waiters.set(index, list)
       this.schedule()
     })
+  }
+
+  /** Chunk `index` has `filled` bytes in so far: readers waiting on fewer get them now. */
+  passOn(index, buf, filled) {
+    const list = this.waiters.get(index)
+    if (!list) return
+    const keep = []
+    for (const w of list) {
+      if (w.offset < filled) w.resolve({ buf, available: filled })
+      else keep.push(w)
+    }
+    if (keep.length) this.waiters.set(index, keep)
+    else this.waiters.delete(index)
+  }
+
+  /** Chunks kept while the file is open, wherever the film is: its start and its end (HEAD_BYTES, TAIL_BYTES). */
+  isPinned(index) {
+    if (!this.size) return false
+    return index < Math.ceil(HEAD_BYTES / CHUNK) || index >= Math.floor(Math.max(0, this.size - TAIL_BYTES) / CHUNK)
   }
 
   /** Bytes loaded in a row from `pos` on. */
@@ -374,6 +425,11 @@ class RelayFile {
       let index = run.indices[0]
       let buf = Buffer.allocUnsafe(this.chunkLength(index))
       let filled = 0
+      let told = 0
+      // What's in so far of the chunk being filled, for readers that can't wait for all of it (see `read`)
+      run.fillIndex = index
+      run.fillBuf = buf
+      run.filled = 0
       quiet()
       while (pos < end) {
         const { done, value } = await reader.read()
@@ -388,20 +444,32 @@ class RelayFile {
           filled += take
           offset += take
           pos += take
+          run.filled = filled
           if (filled === buf.length) {
             this.store(index, buf)
             index++
             run.next = index
+            told = 0
             if (pos < end) {
               buf = Buffer.allocUnsafe(this.chunkLength(index))
               filled = 0
+              run.fillIndex = index
+              run.fillBuf = buf
+              run.filled = 0
+            } else {
+              run.fillIndex = -1
             }
           }
+        }
+        if (filled - told >= PASS_ON && run.fillIndex === index) {
+          told = filled
+          this.passOn(index, buf, filled)
         }
         if (this.closed) break
       }
       reader.cancel().catch(() => {})
     } finally {
+      run.fillIndex = -1
       clearTimeout(timer)
       run.ctrl.abort()
     }
@@ -419,7 +487,8 @@ class RelayFile {
     const list = this.waiters.get(index)
     if (list) {
       this.waiters.delete(index)
-      for (const w of list) w.resolve(this.chunks.get(index))
+      const whole = this.chunks.get(index)
+      for (const w of list) w.resolve({ buf: whole, available: whole.length })
     }
   }
 
@@ -449,10 +518,10 @@ class RelayFile {
     const keepTo = Math.floor((pos + this.aheadBytes) / CHUNK)
     const busy = new Set([...this.readers].map((r) => Math.floor(r.pos / CHUNK)))
     const rank = (i) => (i < keepFrom ? 2e9 + (keepFrom - i) : i > keepTo ? 1e9 + (i - keepTo) : i - keepFrom)
-    const order = [...this.chunks.keys()].filter((i) => !busy.has(i)).sort((a, b) => rank(b) - rank(a))
+    const order = [...this.chunks.keys()].filter((i) => !busy.has(i) && !this.isPinned(i)).sort((a, b) => rank(b) - rank(a))
     for (const i of order) {
       if (!this.pool.over()) break
-      if (rank(i) < 1e9 && this.pool.used() <= BUDGET * 1.1) break
+      if (rank(i) < 1e9 && this.pool.used() <= this.pool.budget * 1.1) break
       this.pool.remove(this.chunks.get(i).length)
       this.chunks.delete(i)
     }
@@ -510,9 +579,9 @@ class RelayFile {
       while (pos <= end && !gone && !this.closed) {
         const index = Math.floor(pos / CHUNK)
         reader.pos = pos
-        const buf = await this.get(index)
+        const { buf, available } = await this.read(index, pos - index * CHUNK)
         if (gone) break
-        const slice = buf.subarray(pos - index * CHUNK, Math.min(buf.length, end - index * CHUNK + 1))
+        const slice = buf.subarray(pos - index * CHUNK, Math.min(available, end - index * CHUNK + 1))
         pos += slice.length
         reader.pos = pos
         reader.delivered += slice.length
@@ -552,18 +621,19 @@ class RelayFile {
 }
 
 /** Memory shared by every relayed file. */
-function createPool() {
+function createPool(budget = BUDGET) {
   let used = 0
   return {
+    budget,
     add: (n) => (used += n),
     remove: (n) => (used = Math.max(0, used - n)),
     used: () => used,
-    over: () => used > BUDGET,
+    over: () => used > budget,
     /** Room for another connection's worth: evict first if needed. */
     reserve(bytes, file) {
-      if (used + bytes <= BUDGET) return true
+      if (used + bytes <= budget) return true
       file.evict()
-      return used + bytes <= BUDGET * 1.1
+      return used + bytes <= budget * 1.1
     },
   }
 }
@@ -577,9 +647,9 @@ function createPool() {
  *   handle(req, res, url) -> true when the request was a relay/convert one (answered)
  *   shutdown()
  */
-function createRdStreams({ ffmpegCandidates = [], fetchImpl = globalThis.fetch, allowUrl = isRealDebridDownload, log = () => {}, debug = null } = {}) {
+function createRdStreams({ ffmpegCandidates = [], fetchImpl = globalThis.fetch, allowUrl = isRealDebridDownload, log = () => {}, debug = null, budget = BUDGET } = {}) {
   const files = new Map()
-  const pool = createPool()
+  const pool = createPool(budget)
   let ffmpeg
   const ffmpegPath = () => (ffmpeg === undefined ? (ffmpeg = findFfmpeg(ffmpegCandidates)) : ffmpeg)
 
@@ -692,6 +762,7 @@ function createRdStreams({ ffmpegCandidates = [], fetchImpl = globalThis.fetch, 
       '-map', '0:v:0', '-c', 'copy', '-copyts', '-frames:v', '1', '-f', 'framecrc', 'pipe:3',
     ]
     const proc = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe', 'pipe'] })
+    if (debug) debug(`convert from ${at}s: ffmpeg started`)
     entry.converter = proc
     let stderr = ''
     proc.stderr.on('data', (d) => {
@@ -726,6 +797,7 @@ function createRdStreams({ ffmpegCandidates = [], fetchImpl = globalThis.fetch, 
       if (!res.headersSent) res.writeHead(502, CORS).end(stderr.trim().split('\n').pop() || 'ffmpeg stopped')
       return
     }
+    if (debug) debug(`convert from ${at}s: starts at ${startTime}s`)
     res.writeHead(200, { ...CORS, 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store', 'X-Start-Time': String(startTime) })
     proc.stdout.pipe(res)
   }

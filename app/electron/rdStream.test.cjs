@@ -38,7 +38,7 @@ function standIn() {
 }
 
 /** The relay behind a server of its own, counting what it pulls from the stand-in. */
-async function relay() {
+async function relay({ budget } = {}) {
   const counter = { bytes: 0 }
   const fetchImpl = async (url, init) => {
     const res = await fetch(url, init)
@@ -52,7 +52,7 @@ async function relay() {
     )
     return new Response(counted, { status: res.status, headers: res.headers })
   }
-  const streams = createRdStreams({ fetchImpl, allowUrl: () => true })
+  const streams = createRdStreams({ fetchImpl, allowUrl: () => true, ...(budget ? { budget } : {}) })
   const server = http.createServer((req, res) => {
     if (!streams.handle(req, res, new URL(req.url, 'http://relay'))) res.writeHead(404).end()
   })
@@ -184,4 +184,64 @@ test('the file’s end is loaded as soon as it’s opened, alongside its start',
   streams.open({ urls: [`http://127.0.0.1:${origin.address().port}/d/ID/film.mkv`], size: SIZE, duration: DURATION, preroll: true })
   await sleep(300)
   assert.ok(asked.some((start) => start >= SIZE - 2 * MB), `asked for ${asked.join(', ')}`)
+})
+
+test('the file’s start and end stay loaded after a jump, for the next restart of the conversion', async (t) => {
+  const asked = []
+  const origin = await standIn()
+  origin.prependListener('request', (req) => asked.push(Number((/bytes=(\d+)-/.exec(req.headers.range || '') || [])[1])))
+  // A small memory budget: the jump has to let go of most of what was loaded
+  const { streams, server, base } = await relay({ budget: 48 * MB })
+  t.after(() => {
+    streams.shutdown()
+    server.close()
+    origin.close()
+  })
+  const { token } = streams.open({ urls: [`http://127.0.0.1:${origin.address().port}/d/ID/film.mkv`], size: SIZE, duration: DURATION })
+  const stopStart = await startReading(`${base}/_rd/${token}/file`)
+  await sleep(800)
+  stopStart()
+  // A jump far into the film, as ffmpeg makes one
+  const ctrl = new AbortController()
+  const res = await fetch(`${base}/_rd/${token}/file`, { headers: { Range: `bytes=${300 * MB}-` }, signal: ctrl.signal })
+  const reader = res.body.getReader()
+  let got = 0
+  while (got < 40 * MB) got += (await reader.read()).value.byteLength
+  await sleep(500)
+  ctrl.abort()
+  const before = asked.filter((start) => start === 0).length
+  // The next restart reads the header and the index again: from memory
+  const head = await fetch(`${base}/_rd/${token}/file`, { headers: { Range: 'bytes=0-65535' } })
+  assert.equal((await head.arrayBuffer()).byteLength, 65536)
+  const tail = await fetch(`${base}/_rd/${token}/file`, { headers: { Range: `bytes=${SIZE - MB}-` } })
+  assert.equal((await tail.arrayBuffer()).byteLength, MB)
+  assert.equal(asked.filter((start) => start === 0).length, before, 'asked Real-Debrid for the start again')
+  assert.ok(!asked.some((start) => start >= SIZE - 2 * MB && asked.indexOf(start) !== asked.lastIndexOf(start)), `asked for the end again: ${asked.join(', ')}`)
+})
+
+test('a reader gets a chunk’s first bytes as they arrive, not once all of it is in', async (t) => {
+  // A Real-Debrid server that sends 64 KB, then sits for 3 s
+  const origin = http.createServer((req, res) => {
+    const m = /bytes=(\d+)-/.exec(req.headers.range || '')
+    const start = m ? Number(m[1]) : 0
+    res.writeHead(206, { 'Content-Range': `bytes ${start}-${SIZE - 1}/${SIZE}`, 'Content-Length': SIZE - start })
+    res.write(Buffer.alloc(64 * 1024, 1))
+    const timer = setTimeout(() => res.end(), 3000)
+    res.on('close', () => clearTimeout(timer))
+  })
+  await new Promise((resolve) => origin.listen(0, '127.0.0.1', resolve))
+  const { streams, server, base } = await relay()
+  t.after(() => {
+    streams.shutdown()
+    server.close()
+    origin.close()
+  })
+  const { token } = streams.open({ urls: [`http://127.0.0.1:${origin.address().port}/d/ID/film.mkv`], size: SIZE, duration: DURATION })
+  const ctrl = new AbortController()
+  t.after(() => ctrl.abort())
+  const started = Date.now()
+  const res = await fetch(`${base}/_rd/${token}/file`, { headers: { Range: 'bytes=0-' }, signal: ctrl.signal })
+  const { value } = await res.body.getReader().read()
+  assert.ok(value.byteLength > 0)
+  assert.ok(Date.now() - started < 1500, `first bytes after ${Date.now() - started} ms`)
 })

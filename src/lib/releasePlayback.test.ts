@@ -22,6 +22,7 @@ import {
   isHeavyRelease,
 } from './releasePlayback'
 import type { DebridRelease, DebridReadyPlayback, DebridMediaSummary } from './debridApi'
+import { setNativePlayer } from './nativePlayer'
 
 const release = (
   name: string,
@@ -181,6 +182,86 @@ describe('rankReleasesForPlayback — the app’s conversion', () => {
       { appConvertsAudio: true }
     )
     expect(ranked[0].name).toBe('Film.2020.1080p.WEB-DL.DDP5.1.H.264')
+  })
+
+  // Spider-Man: No Way Home in the desktop app (2026-12-07): its Dolby 1080p
+  // pick took 12-20 s a jump, converted; a file that plays as it is, 0.3-2 s.
+  it('puts a 1080p release whose audio plays as it is ahead of a Dolby one the app would convert', () => {
+    const ranked = rankReleasesForPlayback(
+      [
+        rel('Spider-Man.No.Way.Home.2021.1080p.BluRay.DDP5.1.x264-HiDt', '900'),
+        rel('Spider-Man.No.Way.Home.2021.1080p.WEBRip.x264.AAC5.1-LAMA', '40'),
+        rel('Spider-Man.No.Way.Home.2021.720p.WEBRip.x264.AAC-YTS', '2000'),
+      ],
+      noHevc,
+      { appConvertsAudio: true }
+    )
+    expect(ranked.map((r) => r.name)).toEqual([
+      'Spider-Man.No.Way.Home.2021.1080p.WEBRip.x264.AAC5.1-LAMA',
+      // Converting still beats a lower resolution
+      'Spider-Man.No.Way.Home.2021.1080p.BluRay.DDP5.1.x264-HiDt',
+      'Spider-Man.No.Way.Home.2021.720p.WEBRip.x264.AAC-YTS',
+    ])
+  })
+
+  it('counts a second language as a likely conversion in the page’s player', () => {
+    const ranked = rankReleasesForPlayback(
+      [rel('Film.2020.1080p.WEB-DL.Dual.Audio.AAC.x264', '900'), rel('Film.2020.1080p.WEB-DL.AAC.x264', '10')],
+      noHevc,
+      { appConvertsAudio: true }
+    )
+    expect(ranked[0].name).toBe('Film.2020.1080p.WEB-DL.AAC.x264')
+  })
+
+  it('leaves Dolby alone on a TV, whose own player decodes it', () => {
+    setNativePlayer({ play: async () => ({ positionS: 0, durationS: 0, ended: false }), support: withHevc })
+    try {
+      const ranked = rankReleasesForPlayback(
+        [rel('Film.2020.1080p.BluRay.DDP5.1.x264', '900'), rel('Film.2020.1080p.WEBRip.x264.AAC', '10')],
+        withHevc,
+        { appConvertsAudio: true }
+      )
+      expect(ranked[0].name).toBe('Film.2020.1080p.BluRay.DDP5.1.x264')
+    } finally {
+      setNativePlayer(null)
+    }
+  })
+})
+
+describe('rankReleasesForPlayback — AV1', () => {
+  // Joker and Dune: Part Two's AV1 picks won on size, then took 3-17 s a jump (desktop app, 2026-12-07)
+  const joker = [
+    release('Joker.2019.1080p.BD.AV1.Opus.MULTi4.V2-dAV1nci', { size: 2.4 * GB, seeders: 80 }),
+    release('Joker (2019) [1080p] [BluRay] [5.1] [YTS.MX]', { size: 2.8 * GB, seeders: 60 }),
+  ]
+
+  it('puts H.264 ahead of AV1 the device decodes in software', () => {
+    expect(rankReleasesForPlayback(joker, { hevc: false, av1: true })[0].name).toContain('YTS')
+  })
+
+  // The desktop app, 2026-12-07: preferring the AV1 copy for its Opus audio made Spider-Man take 27 s to start
+  it('would rather convert the audio than decode AV1 in software', () => {
+    const ranked = rankReleasesForPlayback(
+      [
+        release('Spider.Man.No.Way.Home.2021.1080p.IMAX.HDR.BCORE.AV1.Opus.Multi4-dAV1nci', { size: 4.9 * GB, seeders: 60 }),
+        release('Spider.Man.No.Way.Home.2021.1080p.IMAX', { size: 4.9 * GB, seeders: 30 }),
+      ],
+      { hevc: false, av1: true },
+      { appConvertsAudio: true }
+    )
+    expect(ranked[0].name).toBe('Spider.Man.No.Way.Home.2021.1080p.IMAX')
+  })
+
+  it('reads "MULTi4" as several languages', () => {
+    expect(isLikelyDirectPlayable('Joker.2019.1080p.BD.AV1.Opus.MULTi4.V2-dAV1nci', { hevc: false, av1: true })).toBe(false)
+  })
+
+  it('lets AV1 win on its merits where the chip decodes it', () => {
+    const ranked = rankReleasesForPlayback(
+      [release('Film.2020.1080p.WEB.AV1.Opus-GRP', { size: 1.2 * GB }), release('Film.2020.1080p.WEB.x264.AAC-GRP', { size: 3 * GB })],
+      { hevc: false, av1: true, av1Hardware: true }
+    )
+    expect(ranked[0].name).toContain('AV1')
   })
 })
 
