@@ -154,6 +154,12 @@ const MIN_AHEAD_S = 8
 const RATE_AFTER_S = 4
 /** How often a waiting feed looks whether the playhead has moved on. */
 const WAIT_STEP_MS = 500
+/**
+ * A jump past what's loaded restarts the app's conversion there once the
+ * jumps stop for this long: six presses of → used to be six ffmpeg restarts
+ * in 0.6 s, each one seeking in the file afresh (spinners of 1-13 s).
+ */
+export const SEEK_SETTLE_MS = 250
 
 /** Codec strings for the source buffer: the app always sends AAC audio, and the video as the file has it. */
 function mimeFor(videoCodec: string | null): string {
@@ -317,6 +323,10 @@ export class ConvertedFeed {
   private runFrom = 0
   /** The most to load ahead, in bytes: MAX_AHEAD_BYTES until the browser refuses sooner. */
   private aheadCap = MAX_AHEAD_BYTES
+  /** Where the latest (re)start begins, in seconds of the film. */
+  private runAt = -1
+  /** A restart waiting for the jumps to stop (SEEK_SETTLE_MS). */
+  private restartTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
     private readonly video: HTMLVideoElement,
@@ -349,7 +359,45 @@ export class ConvertedFeed {
       )
     })
     this.ready.catch(() => {})
+    video.addEventListener('seeking', this.onSeeking)
     video.src = this.objectUrl
+  }
+
+  /**
+   * The playhead moved somewhere this feed isn't loading, however it got
+   * there (not only through `seek`): restart there. Left alone, the run kept
+   * appending behind the playhead and letting it go again at once, at full
+   * CPU, and the film never came.
+   */
+  private readonly onSeeking = () => {
+    if (this.destroyed) return
+    const at = this.video.currentTime
+    if (this.covers(at) || Math.abs(at - this.runAt) < 1) {
+      if (this.covers(at)) this.cancelRestart()
+      return
+    }
+    this.restartSoon()
+  }
+
+  /** Stop the run under way now, and start again where the playhead is once the jumps stop. */
+  private restartSoon(): void {
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    // The old run would only load what's no longer wanted
+    this.generation++
+    this.ctrl?.abort()
+    this.runAt = -1
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = null
+      if (!this.destroyed) void this.start(this.video.currentTime)
+    }, SEEK_SETTLE_MS)
+  }
+
+  private cancelRestart(): void {
+    if (!this.restartTimer) return
+    clearTimeout(this.restartTimer)
+    this.restartTimer = null
+    // The run was stopped for the jump away: carry on from the end of what's loaded here
+    void this.start(this.loadedUntil(), { keepPlayhead: true })
   }
 
   /** Whether the film is loaded at `time` (seconds). */
@@ -371,17 +419,21 @@ export class ConvertedFeed {
     return at
   }
 
-  /** Jump to `time`: within what's loaded, as is; anywhere else, the app starts converting there. */
+  /** Jump to `time`: within what's loaded, as is; anywhere else, the app converts from there once the jumps stop. */
   seek(time: number): void {
     const target = Math.max(0, time)
     this.video.currentTime = target
-    if (!this.covers(target)) void this.start(target)
+    if (!this.covers(target)) this.restartSoon()
   }
 
-  /** (Re)start the stream at `at` seconds into the film. */
-  async start(at: number): Promise<void> {
+  /**
+   * (Re)start the stream at `at` seconds into the film — the playhead moved
+   * there too, unless `keepPlayhead` (loading on from the end of what's in).
+   */
+  async start(at: number, { keepPlayhead = false } = {}): Promise<void> {
     const generation = ++this.generation
     this.ctrl?.abort()
+    this.runAt = at
     const ctrl = (this.ctrl = new AbortController())
     const live = () => generation === this.generation && !this.destroyed
     // Loaded ahead of Play: only the first start can use it, and only at the same spot
@@ -395,7 +447,7 @@ export class ConvertedFeed {
         prefetched?.dispose()
         return
       }
-      if (at > 0 && Math.abs(this.video.currentTime - at) > 0.5) this.video.currentTime = at
+      if (!keepPlayhead && at > 0 && Math.abs(this.video.currentTime - at) > 0.5) this.video.currentTime = at
       let body = prefetched && prefetched.at === startSecond(at) ? await prefetched.take() : null
       fromPrefetch = !!body
       if (!body) {
@@ -448,6 +500,9 @@ export class ConvertedFeed {
 
   destroy(): void {
     this.destroyed = true
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    this.restartTimer = null
+    this.video.removeEventListener('seeking', this.onSeeking)
     this.generation++
     this.ctrl?.abort()
     this.prefetched?.dispose()
