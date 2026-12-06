@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { scoreCandidate, buildSessionContext, scoreCandidates, languagePenalty } from './phoenixScorer'
+import { scoreCandidate, buildSessionContext, scoreCandidates, languagePenalty, mediaTypePenalty } from './phoenixScorer'
 import { Candidate, UserProfile } from '../types'
 import { RankingWeights } from './dynamicWeights'
 
@@ -125,9 +125,28 @@ describe('languagePenalty', () => {
     expect(languagePenalty('zh', vector)).toBeCloseTo(-0.2)
   })
 
+  it('costs half as much again for someone who watches one language only', () => {
+    expect(languagePenalty('en', { hi: 1 })).toBeCloseTo(-0.3)
+    expect(languagePenalty('en', { hi: 0.95, ta: 0.05 })).toBeCloseTo(-0.3)
+  })
+
   it('stays out of it without a language or a viewing history', () => {
     expect(languagePenalty(undefined, { en: 1 })).toBe(0)
     expect(languagePenalty('zh', {})).toBe(0)
     expect(languagePenalty('zh', undefined)).toBe(0)
+  })
+})
+
+describe('mediaTypePenalty', () => {
+  it('costs series for someone who watches films (and back), nothing for a kind they watch', () => {
+    expect(mediaTypePenalty('tv', { movie: 1 })).toBeCloseTo(-0.15)
+    expect(mediaTypePenalty('movie', { tv: 1 })).toBeCloseTo(-0.15)
+    expect(mediaTypePenalty('tv', { movie: 0.8, tv: 0.2 })).toBe(0)
+    expect(mediaTypePenalty('movie', { movie: 1 })).toBe(0)
+  })
+
+  it('stays out of it without a viewing history', () => {
+    expect(mediaTypePenalty('tv', undefined)).toBe(0)
+    expect(mediaTypePenalty('tv', {})).toBe(0)
   })
 })

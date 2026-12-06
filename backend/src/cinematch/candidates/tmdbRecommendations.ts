@@ -1,9 +1,13 @@
 import { Candidate, UserProfile, MediaType } from '../types'
 import { fetchTMDB, mapTMDBItem, toPagedResults } from '../utils/tmdb'
 
-// Fetches TMDB Recommendations for each recently watched item
-// Seeds top 4 items and fetches 12 per seed for faster cold pipelines
+// Fetches TMDB Recommendations for the titles the user is most into
 // Attaches seedTitle so section builder knows which watch generated the recommendation
+/**
+ * Seeds asked (20 recommendations each, interleaved). 8 measured the same as
+ * 6 in the offline evaluation (scripts/reco-eval.ts: 36 vs 37 of 80 held-out
+ * titles in the top 20), for two more TMDB calls.
+ */
 const SEED_COUNT = 6
 
 export async function tmdbRecommendationsSource(profile: UserProfile): Promise<Candidate[]> {

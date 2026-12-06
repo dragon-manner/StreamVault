@@ -1,79 +1,71 @@
 import { ScoredCandidate, UserProfile } from '../types'
+import { languagePenalty, mediaTypePenalty } from './phoenixScorer'
 
 // Multi-Armed Bandit / Epsilon-Greedy approach to recommendation discovery
 // Injects a small percentage of out-of-profile or lower-ranked items into the top
 // to prevent "echo chambers" where users only ever see what they already watched.
+/** Where the two discovery picks go in the top 20 (0-based): its tail, after the surest picks. */
+const WILDCARD_SLOTS = [15, 19]
+
+/**
+ * Two discovery picks in the top 20, so the list isn't only more of the
+ * same: from further down, a well-rated title next to the user's taste (it
+ * shares a genre they like, and brings one they don't watch much), in a
+ * language and a kind (film or series) they watch. They used to go to a
+ * random place in the top 15 and be anything outside the user's top genres:
+ * Spider-Verse sat at #10 for a horror fan, The Wolf of Wall Street at #6 for
+ * someone who watches Hindi films, and the order changed on every load.
+ */
 export function applyWildcardInjection(
   ranked: ScoredCandidate[],
   profile: UserProfile
 ): ScoredCandidate[] {
-  // If the user is new, their profile is completely empty/undeveloped,
-  // we want to rely on the cold start and popularity models, not randomize.
+  // A new user's profile is empty: cold start and popularity, not discovery
   if (profile.isNewUser || ranked.length < 20) {
     return ranked
   }
 
-  // Sort strictly by score first
   const sorted = [...ranked].sort((a, b) => b.score - a.score)
+  const bottomSlice = sorted.slice(20)
 
-  // Define epsilon: 5% chance to inject a wildcard, but practically we'll
-  // pick ~2-3 items from the bottom half and insert them into the top 20
-  const topK = 20
-  const wildcardCount = 2
-
-  const topSlice = sorted.slice(0, topK)
-  const bottomSlice = sorted.slice(topK)
-
-  if (bottomSlice.length < wildcardCount) {
-    return sorted
-  }
-
-  // Find candidates in bottom slice whose top genres are NOT in the user's top genres
-  const userTopGenres = new Set(
+  const liked = new Set(
+    Object.entries(profile.genreVector)
+      .filter(([, weight]) => weight > 0.2)
+      .map(([id]) => Number(id))
+  )
+  const topGenres = new Set(
     Object.entries(profile.genreVector)
       .filter(([, weight]) => weight > 0.5)
       .map(([id]) => Number(id))
   )
 
-  const wildcardCandidates: ScoredCandidate[] = []
-
+  const wildcards: ScoredCandidate[] = []
   for (const candidate of bottomSlice) {
-    if (wildcardCandidates.length >= wildcardCount) break
-
-    // Check if it's an "out of profile" candidate
-    const isDifferent = candidate.genreIds.some(gId => !userTopGenres.has(gId))
-
-    if (isDifferent) {
-      // Artificially boost the score slightly so it visually fits in,
-      // but flag the source reason as a discovery item.
-      //
-      // IMPORTANT: tag as 'wildcard' (NOT 'genre_discovery'). These are
-      // deliberately out-of-profile picks; if they were logged as genre-driven,
-      // their (predictably low) CTR would train the IPS learner to distrust the
-      // genre signal. positionBias.ts excludes 'wildcard' impressions from
-      // weight learning for exactly this reason.
-      const boostCandidate = {
-        ...candidate,
-        score: topSlice[topSlice.length - 1].score + 0.01, // Just enough to make it into top K
-        sourceReason: 'Surprise me! Discovery pick',
-        source: 'wildcard' as const
-      }
-      wildcardCandidates.push(boostCandidate)
+    if (wildcards.length >= WILDCARD_SLOTS.length) break
+    const nextToTaste = candidate.genreIds.some((g) => liked.has(g))
+    const brings = candidate.genreIds.some((g) => !topGenres.has(g))
+    const familiar = languagePenalty(candidate.originalLanguage, profile.languageVector) === 0 &&
+      mediaTypePenalty(candidate.mediaType, profile.mediaVector) === 0
+    if (nextToTaste && brings && familiar && candidate.qualityScore >= 0.6) {
+      wildcards.push({ ...candidate, sourceReason: 'Surprise me! Discovery pick', source: 'wildcard' as const })
     }
   }
+  if (wildcards.length === 0) return sorted
 
-  // Insert wildcards randomly into the top 20
-  for (const wildcard of wildcardCandidates) {
-    // Insert between index 4 and 15
-    const insertIdx = Math.floor(Math.random() * 11) + 4
-    topSlice.splice(insertIdx, 0, wildcard)
-    // Remove the last item to keep length consistent and add it back to the bottom pool
-    const popped = topSlice.pop()
-    if (popped) {
-      bottomSlice.unshift(popped)
+  const picked = new Set(wildcards.map((w) => `${w.mediaType}:${w.tmdbId}`))
+  const rest = sorted.filter((c) => !picked.has(`${c.mediaType}:${c.tmdbId}`))
+  const out: ScoredCandidate[] = []
+  let next = 0
+  for (let slot = 0; out.length < rest.length + wildcards.length; slot++) {
+    const w = WILDCARD_SLOTS.indexOf(slot)
+    if (w >= 0 && wildcards[w]) {
+      // Scored just under the pick before it, so a later sort keeps the slot
+      out.push({ ...wildcards[w], score: (out[out.length - 1]?.score ?? wildcards[w].score) - 1e-6 })
+    } else if (next < rest.length) {
+      out.push(rest[next++])
+    } else {
+      break
     }
   }
-
-  // Combine back
-  return [...topSlice, ...bottomSlice.filter(c => !wildcardCandidates.find(w => w.tmdbId === c.tmdbId))]
+  return out
 }

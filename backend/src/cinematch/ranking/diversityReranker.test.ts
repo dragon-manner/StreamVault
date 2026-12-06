@@ -97,4 +97,16 @@ describe('Diversity Reranker', () => {
     expect(reranked[0].tmdbId).toBe(2)
     expect(reranked[1].tmdbId).toBe(1)
   })
+
+  it("doesn't count a genre the user loves as repetition, and does count one they don't", () => {
+    // Six animated films (popular enough that no serendipity boost applies)
+    const animated = Array.from({ length: 6 }, (_, i) => createCandidate(i + 1, 1 - i * 0.01, [16], 1000, 0.5))
+    const fan = { ...mockProfile, genreVector: { 16: 1.0 } }
+    const casual = { ...mockProfile, genreVector: { 28: 1.0 } }
+    const forFan = applyDiversityReranking(animated, fan)
+    const forCasual = applyDiversityReranking(animated, casual)
+    // The sixth: untouched for the fan, cut for someone into action
+    expect(forFan.find((c) => c.tmdbId === 6)!.score).toBeCloseTo(0.95)
+    expect(forCasual.find((c) => c.tmdbId === 6)!.score).toBeLessThan(0.95 * 0.7)
+  })
 })

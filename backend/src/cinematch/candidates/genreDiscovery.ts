@@ -94,32 +94,54 @@ const yearsAgo = (n: number) => {
   return d.toISOString().slice(0, 10)
 }
 
-function discoverPath(type: MediaType, genres: number[], recent: boolean): string {
+/**
+ * `language`: only titles first made in it — for a viewer who watches a lot
+ * in a language other than English, whose genre lists were otherwise all
+ * Hollywood. TMDB's voters are mostly English-speaking, so the vote bars
+ * are lower there (a Hindi hit has a few hundred votes, not thousands).
+ */
+function discoverPath(type: MediaType, genres: number[], recent: boolean, language?: string): string {
   const params = new URLSearchParams({ with_genres: genres.join(','), page: '1' })
   if (type === 'tv') params.set('without_genres', '10767,10763,10764,10766')
+  if (language) params.set('with_original_language', language)
   if (recent) {
     params.set('sort_by', 'popularity.desc')
     params.set(type === 'movie' ? 'primary_release_date.gte' : 'first_air_date.gte', yearsAgo(type === 'movie' ? 4 : 5))
-    params.set('vote_count.gte', type === 'movie' ? '150' : '60')
-    params.set('vote_average.gte', '6.8')
+    params.set('vote_count.gte', language ? '20' : type === 'movie' ? '150' : '60')
+    params.set('vote_average.gte', language ? '6.5' : '6.8')
   } else {
     params.set('sort_by', 'vote_count.desc')
-    params.set('vote_average.gte', type === 'movie' ? '7.2' : '7.5')
+    params.set('vote_average.gte', language ? '6.8' : type === 'movie' ? '7.2' : '7.5')
   }
   return `/discover/${type}?${params.toString()}`
+}
+
+/** A language other than English makes up this much of a viewer's history: genre lists are read in it too. */
+const OWN_LANGUAGE_SHARE = 0.25
+/** A kind (films or series) under this share of a viewer's history isn't asked for. */
+const MEDIA_SHARE = 0.15
+
+/** The languages to read genre lists in: undefined (any — TMDB's mostly English lists) unless English is a small part, plus each big non-English one. */
+export function discoveryLanguages(languageVector: Record<string, number> | undefined): (string | undefined)[] {
+  const shares = Object.entries(languageVector ?? {}).sort((a, b) => b[1] - a[1])
+  const own = shares.filter(([lang, share]) => lang !== 'en' && share >= OWN_LANGUAGE_SHARE).slice(0, 2).map(([lang]) => lang)
+  const english = shares.length === 0 || (languageVector?.en ?? 0) >= OWN_LANGUAGE_SHARE
+  return english || own.length === 0 ? [undefined, ...own] : own
 }
 
 export async function genreDiscoverySource(profile: UserProfile): Promise<Candidate[]> {
   const queries = genreQueries(profile.genreVector)
   if (queries.length === 0) return []
 
+  const types = (['movie', 'tv'] as const).filter((type) => !profile.mediaVector || Object.keys(profile.mediaVector).length === 0 || (profile.mediaVector[type] ?? 0) >= MEDIA_SHARE)
+  const languages = discoveryLanguages(profile.languageVector)
   const tasks: Promise<Candidate[]>[] = []
   for (const query of queries) {
-    for (const type of ['movie', 'tv'] as const) {
+    for (const type of types) {
       const genres = genresFor(type, query.genres)
       if (!genres) continue
-      tasks.push(
-        fetchTMDB(discoverPath(type, genres, query.recent)).then((data) =>
+      for (const language of languages) tasks.push(
+        fetchTMDB(discoverPath(type, genres, query.recent, language)).then((data) =>
           toPagedResults(data)
             .map((r) => {
               const c = mapTMDBItem(r, type, 'genre_discovery')

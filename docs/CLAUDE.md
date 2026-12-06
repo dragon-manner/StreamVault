@@ -515,7 +515,18 @@ const media = await fetchMediaDetails('movie', tmdbId)
 
 ## Additional Notes
 
-- **CineMatch**: Custom recommendation algorithm in `backend/src/cinematch/`
+- **CineMatch**: Custom recommendation algorithm in `backend/src/cinematch/`.
+  Measure before and after changing it: `cd backend && bun --env-file=../.env.local scripts/reco-eval.ts`
+  runs the real pipeline for eight viewers with a coherent taste (sci-fi, Hindi films, anime, crime TV,
+  horror, family animation, rom-com, a mixed household), each title held out once (leave-one-out):
+  hit@20/@50 = held-out titles the engine would have shown, plus how much of the top 20 is in the
+  viewer's languages and kind (films/series). 2026-12-06: hit@20 20/80 → 36/80, hit@50 26/80 → 47/80,
+  off-kind picks 4 in 20 → 0, a Hindi-film viewer's non-Hindi picks 8 in 20 → 0. What did it: a title
+  speaks for its most trusted source (`rrfFuse`), repetition of a genre the user loves isn't penalised,
+  the two discovery picks sit at #16/#20 and stay next to the taste, `mediaTypePenalty` beside
+  `languagePenalty`, a smaller vote prior for non-English titles, genre lists read in the viewer's own
+  language (`discoveryLanguages`), and "Because you watched" rows keep to the seed's language and
+  format (`fitsSeedRow`).
 - **Search**: Trie-based autocomplete for fast search
 - **PWA**: Configured with vite-plugin-pwa
 - **Security**: Regular security audits with npm audit
