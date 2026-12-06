@@ -47,6 +47,14 @@ interface SvNativePlugin {
   /** What a file opened before its tracks were known holds (src/lib/premiumMedia). */
   rdConfigure?(options: { token: string } & LocalStreamMedia): Promise<void>
   rdClose(options: { token: string }): Promise<void>
+  /** A TV: StreamVault's row (`picks`) and Continue watching on its home screen (TvHome.java). Missing on older builds. */
+  publishTvHome?(options: {
+    picks?: import('@app/tv/tvHome').TvHomeCard[]
+    continue?: import('@app/tv/tvHome').TvHomeCard[]
+    api?: string
+  }): Promise<{ available: boolean }>
+  /** The link the app was opened with, once — taking it clears it (a rebuilt page mustn't open it again). Missing on older builds. */
+  takeLaunchLink?(): Promise<{ url?: string }>
 }
 
 /** A Real-Debrid file the shell relays (and converts): see src/lib/localStream.ts. */

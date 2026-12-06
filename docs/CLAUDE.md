@@ -492,6 +492,27 @@ site, the relay in `src/lib/appSignIn.ts`. `stream-vault.site/apk` (vercel.json)
 redirects to the newest APK for Downloader. Force TV mode in a desktop browser
 with `localStorage['sv-tv'] = '1'`.
 
+**The TV's own home screen** (`TvHome.java`, Android's TV provider): a
+channel of the app's own, "StreamVault" — the viewer's picks (Home's personal
+rows; trending for a guest) — and Watch Next for what they're part-way
+through. Home sends both once its rows load (`app/src/tv/TvHomePublisher.tsx`
+→ `tvHome.ts` → `SvNative.publishTvHome`, at most hourly when unchanged). The
+channel is the app's first, so Android TV's home shows its row without asking,
+and `TvHomeReceiver` fills it at install (`INITIALIZE_PROGRAMS`, trending from
+`/tmdb/trending/*`), before the app is opened; a card the viewer removes stays
+off until they watch it again. **Google TV's home shows no app's channels**
+(other launchers such as Projectivy do), and its Continue watching may ignore
+Watch Next from an app outside the Play Store — on the emulator it can't be
+seen without a Google account. Every card is a `stream-vault.site/watch/…?play=1`
+link to MainActivity: `playLinkTarget` opens the player (a shared title without
+`play=1` still opens its page). Capacitor hands the page the link the app was
+opened with as `appUrlOpen` too, on a cold start; once handled,
+`SvNative.takeLaunchLink` clears it so a page rebuilt after its renderer was
+ended doesn't play it again. Try it with
+`adb shell am start -a android.intent.action.VIEW -d '<link>' -n site.streamvault.app/.MainActivity`
+and `adb shell am broadcast -a android.media.tv.action.INITIALIZE_PROGRAMS -n site.streamvault.app/.TvHomeReceiver`;
+logcat tag `SvTvHome` says how many cards went out.
+
 Tablets use the same trick: the app's layouts switch at Tailwind's `lg`
 (1024 CSS px), and many tablets are ~960 wide in landscape (1920x1200 at
 density 2), so they got the phone layout stretched (header and tab bar took
