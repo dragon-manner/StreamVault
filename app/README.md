@@ -58,7 +58,7 @@ app/
   Android's DownloadManager (or the desktop shell's resumable downloader). Files
   play back through a local server that answers range requests, so seeking
   works with no connection; "Open with…" hands a file to VLC & co.
-- **Updates.** `.github/workflows/app-release.yml` publishes `app-v1.0.<run>`
+- **Updates.** `.github/workflows/app-release.yml` publishes `app-v<major.minor>.<run>`
   once 30 commits have gone into `main` since the last release (bots' commits
   don't count), or when it's run by hand (`gh workflow run app-release.yml`) —
   not on every push: each release is an update prompt for everyone. The app compares its
