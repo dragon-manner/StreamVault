@@ -397,6 +397,49 @@ public class SvNativePlugin extends Plugin {
     }
 
     /**
+     * The player's brightness slider on a phone or tablet: the screen's own brightness for this window (what
+     * Netflix's slider does — the picture itself isn't touched, so it costs nothing). 0–1; a negative level or
+     * none gives it back to the system (the player closing). src/lib/playerBrightness.ts.
+     */
+    @PluginMethod
+    public void setBrightness(PluginCall call) {
+        Double level = call.getDouble("level");
+        Activity activity = getActivity();
+        activity.runOnUiThread(() -> {
+            Window window = activity.getWindow();
+            WindowManager.LayoutParams attrs = window.getAttributes();
+            attrs.screenBrightness = level == null || level < 0
+                ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                : (float) Math.max(0.01, Math.min(1.0, level));
+            window.setAttributes(attrs);
+            call.resolve();
+        });
+    }
+
+    /** The screen's brightness now, 0–1: this window's own when it has one, else the system's setting. */
+    @PluginMethod
+    public void getBrightness(PluginCall call) {
+        JSObject result = new JSObject();
+        float own = getActivity().getWindow().getAttributes().screenBrightness;
+        if (own >= 0) {
+            result.put("level", own);
+            call.resolve(result);
+            return;
+        }
+        try {
+            int value = Settings.System.getInt(getContext().getContentResolver(), Settings.System.SCREEN_BRIGHTNESS);
+            // Most devices count to 255; some (Xiaomi) to 2047 or more — the platform says
+            int max = 255;
+            int id = android.content.res.Resources.getSystem().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android");
+            if (id != 0) max = Math.max(1, android.content.res.Resources.getSystem().getInteger(id));
+            result.put("level", Math.max(0.0, Math.min(1.0, value / (double) max)));
+        } catch (Settings.SettingNotFoundException | android.content.res.Resources.NotFoundException e) {
+            // Unknown: the slider starts mid-way
+        }
+        call.resolve(result);
+    }
+
+    /**
      * What this device is: a TV gets the remote-driven layout (app/src/tv/).
      * And which pictures its chip decodes, for Android's own player
      * (PlayerActivity): HEVC by any decoder, AV1 only in hardware (in

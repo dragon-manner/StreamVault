@@ -92,6 +92,8 @@ type ChromeProps = Pick<
   | 'episodes'
   | 'subtitles'
   | 'topActions'
+  | 'segments'
+  | 'overview'
 >
 
 /** Why a file isn't playing smoothly (see `onStruggle`). */

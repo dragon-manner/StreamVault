@@ -76,6 +76,7 @@ import { mediaWaitOption } from '@/lib/premiumMedia'
 import { settlePendingPlayback } from '@/lib/premiumPreroll'
 import { useDebridToken } from '@/hooks/useDebridToken'
 import { useSubtitles } from '@/hooks/useSubtitles'
+import { useSkipSegments } from '@/hooks/useSkipSegments'
 import { formatPlayerTime, readResumePosition, resumeKey, saveResumePosition } from '@/lib/playbackPosition'
 import { useQueryClient } from '@tanstack/react-query'
 import { clearAdminToken } from '@/lib/api'
@@ -135,6 +136,10 @@ export interface DebridPlayerPaneProps {
   audioBase?: AudioLanguage
   /** The languages the Audio menu always offers — Hindi and English unless said (Japanese and English for anime). */
   languageChoices?: AudioLanguage[]
+  /** TMDB id: the intro, recap and credits times are asked by it (lib/skipSegments). */
+  tmdbId?: number
+  /** What the film or episode is about — the paused film's "You're watching" screen. */
+  overview?: string
 }
 
 /** What the page shows under the player: the releases to switch between, and the playing file to save. */
@@ -322,6 +327,8 @@ export function DebridPlayerPane({
   onAudioLanguageChange,
   audioBase = DEFAULT_AUDIO_LANGUAGE,
   languageChoices = SWITCHABLE_LANGUAGES,
+  tmdbId,
+  overview,
 }: DebridPlayerPaneProps) {
   /**
    * Read when a search or a file starts, not watched: picking a language in
@@ -427,6 +434,12 @@ export function DebridPlayerPane({
       duration: playback?.media?.duration,
     },
     getToken
+  )
+
+  // Skip Intro, Skip Recap and the credits (lib/skipSegments) — not for an F1 session, which TheIntroDB doesn't know
+  const segments = useSkipSegments(
+    { tmdbId, mediaType, season, episode, durationS: playback?.media?.duration },
+    !releaseSource && status === 'ready'
   )
 
   // ~1s, in parallel with finding and starting a release (3s and more).
@@ -1302,6 +1315,8 @@ export function DebridPlayerPane({
         episodes={episodes}
         topActions={topActions}
         subtitles={subtitles}
+        segments={segments}
+        overview={overview}
         onStarted={() => setVideoStarted(true)}
         edge={edge}
         allowDownload={downloadsAllowed}

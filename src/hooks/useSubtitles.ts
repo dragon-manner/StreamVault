@@ -18,6 +18,7 @@ import {
   storeSubtitlePrefs,
   type SubtitlePrefs,
   type SubtitleSize,
+  type SubtitleStyle,
   type SubtitleTrack,
 } from '@/lib/subtitles'
 
@@ -39,12 +40,14 @@ export interface PlayerSubtitles {
   /** Seconds added to every cue: positive shows them later. */
   delay: number
   size: SubtitleSize
+  style: SubtitleStyle
   /** Show `language` (null: turn subtitles off), optionally a given version of it. */
   select: (language: string | null, optionId?: string) => void
   /** Off, or back on in the last language shown. */
   toggle: () => void
   setDelay: (seconds: number) => void
   setSize: (size: SubtitleSize) => void
+  setStyle: (style: SubtitleStyle) => void
 }
 
 interface UseSubtitlesParams {
@@ -180,6 +183,7 @@ export function useSubtitles(
   )
 
   const setSize = useCallback((size: SubtitleSize) => savePrefs((p) => ({ ...p, size })), [savePrefs])
+  const setStyle = useCallback((style: SubtitleStyle) => savePrefs((p) => ({ ...p, style })), [savePrefs])
 
   const status: PlayerSubtitles['status'] = !imdbId
     ? 'none'
@@ -211,11 +215,13 @@ export function useSubtitles(
       loadingTrack: !!optionId && cues.isPending,
       delay: current.delay,
       size: prefs.size,
+      style: prefs.style,
       select,
       toggle,
       setDelay,
       setSize,
+      setStyle,
     }),
-    [status, summary, languages, language, option, track, optionId, cues.isPending, current.delay, prefs.size, select, toggle, setDelay, setSize]
+    [status, summary, languages, language, option, track, optionId, cues.isPending, current.delay, prefs.size, prefs.style, select, toggle, setDelay, setSize, setStyle]
   )
 }

@@ -14,6 +14,8 @@ import { useDebridToken } from '@/hooks/useDebridToken'
 import { useSeasonEpisodes } from '@/hooks/useSeasonEpisodes'
 import { useAudioLanguage } from '@/hooks/useAudioLanguage'
 import { PremiumPane } from '@/components/player/PremiumPane'
+import { EmbedBrightness } from '@/components/player/EmbedBrightness'
+import { usePlayerBrightness } from '@/hooks/usePlayerBrightness'
 import { desktop, isTv, setPlaybackMode } from '@app/native/platform'
 import { getSettings } from '@app/lib/settings'
 import { headStartPremium } from '@app/lib/premiumHeadStart'
@@ -103,6 +105,9 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   const [stalled, setStalled] = useState(false)
   const [stallDismissed, setStallDismissed] = useState(false)
   const [chromeVisible, setChromeVisible] = useState(true)
+  /** The embed's frame — brightened or dimmed as a whole (its picture is another site's) — and its control's panel. */
+  const [frameEl, setFrameEl] = useState<HTMLIFrameElement | null>(null)
+  const [brightnessOpen, setBrightnessOpen] = useState(false)
   /** Servers that didn't start for this title this time — the list says so, "try next" skips them. */
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set())
   const startedRef = useRef(false)
@@ -110,6 +115,10 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
 
   const episodeCount = seasons.find((s) => s.season_number === season)?.episode_count ?? 99
   const next = kind === 'tv' ? nextEpisode({ season, episode }, seasons, episodeCount) : null
+  // The season's episodes: what this one is about (the paused film's "You're watching"), and the TV player's list
+  const { data: seasonEpisodes } = useSeasonEpisodes(media.id, season, kind === 'tv')
+  const playingEpisode = seasonEpisodes?.find((ep) => ep.episode_number === episode)
+  const overview = (kind === 'tv' ? playingEpisode?.overview : undefined) || media.overview || undefined
   const goTo = (s: number, e: number) => setParams({ s: String(s), e: String(e) })
 
   // Binge-watching: a minute into an episode on Premium, the next one is got
@@ -258,12 +267,15 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   }, [stalled, reports])
   const showStall = !isPremium && stalled && !stallDismissed && !panel
 
+  // Brightness for the embeds — owned here, past the bar that hides itself (Premium's controls have their own)
+  const embedBrightness = usePlayerBrightness(isPremium ? null : frameEl)
+
   // The overlay fades after a few seconds of nothing; the handle at the top always brings it back
   useEffect(() => {
-    if (!chromeVisible || panel || showStall) return
+    if (!chromeVisible || panel || showStall || brightnessOpen) return
     const timer = setTimeout(() => setChromeVisible(false), CHROME_HIDE_MS)
     return () => clearTimeout(timer)
-  }, [chromeVisible, panel, showStall, season, episode, server])
+  }, [chromeVisible, panel, showStall, brightnessOpen, season, episode, server])
 
   // Escape (a key, or the Linux shell forwarding it out of the embed's frame): close the panel, else show the controls
   useEffect(() => {
@@ -321,6 +333,8 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
               key={`${season}:${episode}`}
               title={display.title}
               year={display.year}
+              tmdbId={media.id}
+              overview={overview}
               imdbId={media.imdb_id ?? media.external_ids?.imdb_id}
               mediaType={kind}
               season={kind === 'tv' ? season : undefined}
@@ -345,6 +359,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
             <>
               <iframe
                 key={embedUrl}
+                ref={setFrameEl}
                 src={embedUrl}
                 title={`${display.title} — ${CONFIG.PROVIDER_NAMES[server] ?? 'player'}`}
                 className="absolute inset-0 h-full w-full border-0"
@@ -404,6 +419,11 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                       <SkipForward className="h-[18px] w-[18px]" />
                     </BarButton>
                   )}
+                  <EmbedBrightness
+                    brightness={embedBrightness}
+                    onOpenChange={setBrightnessOpen}
+                    buttonClassName="glass-button flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-[14px] font-semibold text-white transition-colors hover:bg-white/25"
+                  />
                   {desktop && (
                     <BarButton onClick={() => void desktop!.setFullscreen(!windowState.fullscreen)} label={windowState.fullscreen ? 'Exit full screen (Esc)' : 'Full screen (F11)'} iconOnly>
                       {windowState.fullscreen ? <Minimize className="h-[18px] w-[18px]" /> : <Maximize className="h-[18px] w-[18px]" />}

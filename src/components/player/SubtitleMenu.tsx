@@ -5,7 +5,7 @@
 
 import { Check, Minus, Plus } from 'lucide-react'
 import type { PlayerSubtitles } from '@/hooks/useSubtitles'
-import { formatSubtitleDelay, type SubtitleSize } from '@/lib/subtitles'
+import { formatSubtitleDelay, type SubtitleSize, type SubtitleStyle } from '@/lib/subtitles'
 import { cn } from '@/lib/utils'
 import { MenuHeader, MenuRow } from './PlayerMenuParts'
 
@@ -16,6 +16,12 @@ const SIZES: { value: SubtitleSize; label: string; name: string }[] = [
   { value: 's', label: 'S', name: 'Small' },
   { value: 'm', label: 'M', name: 'Medium' },
   { value: 'l', label: 'L', name: 'Large' },
+]
+
+const STYLES: { value: SubtitleStyle; name: string }[] = [
+  { value: 'outline', name: 'Outline' },
+  { value: 'box', name: 'Box' },
+  { value: 'yellow', name: 'Yellow' },
 ]
 
 const itemClass =
@@ -32,7 +38,7 @@ export function SubtitleLanguagesPage({
   onBack: () => void
   onVersions: () => void
 }) {
-  const { status, languages, language, option, delay, size } = subtitles
+  const { status, languages, language, option, delay, size, style } = subtitles
   const showing = languages.find((l) => l.code === language)
   const versionIndex = showing && option ? showing.options.findIndex((o) => o.id === option.id) : -1
 
@@ -90,6 +96,27 @@ export function SubtitleLanguagesPage({
                     )}
                   >
                     {s.label}
+                  </button>
+                ))}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3 px-4 py-1.5">
+              <span>Style</span>
+              <span className="flex items-center gap-0.5 rounded-lg bg-white/[0.08] p-0.5">
+                {STYLES.map((s) => (
+                  <button
+                    key={s.value}
+                    onClick={() => subtitles.setStyle(s.value)}
+                    aria-label={`${s.name} subtitles`}
+                    aria-pressed={style === s.value}
+                    className={cn(
+                      smallButtonClass,
+                      'h-7 px-2 text-xs font-semibold',
+                      style === s.value ? 'bg-white text-black hover:bg-white' : 'text-white/70',
+                      s.value === 'yellow' && style !== s.value && 'text-[#ffe14d]'
+                    )}
+                  >
+                    {s.name}
                   </button>
                 ))}
               </span>

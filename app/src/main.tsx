@@ -11,6 +11,7 @@ import { markAppRequests } from '@app/native/clientHeader'
 import { detectTv, isAndroid, isDesktop } from '@app/native/platform'
 import { startTvMode } from '@app/tv/tvRemote'
 import { registerNativePlayer } from '@app/native/nativePlayer'
+import { registerScreenBrightness } from '@app/native/brightness'
 import { fitTabletLayout } from '@app/native/tabletLayout'
 import './app.css'
 
@@ -24,6 +25,8 @@ if (await detectTv()) startTvMode()
 fitTabletLayout()
 // A TV: Premium plays in Android's own player (phones and tablets keep StreamVault's)
 registerNativePlayer()
+// Phones and tablets: the players' brightness slider is the screen's own
+registerScreenBrightness()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

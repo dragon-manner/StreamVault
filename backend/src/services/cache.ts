@@ -173,6 +173,12 @@ export const subtitles = createNamespace('subtitles', 12 * 60 * 60)
 export const tvLink = createNamespace('tvlink', 10 * 60)
 
 /**
+ * Skip times — intro, recap, credits (lib/skipSegments.ts, TheIntroDB): a
+ * week by default; each write sets its own time (a day when nothing's known).
+ */
+export const skipSegments = createNamespace('skip', 7 * 24 * 60 * 60)
+
+/**
  * Clear all caches completely
  */
 export async function clearAllCaches(): Promise<void> {

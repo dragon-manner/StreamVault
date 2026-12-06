@@ -33,6 +33,9 @@ interface SvNativePlugin {
   diagnostics?(): Promise<{ report?: string }>
   /** Play a Premium file in Android's own player (TV); answers where it got to (src/lib/nativePlayer.ts). */
   playNative?(request: import('@/lib/nativePlayer').NativePlayRequest & { context?: string }): Promise<import('@/lib/nativePlayer').NativePlayResult>
+  /** The screen's brightness for the player (phones, tablets): 0–1, negative for the system's. Missing on older builds. */
+  setBrightness?(options: { level: number }): Promise<void>
+  getBrightness?(): Promise<{ level?: number }>
   /** The player's last answer with the context it was asked with, kept for a page rebuilt meanwhile; taking it clears it. */
   takeNativeResult?(): Promise<{ result?: { context: string; positionS: number; durationS: number; ended: boolean } }>
   /** Premium through the app (RdStreamServer.java): whether it can convert audio (it has ffmpeg). */

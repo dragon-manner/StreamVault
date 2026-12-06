@@ -29,6 +29,7 @@ import debridRouter from './routes/debrid'
 import releasesRouter from './routes/releases'
 import f1Router from './routes/f1'
 import tvLinkRouter from './routes/tvLink'
+import skipSegmentsRouter from './routes/skipSegments'
 import meRouter from './routes/me'
 import adminUsersRouter from './routes/adminUsers'
 import sitemapRouter from './routes/sitemap'
@@ -134,6 +135,7 @@ app.use('/debrid', debridRouter)
 app.use('/releases', releasesRouter)
 app.use('/f1', f1Router)
 app.use('/tv-link', tvLinkRouter)
+app.use('/skip-segments', skipSegmentsRouter)
 // /sitemap-titles.xml — proxied by the frontend host onto the site's domain
 app.use('/', sitemapRouter)
 
