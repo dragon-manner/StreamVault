@@ -21,8 +21,13 @@ const DURATION_BUCKET_S = 60
  */
 export function useSkipSegments({ tmdbId, mediaType, season, episode, durationS }: SkipSegmentsQuery, enabled = true): SkipSegments | null {
   const bucket = durationS && durationS > 0 ? Math.round(durationS / DURATION_BUCKET_S) : 0
+  const title = ['skip-segments', mediaType, tmdbId, mediaType === 'tv' ? season : null, mediaType === 'tv' ? episode : null] as const
   const { data } = useQuery({
-    queryKey: ['skip-segments', mediaType, tmdbId, mediaType === 'tv' ? season : null, mediaType === 'tv' ? episode : null, bucket],
+    queryKey: [...title, bucket],
+    // Asked before the file's length is known (while its release is found), then again with it: the first
+    // answer stands in meanwhile — for the same film or episode only, never another episode's times
+    placeholderData: (previous, previousQuery) =>
+      previousQuery && title.every((part, i) => previousQuery.queryKey[i] === part) ? previous : undefined,
     queryFn: () =>
       fetchSkipSegments({ tmdbId: tmdbId!, mediaType, season, episode, durationS: bucket ? bucket * DURATION_BUCKET_S : undefined }),
     enabled: enabled && !!tmdbId,

@@ -10,6 +10,12 @@ import type { PlayerSubtitles } from '@/hooks/useSubtitles'
 
 /** How long to wait for the remembered subtitles (and the skip times) to load before starting without them. */
 const SUBTITLES_WAIT_MS = 2500
+/**
+ * How long the skip times may hold the start up. They're asked as the pane
+ * opens, so they're nearly always in by Play; past this the film starts
+ * without Skip Intro rather than late.
+ */
+const SEGMENTS_WAIT_MS = 1000
 
 /** What Android's player reads, best first, and the app's stream to close when done. */
 interface Sources {
@@ -106,6 +112,7 @@ export function NativePlayback({
   onFailed,
 }: NativePlaybackProps) {
   const [waited, setWaited] = useState(false)
+  const [segmentsWaited, setSegmentsWaited] = useState(false)
   const [stopped, setStopped] = useState<{ at: number } | null>(null)
   const [attempt, setAttempt] = useState(0)
   /** Where to start again when the same copy is played again from the player's menu. */
@@ -114,14 +121,16 @@ export function NativePlayback({
   const sources = useRef<Promise<Sources> | null>(null)
   const subtitlesSettled = (subtitles.status !== 'loading' && !subtitles.loadingTrack) || waited
   // The skip times usually answer from the backend's cache in well under a second
-  const settled = subtitlesSettled && (segments !== null || waited)
+  const settled = subtitlesSettled && (segments !== null || segmentsWaited || waited)
 
   useEffect(() => {
     const timer = setTimeout(() => setWaited(true), SUBTITLES_WAIT_MS)
+    const segmentsTimer = setTimeout(() => setSegmentsWaited(true), SEGMENTS_WAIT_MS)
     // The file is opened (or the preload taken over) at once, while the subtitles load
     sources.current ??= openSources(playback, edge)
     return () => {
       clearTimeout(timer)
+      clearTimeout(segmentsTimer)
       // Done with the film: the app lets go of what it loaded
       void sources.current?.then(({ stream }) => stream?.close())
       sources.current = null

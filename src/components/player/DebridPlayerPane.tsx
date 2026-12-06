@@ -447,9 +447,11 @@ export function DebridPlayerPane({
   )
 
   // Skip Intro, Skip Recap and the credits (lib/skipSegments) — not for an F1 session, which TheIntroDB doesn't know
+  // Asked as the pane opens, while the release is found — the TV's player takes them at launch and
+  // shouldn't wait on them then (asked again once the file's length is known: lib/skipSegments)
   const segments = useSkipSegments(
     { tmdbId, mediaType, season, episode, durationS: playback?.media?.duration },
-    !releaseSource && status === 'ready'
+    !releaseSource
   )
 
   // ~1s, in parallel with finding and starting a release (3s and more).
