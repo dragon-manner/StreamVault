@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, m } from 'framer-motion'
 import { Check, ExternalLink, Inbox, Loader2, LogOut, RefreshCw, ShieldCheck, Star, Trash2 } from 'lucide-react'
 import { Button, IconTile, ListRow, ListSection } from '@app/components/kit'
 import { PageHeader } from '@app/components/PageHeader'
@@ -103,7 +103,7 @@ function AccessRequests() {
       ) : (
         <AnimatePresence initial={false}>
           {requests.map((r) => (
-            <motion.div
+            <m.div
               key={r.userId}
               layout
               initial={{ opacity: 0 }}
@@ -120,7 +120,7 @@ function AccessRequests() {
                 onApprove={() => approve.mutate(r.userId)}
                 onDelete={() => remove.mutate(r.userId)}
               />
-            </motion.div>
+            </m.div>
           ))}
         </AnimatePresence>
       )}

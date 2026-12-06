@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bookmark, ChevronRight, Gauge, Info, Loader2, LogOut, Maximize, RefreshCw, Server, ShieldCheck, UserRound, Wifi, Zap } from 'lucide-react'
+import { Bookmark, Check, ChevronRight, Gauge, Info, Loader2, LogOut, Maximize, MonitorPlay, RefreshCw, Server, ShieldCheck, UserRound, Wifi, Zap } from 'lucide-react'
 import { CONFIG, DEBRID_SERVER_ID } from '@/lib/config'
 import { startServer } from '@app/lib/startServer'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
 import { useAccessRequests } from '@/hooks/useAccessRequests'
 import { clearAdminToken } from '@/lib/api'
+import { QUALITY_CHOICES, qualityLabel, readQualityPreference, storeQualityPreference, type QualityPreference as StreamQuality } from '@/lib/qualityPreference'
 import { cn, initialsOf } from '@/lib/utils'
 import { useFavorites } from '@/context/FavoritesContext'
 import { useAppAuth } from '@app/auth/AppAuthProvider'
@@ -40,6 +41,9 @@ export function ProfileScreen() {
   const settings = useSettings()
   const [serverOpen, setServerOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
+  /** What Premium films start in on this device (lib/qualityPreference) — the players' "Start films in". */
+  const [streamQuality, setStreamQuality] = useState<StreamQuality>(readQualityPreference)
+  const [qualityOpen, setQualityOpen] = useState(false)
   const startsOn = startServer('movie', access.premium, settings)
   const serverName = startsOn === DEBRID_SERVER_ID ? 'Premium' : CONFIG.PROVIDER_NAMES[startsOn]
   const premiumStatus = access.loading ? 'Checking…' : access.admin ? 'Active' : PREMIUM_LABEL[access.reason] ?? 'Not active'
@@ -117,6 +121,16 @@ export function ProfileScreen() {
                 }
                 label="Default server"
                 value={serverName}
+              />
+              <ListRow
+                onClick={() => setQualityOpen(true)}
+                icon={
+                  <IconTile color="orange">
+                    <MonitorPlay />
+                  </IconTile>
+                }
+                label="Streaming quality"
+                value={qualityLabel(streamQuality)}
               />
               <ListRow
                 icon={
@@ -215,6 +229,35 @@ export function ProfileScreen() {
         // With Premium, picking another server here is the one way to stop starting on Premium
         onPick={(id) => updateSettings(access.premium ? { defaultServer: id, premiumDefault: id === DEBRID_SERVER_ID } : { defaultServer: id })}
       />
+      <Sheet
+        open={qualityOpen}
+        onOpenChange={setQualityOpen}
+        title="Streaming quality"
+        description="What Premium films start in on this device. The player’s Quality menu still switches the one playing."
+      >
+        <ul className="flex flex-col gap-0.5">
+          {QUALITY_CHOICES.map((choice) => (
+            <li key={choice.value}>
+              <button
+                onClick={() => {
+                  storeQualityPreference(choice.value)
+                  setStreamQuality(choice.value)
+                  setQualityOpen(false)
+                }}
+                aria-current={streamQuality === choice.value || undefined}
+                data-tv-autofocus={streamQuality === choice.value || undefined}
+                className="flex w-full items-center gap-3 rounded-[12px] px-3 py-3 text-left transition-colors hover:bg-white/5 active:bg-white/5"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="t-body block font-semibold text-white">{choice.label}</span>
+                  <span className="t-footnote block text-label-2">{choice.detail}</span>
+                </span>
+                {streamQuality === choice.value && <Check className="h-5 w-5 shrink-0 text-tint" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Sheet>
       <Sheet open={aboutOpen} onOpenChange={setAboutOpen} title="About">
         <div className="t-subhead space-y-3 text-label-2">
           <div className="flex flex-col items-center gap-2 pb-2 pt-1 text-center">

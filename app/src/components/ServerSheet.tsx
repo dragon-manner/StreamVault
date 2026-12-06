@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { AlertTriangle, Check, Lock, Zap } from 'lucide-react'
 import { CONFIG, DEBRID_SERVER_ID } from '@/lib/config'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
@@ -81,9 +81,9 @@ export function ServerList({
             {option.locked ? (
               <Lock className="h-4 w-4 shrink-0 text-label-3" />
             ) : active ? (
-              <motion.span initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring}>
+              <m.span initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring}>
                 <Check className="h-5 w-5 text-tint" strokeWidth={2.6} />
-              </motion.span>
+              </m.span>
             ) : didFail ? (
               <AlertTriangle className="h-4 w-4 shrink-0 text-ios-orange" />
             ) : null}
@@ -112,7 +112,7 @@ export function ServerChips({ kind, server, onPick, layoutId = 'server-chip' }: 
               active ? 'text-black' : 'bg-fill text-white/85 hover:bg-[rgb(118_118_128/0.32)]'
             )}
           >
-            {active && <motion.span layoutId={layoutId} transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white" />}
+            {active && <m.span layoutId={layoutId} transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white" />}
             {isPremium && (option.locked ? <Lock className="h-3.5 w-3.5" /> : <Zap className={cn('h-3.5 w-3.5 fill-current', !active && 'text-ios-yellow')} />)}
             {option.name}
             {option.detail && <span className={cn('text-[11px] font-semibold', active ? 'text-black/55' : 'text-label-2')}>{option.detail}</span>}

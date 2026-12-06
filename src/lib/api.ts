@@ -1,4 +1,5 @@
 import { CONFIG, Media, MediaMode } from './config'
+import type { SkipSegments } from './skipSegments'
 import { getProviderById, WATCH_REGION } from './ottProviders'
 import { getDeviceContext } from './telemetry'
 
@@ -434,6 +435,33 @@ export async function fetchSeasonEpisodes(tvId: number, season: number): Promise
   if (!res.ok) throw new Error(`fetchSeasonEpisodes failed: ${res.status}`)
   const data: unknown = await res.json()
   return Array.isArray(data) ? (data as EpisodeSummary[]) : []
+}
+
+/**
+ * Intro, recap and credits times for a film or an episode (TheIntroDB,
+ * through the backend — lib/skipSegments). `durationS`: the playing file's
+ * length, which picks the version timed on the closest cut. Empty lists
+ * when nobody timed it.
+ */
+export async function fetchSkipSegments(q: {
+  tmdbId: number
+  mediaType: 'movie' | 'tv'
+  season?: number
+  episode?: number
+  durationS?: number
+}): Promise<SkipSegments> {
+  const params = new URLSearchParams()
+  if (q.mediaType === 'tv') {
+    params.set('season', String(q.season ?? 1))
+    params.set('episode', String(q.episode ?? 1))
+  }
+  if (q.durationS && q.durationS > 0) params.set('duration', String(Math.round(q.durationS)))
+  const res = await fetch(`${API_BASE}/skip-segments/${q.mediaType}/${q.tmdbId}?${params}`)
+  if (!res.ok) throw new Error(`fetchSkipSegments failed: ${res.status}`)
+  const body = (await res.json()) as { data?: Partial<SkipSegments> }
+  const list = (v: unknown): SkipSegments['intro'] =>
+    Array.isArray(v) ? v.filter((s): s is SkipSegments['intro'][number] => !!s && typeof s.start === 'number') : []
+  return { intro: list(body.data?.intro), recap: list(body.data?.recap), credits: list(body.data?.credits), preview: list(body.data?.preview) }
 }
 
 /* ======================================================

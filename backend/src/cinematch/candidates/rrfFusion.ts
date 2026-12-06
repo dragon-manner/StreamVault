@@ -17,6 +17,7 @@
 // ============================================================
 
 import { Candidate, CandidateSource } from '../types'
+import { sourceBoost } from '../ranking/phoenixScorer'
 
 const RRF_K = 60 // Standard constant — balances early vs. late rank contributions
 
@@ -29,8 +30,8 @@ const RRF_K = 60 // Standard constant — balances early vs. late rank contribut
  *                      collaborative peer count rank, etc.)
  *
  * @returns Deduplicated list of candidates ordered by their RRF fusion score.
- *          The original `source` field on each candidate is preserved from
- *          whichever list it first appeared in (highest individual source rank).
+ *          Each candidate's `source` is the most trusted of the sources that
+ *          surfaced it (sourceBoost), with that source's seed title.
  */
 export function rrfFuse(
   sourceLists: Array<{ source: CandidateSource; candidates: Candidate[] }>,
@@ -57,6 +58,15 @@ export function rrfFuse(
         if (c.seedTitle && !existing.candidate.seedTitles![source]) {
           existing.candidate.seedTitles![source] = c.seedTitle
         }
+
+        // The candidate speaks for its most trusted source: Toy Story found by
+        // the popular list and by taste twins and genre/keyword discovery used
+        // to keep the popular list's label (it came first) and its penalty,
+        // and ranked #113 for a Pixar fan
+        if (sourceBoost(source) > sourceBoost(existing.candidate.source)) {
+          existing.candidate.source = source
+          existing.candidate.seedTitle = existing.candidate.seedTitles![source]
+        }
       } else {
         // First time we see this candidate — initialise sources and seedTitles
         const seedTitles: Partial<Record<CandidateSource, string>> = {}
@@ -65,7 +75,7 @@ export function rrfFuse(
         scoreMap.set(key, {
           candidate: {
             ...c,
-            source,           // primary source (first seen)
+            source,           // primary source: the most trusted so far (see below)
             sources: [source],
             seedTitles,
           },

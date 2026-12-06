@@ -2,7 +2,7 @@
   "name": "streamvault-app",
   "productName": "StreamVault",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "StreamVault for Android, Linux and Windows",
   "author": {
     "name": "Piracy Is Not Stealing",

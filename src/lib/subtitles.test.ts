@@ -137,15 +137,20 @@ describe('subtitle preferences', () => {
   })
 
   it('remember subtitles turned off, and the language to turn back on', () => {
-    storeSubtitlePrefs({ language: null, lastLanguage: 'spa', size: 'l' })
-    expect(readSubtitlePrefs()).toEqual({ language: null, lastLanguage: 'spa', size: 'l' })
+    storeSubtitlePrefs({ language: null, lastLanguage: 'spa', size: 'l', style: 'box' })
+    expect(readSubtitlePrefs()).toEqual({ language: null, lastLanguage: 'spa', size: 'l', style: 'box' })
+  })
+
+  it('read a choice saved before styles existed as the outline', () => {
+    store.set('sv:player:subtitles', '{"language":"eng","lastLanguage":"eng","size":"s"}')
+    expect(readSubtitlePrefs()).toEqual({ language: 'eng', lastLanguage: 'eng', size: 's', style: 'outline' })
   })
 
   it('survive a garbled entry', () => {
     store.set('sv:player:subtitles', '{"language":"<img>","size":42')
     expect(readSubtitlePrefs()).toEqual(DEFAULT_SUBTITLE_PREFS)
     store.set('sv:player:subtitles', '{"language":"<img>","size":42}')
-    expect(readSubtitlePrefs()).toEqual({ language: 'eng', lastLanguage: 'eng', size: 'm' })
+    expect(readSubtitlePrefs()).toEqual({ language: 'eng', lastLanguage: 'eng', size: 'm', style: 'outline' })
   })
 })
 

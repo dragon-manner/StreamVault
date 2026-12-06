@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Smartphone } from 'lucide-react'
 import { Button } from '@app/components/kit'
-import { QrCode } from './QrCode'
 
 const OPEN_EVENT = 'sv-tv-open-on-phone'
 
 /** A TV has no browser: show the link as a QR code to open on a phone instead. */
+/** The QR code's encoder loads when there's a link to show (TV only), not with the app. */
+const QrCode = lazy(() => import('./QrCode').then((mod) => ({ default: mod.QrCode })))
+
 export function openOnPhone(url: string): void {
   window.dispatchEvent(new CustomEvent<string>(OPEN_EVENT, { detail: url }))
 }
@@ -44,7 +46,9 @@ export function TvOpenOnPhoneLayer() {
   return (
     <div className="fixed inset-0 z-[400] flex items-center justify-center bg-black/70">
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="tv-open-title" className="material-float flex max-w-[760px] items-center gap-10 rounded-[28px] p-10">
-        <QrCode value={url} label="QR code for the link" className="h-[220px] w-[220px] shrink-0" />
+        <Suspense fallback={<div className="h-[220px] w-[220px] shrink-0" />}>
+          <QrCode value={url} label="QR code for the link" className="h-[220px] w-[220px] shrink-0" />
+        </Suspense>
         <div className="min-w-0">
           <p className="mb-2 flex items-center gap-2 text-[15px] font-semibold text-tint">
             <Smartphone className="h-[18px] w-[18px]" /> Open on your phone

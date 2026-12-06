@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { MotionConfig } from 'framer-motion'
+import { LazyMotion, MotionConfig } from 'framer-motion'
 import { toast } from 'sonner'
 import { FavoritesProvider } from '@/context/FavoritesContext'
 import { DislikesProvider } from '@/context/DislikesContext'
@@ -18,8 +18,12 @@ import { HomeScreen } from '@app/screens/HomeScreen'
 import { HoverPreviewLayer } from '@app/components/HoverPreview'
 import { TvOpenOnPhoneLayer } from '@app/tv/TvOpenOnPhone'
 import { focusOn, focusScreen, isNavigable, markFocus, restoreFocus, type FocusMark } from '@app/tv/tvRemote'
+import { finishNativePlayback, progressSaver } from '@app/native/nativePlayer'
 
 /** The screens past Home, loaded on first use — and fetched in the background right after start, so none opens blank. */
+/** Motion's engine after the first screen (lib/motionFeatures): components are `m.*` and animate once it's in. */
+const loadMotionFeatures = () => import('@app/lib/motionFeatures').then((mod) => mod.default)
+
 const screens = {
   title: () => import('@app/screens/TitleScreen').then((m) => ({ default: m.TitleScreen })),
   player: () => import('@app/screens/PlayerScreen').then((m) => ({ default: m.PlayerScreen })),
@@ -64,6 +68,7 @@ export function App() {
   useAndroidBackButton()
   useTvFocus(settings.acceptedTerms)
   useTvCrashReport()
+  useTvPlaybackRecovery()
   useEscapeBridge()
   useScrollMemory()
   useFramelessClass()
@@ -71,15 +76,18 @@ export function App() {
 
   if (!settings.acceptedTerms) {
     return (
+      <LazyMotion features={loadMotionFeatures}>
       <MotionConfig reducedMotion={isTv ? 'always' : 'user'}>
         <Welcome />
       </MotionConfig>
+      </LazyMotion>
     )
   }
 
   const fullscreen = FULLSCREEN.test(location.pathname)
   return (
-    <MotionConfig reducedMotion={isTv ? 'always' : 'user'}>
+    <LazyMotion features={loadMotionFeatures}>
+      <MotionConfig reducedMotion={isTv ? 'always' : 'user'}>
       <FavoritesProvider>
         <DislikesProvider>
           <AccountSync />
@@ -124,6 +132,7 @@ export function App() {
         </DislikesProvider>
       </FavoritesProvider>
     </MotionConfig>
+      </LazyMotion>
   )
 }
 
@@ -281,6 +290,24 @@ function useTvCrashReport() {
     }, 2500)
     return () => clearTimeout(timer)
   }, [])
+}
+
+/**
+ * TV: the page was rebuilt while Android's player played (its renderer ended
+ * for a 4K film's memory — MainActivity): save where the film got to and go
+ * back to the title, as the page that started it would have.
+ */
+function useTvPlaybackRecovery() {
+  const { isAuthenticated, isLoading, getAccessTokenSilently } = useAuth0()
+  const navigate = useNavigate()
+  const done = useRef(false)
+  useEffect(() => {
+    if (!isTv || isLoading || done.current) return
+    done.current = true
+    void finishNativePlayback(progressSaver(isAuthenticated, () => getAccessTokenSilently())).then((returnTo) => {
+      if (returnTo) navigate(returnTo)
+    })
+  }, [isLoading, isAuthenticated, getAccessTokenSilently, navigate])
 }
 
 /** The tabs of the top bar: Back from one of them goes Home. */

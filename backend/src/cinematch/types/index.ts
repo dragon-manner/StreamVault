@@ -100,6 +100,8 @@ export interface UserProfile {
   recentlyWatched: RecentItem[]          // last N items for seeding similarity sources
   /** Share of the user's engagement per original language (sums to 1); absent for new users. */
   languageVector?: Record<string, number>
+  /** Share of the user's engagement that is films vs series ('movie' / 'tv', sums to 1); absent for new users. */
+  mediaVector?: Record<string, number>
   isNewUser: boolean                     // cold-start flag
 }
 
@@ -111,6 +113,8 @@ export interface RecentItem {
   genreIds?: number[]
   castIds?: number[]
   keywords?: number[]
+  /** Original language (ISO 639-1): its "Because you watched" row keeps to it (sectionBuilder). */
+  language?: string
 }
 
 // What the API returns to the frontend

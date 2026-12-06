@@ -4,6 +4,8 @@ import { toast } from 'sonner'
 import { Media, MediaMode, CONFIG, DEBRID_SERVER_ID, LEGACY_TORBOX_SERVER_ID, defaultServer, serverOptions } from '@/lib/config'
 import type { ReleaseControls } from '@/components/player/DebridPlayerPane'
 import { PremiumPane } from '@/components/player/PremiumPane'
+import { EmbedBrightness } from '@/components/player/EmbedBrightness'
+import { usePlayerBrightness } from '@/hooks/usePlayerBrightness'
 import { fetchTVSeasons, buildEmbedUrl, logRecommendationInteraction, updateContinueWatching, saveGuestProgress, isAdminAuthenticated } from '@/lib/api'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -98,6 +100,9 @@ export function MovieDetailModal({
     return defaultServer(mode)
   })
   const [iframeLoaded, setIframeLoaded] = useState(false)
+  /** The embed's frame: brightened or dimmed as a whole — its picture is another site's (Premium's controls have their own). */
+  const [frameEl, setFrameEl] = useState<HTMLIFrameElement | null>(null)
+  const embedBrightness = usePlayerBrightness(server === DEBRID_SERVER_ID ? null : frameEl)
   const [playbackStarted, setPlaybackStarted] = useState(false)
   // Mirrored in a ref so the post-load watchdog can read the latest value
   // without being torn down and restarted on every telemetry message.
@@ -802,6 +807,15 @@ export function MovieDetailModal({
                       <Download className="h-5 w-5" />
                     </button>
                   )}
+                  {isMobile && server !== DEBRID_SERVER_ID && (
+                    <div className="pointer-events-auto">
+                      <EmbedBrightness
+                        brightness={embedBrightness}
+                        align="end"
+                        buttonClassName="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white/90 transition-colors active:bg-white/10"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div className="player-frame">
@@ -809,6 +823,8 @@ export function MovieDetailModal({
                     <PremiumPane
                       title={title}
                       year={display.year}
+                      tmdbId={media.id}
+                      overview={media.overview || undefined}
                       imdbId={media.imdb_id ?? media.external_ids?.imdb_id}
                       mediaType={mode === 'tv' ? 'tv' : 'movie'}
                       season={mode === 'tv' ? season : undefined}
@@ -842,6 +858,7 @@ export function MovieDetailModal({
                   ) : embedUrl ? (
                     <>
                       <iframe
+                        ref={setFrameEl}
                         src={embedUrl}
                         title={`${title} — ${CONFIG.PROVIDER_NAMES[server] ?? 'player'}`}
                         className="absolute inset-0 h-full w-full"
@@ -948,6 +965,14 @@ export function MovieDetailModal({
                       <Download className="h-[18px] w-[18px]" aria-hidden="true" />
                       {mode === 'tv' ? `Download S${season}:E${episode}` : 'Download'}
                     </button>
+                    {server !== DEBRID_SERVER_ID && (
+                      <EmbedBrightness
+                        brightness={embedBrightness}
+                        withLabel
+                        placement="above"
+                        buttonClassName={cn(episodeStepButton, 'h-11 gap-2 px-4 text-sm font-semibold')}
+                      />
+                    )}
                   </div>
                 </>
               )}

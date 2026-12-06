@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { AnimatePresence, motion, useScroll, useTransform } from 'framer-motion'
+import { AnimatePresence, m, useScroll, useTransform } from 'framer-motion'
 import { Check, CheckCircle2, ChevronDown, Clapperboard, Download, Play, Plus, Share, Star, ThumbsUp } from 'lucide-react'
 import { type Media } from '@/lib/config'
 import { logRecommendationInteraction } from '@/lib/api'
@@ -263,7 +263,7 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
 
       {/* Artwork: fixed behind a wide window, at the top of a phone's page */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[62vh] overflow-hidden lg:fixed lg:inset-0 lg:h-auto">
-        <motion.div style={{ y: artY, opacity: artOpacity }} className="absolute inset-0">
+        <m.div style={{ y: artY, opacity: artOpacity }} className="absolute inset-0">
           {/* A small copy shows at once; the full-size one fades in over it */}
           <img src={tmdbImg(media.backdrop_path || media.poster_path, 'w300')} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
           <FadeImg
@@ -274,13 +274,13 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
             fetchPriority="high"
             className="relative h-full w-full object-cover object-top"
           />
-        </motion.div>
+        </m.div>
         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-black/20 lg:via-black/15" />
         <div className="absolute inset-0 hidden bg-gradient-to-r from-black/90 via-black/55 to-transparent lg:block" />
       </div>
 
       {/* Headline */}
-      <motion.section
+      <m.section
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.4, ease: EASE_OUT }}
@@ -353,9 +353,9 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
           <div className="flex justify-center gap-2 lg:gap-1">
             <ActionButton label={inList ? 'In My List' : 'My List'} onClick={() => toggleFavorite(media.id, kind, genreIdsOf(media))}>
               <AnimatePresence mode="wait" initial={false}>
-                <motion.span key={String(inList)} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={spring}>
+                <m.span key={String(inList)} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={spring}>
                   {inList ? <Check className="h-[22px] w-[22px]" strokeWidth={2.4} /> : <Plus className="h-[22px] w-[22px]" strokeWidth={2.4} />}
-                </motion.span>
+                </m.span>
               </AnimatePresence>
             </ActionButton>
             {trailer && (
@@ -409,7 +409,7 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
             )}
           </div>
         )}
-      </motion.section>
+      </m.section>
 
       {/* Below the fold */}
       <div className="relative z-10 bg-gradient-to-b from-transparent via-black/95 to-black pt-6 lg:via-black/90 lg:pt-10">
@@ -422,7 +422,7 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
               {tabs.length > 1 && <SegmentedControl options={tabs} value={shownTab} onChange={setTab} layoutId="title-tab" className="mb-6 w-full lg:max-w-md" />}
 
               <AnimatePresence mode="wait">
-                <motion.div key={shownTab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+                <m.div key={shownTab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
                   {shownTab === 'episodes' && (
                     <Episodes
                       media={media}
@@ -438,7 +438,7 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
                   )}
                   {shownTab === 'similar' && <PosterGrid items={similar} kind={kind} />}
                   {shownTab === 'details' && <Details media={media} kind={kind} display={display} />}
-                </motion.div>
+                </m.div>
               </AnimatePresence>
 
               {/* The series it's part of, then who's in it — each opening a page of its own */}
@@ -540,12 +540,12 @@ function Episodes({
           ))}
         </div>
       ) : (
-        <motion.ul key={season} variants={stagger(0.015)} initial="hidden" animate="show" className="grid gap-x-4 gap-y-4 md:grid-cols-2 md:gap-y-7 xl:grid-cols-3">
+        <m.ul key={season} variants={stagger(0.015)} initial="hidden" animate="show" className="grid gap-x-4 gap-y-4 md:grid-cols-2 md:gap-y-7 xl:grid-cols-3">
           {episodes?.map((ep) => {
             const record = downloads.recordFor({ tmdbId: media.id, mediaType: 'tv', season, episode: ep.episode_number })
             const isCurrent = progress?.season === season && progress?.episode === ep.episode_number
             return (
-              <motion.li key={ep.episode_number} variants={item} className="group/ep flex items-center gap-3 md:flex-col md:items-stretch md:gap-0">
+              <m.li key={ep.episode_number} variants={item} className="group/ep flex items-center gap-3 md:flex-col md:items-stretch md:gap-0">
                 <button
                   type="button"
                   onClick={() => onPlay(ep.episode_number)}
@@ -592,10 +592,10 @@ function Episodes({
                     )}
                   </button>
                 </div>
-              </motion.li>
+              </m.li>
             )
           })}
-        </motion.ul>
+        </m.ul>
       )}
     </div>
   )
@@ -691,7 +691,7 @@ function LanguageChips({
               selected ? 'text-black' : 'bg-fill text-white/85 hover:bg-[rgb(118_118_128/0.32)]'
             )}
           >
-            {selected && <motion.span layoutId="language-chip" transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white" />}
+            {selected && <m.span layoutId="language-chip" transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white" />}
             {languageName(lang)}
             {lang === original && <span className={cn('text-[11px] font-semibold', selected ? 'text-black/55' : 'text-label-2')}>Original</span>}
           </button>

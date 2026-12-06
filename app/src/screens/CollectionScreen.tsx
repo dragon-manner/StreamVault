@@ -1,6 +1,6 @@
 import { useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { Star } from 'lucide-react'
 import { item, stagger, EASE_OUT } from '@app/lib/motion'
 import { fetchCollection } from '@app/lib/extras'
@@ -32,7 +32,7 @@ export function CollectionScreen() {
         <div className="absolute inset-0 hidden bg-gradient-to-r from-black/85 via-black/40 to-transparent lg:block" />
       </div>
 
-      <motion.header
+      <m.header
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.4, ease: EASE_OUT }}
@@ -51,47 +51,47 @@ export function CollectionScreen() {
             {collection.overview && <p className="t-subhead mt-3 text-white/80 lg:text-[16px] lg:leading-[1.55]">{collection.overview}</p>}
           </>
         )}
-      </motion.header>
+      </m.header>
 
       {collection && (
-        <motion.ol
+        <m.ol
           variants={stagger(0.04)}
           initial="hidden"
           animate="show"
           className="relative z-10 grid gap-3 px-4 lg:grid-cols-2 lg:gap-4 lg:px-12 2xl:grid-cols-3"
         >
-          {collection.parts.map((m, i) => {
-            const upcoming = !m.release_date || m.release_date > today()
+          {collection.parts.map((part, i) => {
+            const upcoming = !part.release_date || part.release_date > today()
             return (
-              <motion.li key={m.id} variants={item}>
-                <TitleLink item={m} kind="movie" className="group/part press flex items-center gap-4 rounded-[16px] bg-white/[0.05] p-3 ring-1 ring-white/[0.06] transition-colors hover:bg-white/[0.09]">
+              <m.li key={part.id} variants={item}>
+                <TitleLink item={part} kind="movie" className="group/part press flex items-center gap-4 rounded-[16px] bg-white/[0.05] p-3 ring-1 ring-white/[0.06] transition-colors hover:bg-white/[0.09]">
                   <span className="w-7 shrink-0 text-center text-[26px] font-bold tabular-nums text-white/35">{i + 1}</span>
                   <span className="skeleton relative w-[72px] shrink-0 overflow-hidden rounded-[8px] lg:w-[84px]">
-                    <FadeImg src={tmdbImg(m.poster_path, 'w185')} loading="lazy" className="aspect-[2/3] w-full object-cover" />
+                    <FadeImg src={tmdbImg(part.poster_path, 'w185')} loading="lazy" className="aspect-[2/3] w-full object-cover" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="t-headline line-clamp-2 text-white">{titleOf(m)}</span>
+                    <span className="t-headline line-clamp-2 text-white">{titleOf(part)}</span>
                     <span className="t-footnote mt-0.5 flex items-center gap-1.5 text-label-2">
                       {upcoming ? (
-                        <span className="text-tint">Coming {m.release_date ? yearOf(m) : 'soon'}</span>
+                        <span className="text-tint">Coming {part.release_date ? yearOf(part) : 'soon'}</span>
                       ) : (
                         <>
-                          {yearOf(m)}
-                          {m.vote_average > 0 && (
+                          {yearOf(part)}
+                          {part.vote_average > 0 && (
                             <span className="inline-flex items-center gap-1">
-                              · <Star className="h-3 w-3 fill-ios-yellow text-ios-yellow" /> {m.vote_average.toFixed(1)}
+                              · <Star className="h-3 w-3 fill-ios-yellow text-ios-yellow" /> {part.vote_average.toFixed(1)}
                             </span>
                           )}
                         </>
                       )}
                     </span>
-                    {m.overview && <span className="t-footnote mt-1 line-clamp-2 text-white/60">{m.overview}</span>}
+                    {part.overview && <span className="t-footnote mt-1 line-clamp-2 text-white/60">{part.overview}</span>}
                   </span>
                 </TitleLink>
-              </motion.li>
+              </m.li>
             )
           })}
-        </motion.ol>
+        </m.ol>
       )}
     </div>
   )

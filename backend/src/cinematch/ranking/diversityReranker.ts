@@ -82,8 +82,12 @@ export function applyDiversityReranking(
     if (dominantGenre !== undefined) {
       const count = genreCount[dominantGenre] || 0
       if (count >= SATURATION_THRESHOLD) {
-        // Progressive penalty: the more repetition, the harder the hit
-        const penaltyFactor = 1 - DIVERSITY_PENALTY * Math.min(count - 2, 3)
+        // Progressive penalty: the more repetition, the harder the hit — but
+        // only as far as the genre isn't the user's own. A Pixar fan's eighth
+        // animated film is what they came for, not repetition: at full
+        // strength this halved Toy Story, Coco and Zootopia for exactly them
+        const affinity = Math.min(1, Math.max(0, profile?.genreVector[dominantGenre] ?? 0))
+        const penaltyFactor = 1 - DIVERSITY_PENALTY * (1 - affinity) * Math.min(count - 2, 3)
         adjustedScore *= penaltyFactor
       }
       genreCount[dominantGenre] = (genreCount[dominantGenre] || 0) + 1

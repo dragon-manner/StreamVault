@@ -407,20 +407,47 @@ once scrolled past. The TV's Premium player (`PlayerActivity`) has
 StreamVault's own remote-first controls, not ExoPlayer's: ← → add 10 s a press
 (held: 30 s, then 60 s), shown Netflix-style in a badge on that side of the
 film without bringing up the controls, and seek once when the presses stop;
-↓ brings play/pause, Audio, Subtitles (the file's tracks + the app's), Next
-episode (`hasNext`), ↑ the time bar (`SeekBarView`); Back closes a menu, the
-controls, then the player. Seeks land on a keyframe up to 4 s early
+↓ brings play/pause, Episodes, Next episode (`hasNext`), Audio, Subtitles
+(the file's tracks + the app's), Quality (the other releases: 4K, 1080p...)
+and Settings (speed, brightness, picture size, subtitle size/style, skip
+intros automatically, playback info), ↑ the time bar (`SeekBarView`); Back
+closes a menu, the controls, then the player. The button row scrolls with
+focus rather than run off a small screen. Netflix's features as in the page
+player: Skip Intro/Recap (OK takes it), the next episode counted down as the
+credits start (only credits in the file's last quarter count), "Are you still
+watching?" after three episodes ran on by themselves, and the paused film's
+"You're watching" after 12 s. `NativePlayback` passes the releases, the
+season's episodes (`episodeList`, as data — the page player's `episodes` is
+UI), the skip times and the overview; a Quality or Episodes pick comes back
+in the result (`switchTo`, `playSeason`/`playEpisode`) and the page starts
+it, the new release where the film was. Brightness: dimmer is a black layer
+over the picture; brighter (to 150%) is a gamma LUT on the GPU
+(media3-effect), which needs the player rebuilt with an effects pipeline at
+the first step past 100% — so only for a copy ≤1080p and not HDR, and taken
+back if playback fails within 15 s. The player is released in `done()`,
+before the window's surface goes: detaching the surface from a playing
+player with that pipeline timed out (`ExoTimeoutException`) and held Back up. Seeks land on a keyframe up to 4 s early
 (`SeekParameters`) and play again after 1 s of buffer — on the emulator
 through the relay, +10 s in 0.1–0.3 s. Through the relay, ExoPlayer keeps
 only 15–40 s (≤48 MB): the relay holds minutes, and both on one small TV heap
-didn't fit. **Crashes on a TV** ("Play takes me back to the TV's home
-screen"): while the player covers the app, the web view's renderer would drop
-to a background process's standing and be ended for a 4K film's memory, and
-Capacitor then let Android end the whole app, player included. MainActivity
-keeps the renderer at the app's standing and, if it dies anyway, drops it and
-rebuilds the app when the viewer comes back (tested with `chrome://crash`
-behind the player). The relay catches OutOfMemoryError (it used to kill the
-app from a loader thread) and shrinks its budget. `Diagnostics.java` writes
+didn't fit. **Crashes on a TV** ("Play takes me back to the TV's home screen",
+Spider-Man, then Interstellar on 1.0.83): a 4K film needs the memory the page's
+renderer holds, and by default the renderer counts as important even while the
+player hides it, so Android ended the whole app, player included. While the
+player is in front (only then — a phone plays Premium in the page),
+`MainActivity.yieldRenderer` sets `RENDERER_PRIORITY_BOUND` waived when hidden,
+so Android can end the renderer instead; it handles that end (Capacitor alone
+let the app die): the
+dead web view goes and the app is rebuilt when the viewer comes back. The
+player's answer is kept natively with what it was for
+(`SvNativePlugin.takeNativeResult`, the `context` the app's
+`registerNativePlayer` adds from PlayerScreen's `setNativePlaybackContext`),
+so the rebuilt page saves the progress and goes back to the title
+(`useTvPlaybackRecovery`) — tested with `chrome://crash` behind the playing
+player: back on the title, Continue Watching saved. On a TV the relay keeps
+≤96 MB (a quarter of the heap) and, through it, ExoPlayer 15–40 s (≤48 MB);
+the relay catches OutOfMemoryError (it used to kill the app from a loader
+thread) and shrinks its budget. `Diagnostics.java` writes
 down Java crashes, those events and Android's exit reason (11+); the TV shows
 it once at start (`useTvCrashReport`), since a TV has no log to read. **TV-only builds**:
 `gh workflow run app-release.yml -f tv_only=true` builds just the APK, tags
@@ -488,7 +515,18 @@ const media = await fetchMediaDetails('movie', tmdbId)
 
 ## Additional Notes
 
-- **CineMatch**: Custom recommendation algorithm in `backend/src/cinematch/`
+- **CineMatch**: Custom recommendation algorithm in `backend/src/cinematch/`.
+  Measure before and after changing it: `cd backend && bun --env-file=../.env.local scripts/reco-eval.ts`
+  runs the real pipeline for eight viewers with a coherent taste (sci-fi, Hindi films, anime, crime TV,
+  horror, family animation, rom-com, a mixed household), each title held out once (leave-one-out):
+  hit@20/@50 = held-out titles the engine would have shown, plus how much of the top 20 is in the
+  viewer's languages and kind (films/series). 2026-12-06: hit@20 20/80 → 36/80, hit@50 26/80 → 47/80,
+  off-kind picks 4 in 20 → 0, a Hindi-film viewer's non-Hindi picks 8 in 20 → 0. What did it: a title
+  speaks for its most trusted source (`rrfFuse`), repetition of a genre the user loves isn't penalised,
+  the two discovery picks sit at #16/#20 and stay next to the taste, `mediaTypePenalty` beside
+  `languagePenalty`, a smaller vote prior for non-English titles, genre lists read in the viewer's own
+  language (`discoveryLanguages`), and "Because you watched" rows keep to the seed's language and
+  format (`fitsSeedRow`).
 - **Search**: Trie-based autocomplete for fast search
 - **PWA**: Configured with vite-plugin-pwa
 - **Security**: Regular security audits with npm audit

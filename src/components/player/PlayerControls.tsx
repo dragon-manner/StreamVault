@@ -12,9 +12,20 @@
  * controls, which put play/pause and ∓10s in the middle of the picture;
  * double-tapping the left/right side seeks ∓10s (keep tapping to go
  * further); pinching out on a sideways phone zooms the picture to fill the
- * screen (pinch in to fit it again). Keyboard (anywhere outside a text
- * field): Space/K play, ←/→ or J/L ∓10s, ↑/↓ volume, M mute, F fullscreen,
- * C subtitles on/off, 0–9 jump to 0–90%, Shift+N next episode.
+ * screen (pinch in to fit it again); when the player fills the screen, a
+ * swipe up or down on the left of the picture sets the brightness, and the
+ * lock button makes the picture ignore taps until unlocked. Keyboard
+ * (anywhere outside a text field): Space/K play, ←/→ or J/L ∓10s, ↑/↓
+ * volume, M mute, F fullscreen, C subtitles on/off, S skip the intro,
+ * 0–9 jump to 0–90%, Shift+N next episode.
+ *
+ * Netflix's player features, where the data allows: Skip Intro / Skip Recap
+ * while they play and the next episode offered as the credits start
+ * (`segments`, lib/skipSegments — "Watch credits" waits for the end); "Are
+ * you still watching?" after three episodes played on by themselves; the
+ * paused film's "You're watching" screen (with a mouse); brightness in the
+ * settings (lib/playerBrightness: the screen's own in the Android app, the
+ * picture's elsewhere).
  *
  * Subtitles (when the caller has them) are drawn here too — see
  * SubtitleOverlay — so they can move up out of the controls' way.
@@ -33,6 +44,7 @@ import {
   Expand,
   ExternalLink,
   ListVideo,
+  Lock,
   Maximize,
   Minimize,
   Pause,
@@ -48,9 +60,14 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatPlayerTime } from '@/lib/playbackPosition'
+import { brightnessPercent } from '@/lib/playerBrightness'
+import { QUALITY_CHOICES, readQualityPreference, storeQualityPreference, type QualityPreference } from '@/lib/qualityPreference'
+import { SKIP_LABEL, creditsStart, skipOffer, type SkipSegments } from '@/lib/skipSegments'
 import { useFrameGrabber } from '@/hooks/useFrameGrabber'
+import { usePlayerBrightness } from '@/hooks/usePlayerBrightness'
 import type { PlayerSubtitles } from '@/hooks/useSubtitles'
 import { MenuHeader, MenuRow } from './PlayerMenuParts'
+import { BrightnessHud, BrightnessPage, LockedOverlay, PauseInfo, SkipButton, StillWatchingCard } from './PlayerExtras'
 import { SeekPreview } from './SeekPreview'
 import { SubtitleLanguagesPage, SubtitleVersionsPage } from './SubtitleMenu'
 import { SubtitleOverlay } from './SubtitleOverlay'
@@ -156,6 +173,13 @@ export interface PlayerControlsProps {
   status?: string | null
   /** Extra buttons at the right of the top bar (the app puts its server switcher there). */
   topActions?: ReactNode
+  /**
+   * The intro, recap and credits times (lib/skipSegments): Skip Intro / Skip
+   * Recap while they play, and the next episode offered as the credits start.
+   */
+  segments?: SkipSegments | null
+  /** What the film or episode is about — the "You're watching" screen of a paused film. */
+  overview?: string
 }
 
 const SEEK_STEP_S = 10
@@ -186,6 +210,27 @@ const COMPACT_MAX_HEIGHT_PX = 320
 
 const VOLUME_STORAGE_KEY = 'sv:player:volume'
 const REMAINING_STORAGE_KEY = 'sv:player:remaining'
+const AUTOSKIP_STORAGE_KEY = 'sv:player:autoskip'
+
+/** Paused this long with nothing touched: "You're watching" (with a mouse, as Netflix does on a computer). */
+const PAUSE_INFO_AFTER_MS = 8000
+/** Skip Intro stays this long on its own; after that it shows with the controls. */
+const SKIP_ON_ITS_OWN_MS = 8000
+/** Episodes played on by themselves in a row, nobody touching anything, before "Are you still watching?". */
+const STILL_WATCHING_AFTER = 3
+/** A finger moving this far up or down on the left of the picture is changing the brightness. */
+const BRIGHTNESS_DRAG_MIN_PX = 12
+/** The share of the picture, from the left, where that drag works. */
+const BRIGHTNESS_ZONE = 0.4
+/** A drag over this much of the picture's height runs the whole range. */
+const BRIGHTNESS_DRAG_SPAN = 0.8
+const LOCK_HINT_MS = 3000
+
+/**
+ * Episodes that played on by themselves since the viewer last touched
+ * anything. Module-wide: each episode mounts a fresh player.
+ */
+let autoAdvanceStreak = 0
 
 /** Pinching out by this much (finger spread ratio) fills the screen; in by as much fits it again. */
 const PINCH_FILL_RATIO = 1.2
@@ -305,7 +350,7 @@ type WebkitPresentationVideo = HTMLVideoElement & {
   webkitPresentationMode?: string
 }
 
-type MenuView = 'main' | 'quality' | 'audio' | 'speed' | 'subtitles' | 'subtitle-versions' | 'episodes'
+type MenuView = 'main' | 'quality' | 'audio' | 'speed' | 'subtitles' | 'subtitle-versions' | 'episodes' | 'brightness'
 
 interface SeekRipple {
   side: 'back' | 'forward'
@@ -340,8 +385,32 @@ export function PlayerControls({
   status = null,
   subtitles = null,
   topActions,
+  segments = null,
+  overview,
 }: PlayerControlsProps) {
   const [snap, setSnap] = useState<Snapshot>(() => snapshotOf(video, timeline))
+  const brightness = usePlayerBrightness(video)
+  /** A finger is dragging the brightness: its readout shows. */
+  const [brightnessHud, setBrightnessHud] = useState(false)
+  const brightnessDragRef = useRef<{ id: number; y: number; level: number; active: boolean } | null>(null)
+  const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  /** Touch lock: the picture and the controls take no taps until unlocked. */
+  const [locked, setLocked] = useState(false)
+  const [lockHint, setLockHint] = useState(false)
+  /** Paused a while with nothing touched: the "You're watching" screen. */
+  const [pauseInfo, setPauseInfo] = useState(false)
+  const lastActivityRef = useRef(Date.now())
+  const [stillWatching, setStillWatching] = useState(false)
+  const [autoSkip, setAutoSkip] = useState(() => readFlag(AUTOSKIP_STORAGE_KEY))
+  /** What films start in on this device (lib/qualityPreference). */
+  const [preferredQuality, setPreferredQuality] = useState<QualityPreference>(readQualityPreference)
+  /** Skip Intro shows on its own for a few seconds after the intro starts, then only with the controls. */
+  const [skipOnItsOwn, setSkipOnItsOwn] = useState(false)
+  const autoSkippedRef = useRef(new Set<string>())
+  /** "Watch credits": no next-episode countdown until the episode ends. */
+  const [creditsDismissed, setCreditsDismissed] = useState(false)
+  /** The player fills the screen (fullscreen, or the app's player screen): the picture's vertical swipes are ours. */
+  const [fillsScreen, setFillsScreen] = useState(false)
   /** Latest timeline, for listeners that outlive a render. */
   const timelineRef = useRef(timeline)
   timelineRef.current = timeline
@@ -462,6 +531,7 @@ export function PlayerControls({
       const { width, height } = entry.contentRect
       setCompact(height > 0 && height < COMPACT_MAX_HEIGHT_PX)
       setContainerAspect(height > 0 ? width / height : 0)
+      setFillsScreen(width >= window.innerWidth - 4 && height >= window.innerHeight - 4)
     })
     observer.observe(container)
     return () => observer.disconnect()
@@ -519,9 +589,11 @@ export function PlayerControls({
   })
 
   // ── Auto-hide ────────────────────────────────────────────────────────────
-  const pinned = snap.paused || scrubTime !== null || menu !== null || countdown !== null
+  const pinned = snap.paused || scrubTime !== null || menu !== null || countdown !== null || stillWatching
 
   const reveal = useCallback(() => {
+    lastActivityRef.current = Date.now()
+    setPauseInfo(false)
     setVisible(true)
     if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
     hideTimerRef.current = setTimeout(() => setVisible(false), HIDE_AFTER_MS)
@@ -554,11 +626,40 @@ export function PlayerControls({
     () => () => {
       if (hideTimerRef.current) clearTimeout(hideTimerRef.current)
       if (rippleTimerRef.current) clearTimeout(rippleTimerRef.current)
+      if (hudTimerRef.current) clearTimeout(hudTimerRef.current)
     },
     []
   )
 
-  const shown = visible || pinned
+  // Anyone touching anything: episodes playing on by themselves start counting again
+  useEffect(() => {
+    const touched = () => {
+      autoAdvanceStreak = 0
+    }
+    window.addEventListener('pointerdown', touched, true)
+    window.addEventListener('keydown', touched, true)
+    return () => {
+      window.removeEventListener('pointerdown', touched, true)
+      window.removeEventListener('keydown', touched, true)
+    }
+  }, [])
+
+  // Paused a while with nothing touched: "You're watching" — on a computer, as
+  // Netflix does (a phone's paused picture is small, and it's in a hand)
+  const [finePointer] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: fine)').matches)
+  const pauseInfoDue = finePointer && !!title && snap.paused && !snap.ended && !starting && menu === null && scrubTime === null && !locked && !stillWatching && snap.duration > 0
+  useEffect(() => {
+    if (!pauseInfoDue) {
+      setPauseInfo(false)
+      return
+    }
+    const timer = setInterval(() => {
+      if (Date.now() - lastActivityRef.current >= PAUSE_INFO_AFTER_MS) setPauseInfo(true)
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [pauseInfoDue])
+
+  const shown = (visible || pinned) && !pauseInfo && !locked
 
   // ── Actions ──────────────────────────────────────────────────────────────
   /**
@@ -698,6 +799,8 @@ export function PlayerControls({
   }, [])
 
   // ── Keyboard ─────────────────────────────────────────────────────────────
+  /** Skip the intro or recap playing now (S), when there's one. */
+  const skipRef = useRef<(() => void) | null>(null)
   const onNextRef = useRef(onNext)
   useEffect(() => {
     onNextRef.current = onNext
@@ -767,6 +870,11 @@ export function PlayerControls({
           if (toggleSubtitlesRef.current) toggleSubtitlesRef.current()
           else handled = false
           break
+        case 's':
+        case 'S':
+          if (skipRef.current) skipRef.current()
+          else handled = false
+          break
         case 'Escape':
           if (menu) closeMenu()
           else handled = false
@@ -814,15 +922,41 @@ export function PlayerControls({
     return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0
   }
 
+  /** The picture fills the screen and takes touches: a swipe up or down on its left changes the brightness. */
+  const brightnessGestures = coarsePointer && fillsScreen
+
   const onSurfacePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== 'touch') return
     touchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    if (touchesRef.current.size === 2) pinchRef.current = { from: fingerSpread(), handled: false }
+    if (touchesRef.current.size === 2) {
+      pinchRef.current = { from: fingerSpread(), handled: false }
+      brightnessDragRef.current = null
+      return
+    }
+    const rect = e.currentTarget.getBoundingClientRect()
+    if (brightnessGestures && e.clientX - rect.left < rect.width * BRIGHTNESS_ZONE) {
+      brightnessDragRef.current = { id: e.pointerId, y: e.clientY, level: brightness.level, active: false }
+    }
   }
 
   const onSurfacePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!touchesRef.current.has(e.pointerId)) return
     touchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const drag = brightnessDragRef.current
+    if (drag && drag.id === e.pointerId) {
+      const rise = drag.y - e.clientY
+      if (!drag.active && Math.abs(rise) >= BRIGHTNESS_DRAG_MIN_PX) {
+        drag.active = true
+        if (hudTimerRef.current) clearTimeout(hudTimerRef.current)
+        setBrightnessHud(true)
+      }
+      if (drag.active) {
+        const { range } = brightness
+        const height = e.currentTarget.getBoundingClientRect().height || 1
+        brightness.set(drag.level + (rise / (height * BRIGHTNESS_DRAG_SPAN)) * (range.max - range.min))
+      }
+      return
+    }
     const pinch = pinchRef.current
     if (!pinch || pinch.handled || !pinch.from || !canFill) return
     const ratio = fingerSpread() / pinch.from
@@ -832,11 +966,19 @@ export function PlayerControls({
     }
   }
 
-  /** True while this pointer was part of a pinch — its lift isn't a tap. */
+  /** True while this pointer was part of a pinch or a brightness swipe — its lift isn't a tap. */
   const endTouch = (e: React.PointerEvent<HTMLDivElement>): boolean => {
     const wasPinch = touchesRef.current.has(e.pointerId) && pinchRef.current !== null
     touchesRef.current.delete(e.pointerId)
     if (touchesRef.current.size === 0) pinchRef.current = null
+    const drag = brightnessDragRef.current
+    if (drag && drag.id === e.pointerId) {
+      brightnessDragRef.current = null
+      if (drag.active) {
+        hudTimerRef.current = setTimeout(() => setBrightnessHud(false), 700)
+        return true
+      }
+    }
     return wasPinch
   }
 
@@ -906,22 +1048,80 @@ export function PlayerControls({
   // Keyed on whether there *is* a next episode, not the callback's identity,
   // which callers are free to recreate every render.
   const hasNext = !!onNext
+  /** Where the closing credits start, when known for this file (lib/skipSegments). */
+  const creditsAt = creditsStart(segments, snap.duration)
+  const inCreditsByData = hasNext && creditsAt !== null && snap.time >= creditsAt && !snap.ended
+
+  /** The episode is over (or its credits have begun): count down to the next — or, after a few in a row, ask first. */
+  const beginUpNext = useCallback(() => {
+    if (autoAdvanceStreak >= STILL_WATCHING_AFTER - 1) {
+      video?.pause()
+      setStillWatching(true)
+      return
+    }
+    setCountdown((c) => c ?? NEXT_EPISODE_COUNTDOWN_S)
+  }, [video])
 
   useEffect(() => {
-    if (snap.ended && hasNext) setCountdown(NEXT_EPISODE_COUNTDOWN_S)
-    else setCountdown(null)
-  }, [snap.ended, hasNext])
+    if (!hasNext) {
+      setCountdown(null)
+      return
+    }
+    if (snap.ended) beginUpNext()
+  }, [snap.ended, hasNext, beginUpNext])
+
+  // As Netflix: the next episode is offered once the credits start
+  useEffect(() => {
+    if (inCreditsByData && !creditsDismissed) beginUpNext()
+  }, [inCreditsByData, creditsDismissed, beginUpNext])
+
+  // A jump back out of the credits takes the offer away
+  const beforeCredits = creditsAt !== null && snap.time < creditsAt - 1 && !snap.ended
+  useEffect(() => {
+    if (beforeCredits) setCountdown(null)
+  }, [beforeCredits])
 
   useEffect(() => {
     if (countdown === null) return
     if (countdown <= 0) {
       setCountdown(null)
+      autoAdvanceStreak++
       onNextRef.current?.()
       return
     }
     const timer = setTimeout(() => setCountdown((c) => (c === null ? null : c - 1)), 1000)
     return () => clearTimeout(timer)
   }, [countdown])
+
+  // ── Skip Intro / Skip Recap ──────────────────────────────────────────────
+  const offer = starting ? null : skipOffer(segments, snap.time)
+  const offerKey = offer ? `${offer.kind}:${offer.from}` : null
+  const skipTo = offer?.to ?? null
+  useEffect(() => {
+    if (!offerKey) {
+      setSkipOnItsOwn(false)
+      return
+    }
+    setSkipOnItsOwn(true)
+    const timer = setTimeout(() => setSkipOnItsOwn(false), SKIP_ON_ITS_OWN_MS)
+    return () => clearTimeout(timer)
+  }, [offerKey])
+  const skip = useCallback(() => {
+    if (skipTo !== null) seekTo(skipTo)
+  }, [skipTo, seekTo])
+  skipRef.current = skipTo !== null ? skip : null
+  // "Skip intros automatically": each intro once (a jump back into it plays it)
+  useEffect(() => {
+    if (!autoSkip || !offerKey || skipTo === null || autoSkippedRef.current.has(offerKey)) return
+    autoSkippedRef.current.add(offerKey)
+    seekTo(skipTo)
+  }, [autoSkip, offerKey, skipTo, seekTo])
+
+  const showLockHint = useCallback(() => {
+    setLockHint(true)
+    if (hudTimerRef.current) clearTimeout(hudTimerRef.current)
+    hudTimerRef.current = setTimeout(() => setLockHint(false), LOCK_HINT_MS)
+  }, [])
 
   // ── Render ───────────────────────────────────────────────────────────────
   const displayTime = scrubTime ?? snap.time
@@ -937,7 +1137,14 @@ export function PlayerControls({
   const activeSource = sources.find((s) => s.id === activeSourceId) ?? null
   const qualityBadge = activeSource ? (activeSource.label === '4K' ? '4K' : /^(1080p|720p)$/.test(activeSource.label) ? 'HD' : null) : null
   const inCredits =
-    hasNext && snap.duration >= CREDITS_MIN_DURATION_S && snap.duration - snap.time <= CREDITS_WINDOW_S && !snap.ended
+    hasNext &&
+    !snap.ended &&
+    (creditsAt !== null
+      ? snap.time >= creditsAt
+      : snap.duration >= CREDITS_MIN_DURATION_S && snap.duration - snap.time <= CREDITS_WINDOW_S)
+  const skipVisible =
+    !!offer && !locked && menu === null && scrubTime === null && countdown === null && !stillWatching && !pauseInfo && (shown || skipOnItsOwn)
+  const canAutoSkip = !!segments && (segments.intro.length > 0 || segments.recap.length > 0)
   // Glide between timeupdates while playing; jump when the viewer seeks.
   const smooth = !snap.paused && !snap.seeking && scrubTime === null
 
@@ -1057,8 +1264,9 @@ export function PlayerControls({
       {/* Picture surface — clicks/taps here, not on the controls */}
       <div
         ref={surfaceRef}
-        // Vertical scrolling stays the browser's (the title page on a tablet); a pinch is ours
-        className="absolute inset-0 touch-pan-y"
+        // Vertical scrolling stays the browser's (the title page on a tablet); a pinch is ours —
+        // and every touch, when the player fills the screen (the brightness swipe)
+        className={cn('absolute inset-0', brightnessGestures ? 'touch-none' : 'touch-pan-y')}
         data-testid="player-surface"
         onPointerDown={onSurfacePointerDown}
         onPointerMove={onSurfacePointerMove}
@@ -1117,11 +1325,17 @@ export function PlayerControls({
           offset={timeline?.offset ?? 0}
           delay={subtitles.delay}
           size={subtitles.size}
+          style={subtitles.style}
           language={subtitles.language}
           lifted={shown}
           compact={compact}
         />
       )}
+
+      {/* Paused a while: what's playing, over the darkened picture */}
+      {pauseInfo && title && <PauseInfo title={title} subtitle={subtitle} overview={overview} />}
+
+      {brightnessHud && <BrightnessHud brightness={brightness} />}
 
       {/* Spinner */}
       {showSpinner && (
@@ -1241,24 +1455,27 @@ export function PlayerControls({
           <UpNextCard
             seconds={countdown}
             label={nextLabel}
+            cancelLabel={inCreditsByData ? 'Watch credits' : 'Cancel'}
             onPlay={() => {
               setCountdown(null)
               onNext()
             }}
-            onCancel={() => setCountdown(null)}
+            onCancel={() => {
+              setCountdown(null)
+              if (inCreditsByData) setCreditsDismissed(true)
+            }}
           />
-        ) : (
-          inCredits &&
-          onNext && (
-            <button
-              onClick={onNext}
-              className="pointer-events-auto flex shrink-0 items-center gap-2 rounded-md bg-white px-4 py-2.5 text-sm font-semibold text-black shadow-lg transition-colors hover:bg-white/90"
-            >
-              <SkipForward className="h-4 w-4 fill-current" />
-              Next episode
-            </button>
-          )
-        )}
+        ) : inCredits && onNext && !stillWatching ? (
+          <button
+            onClick={onNext}
+            className="pointer-events-auto flex shrink-0 items-center gap-2 rounded-md bg-white px-4 py-2.5 text-sm font-semibold text-black shadow-lg transition-colors hover:bg-white/90"
+          >
+            <SkipForward className="h-4 w-4 fill-current" />
+            Next episode
+          </button>
+        ) : skipVisible && offer ? (
+          <SkipButton label={SKIP_LABEL[offer.kind]} onSkip={skip} />
+        ) : null}
       </div>
 
       </>
@@ -1282,6 +1499,21 @@ export function PlayerControls({
           {title && <p className="truncate text-base font-semibold text-white drop-shadow sm:text-lg">{title}</p>}
           {subtitle && <p className="truncate text-xs text-white/70 sm:text-sm">{subtitle}</p>}
         </div>
+        {/* Touch screens: lock the picture against stray taps (a phone in bed, a child's hands) */}
+        {coarsePointer && !starting && (
+          <button
+            onClick={() => {
+              setMenu(null)
+              setLocked(true)
+              showLockHint()
+            }}
+            aria-label="Lock screen"
+            title="Lock screen"
+            className={iconButton}
+          >
+            <Lock className="h-5 w-5" />
+          </button>
+        )}
         {topActions && <div className="flex shrink-0 items-center gap-2">{topActions}</div>}
       </div>
 
@@ -1516,6 +1748,24 @@ export function PlayerControls({
                 <MenuRow onClick={() => setMenu('subtitles')} label="Subtitles" value={subtitles.summary} chevron />
               )}
               <MenuRow onClick={() => setMenu('speed')} label="Playback speed" value={speedLabel(snap.rate)} chevron />
+              <MenuRow
+                onClick={() => setMenu('brightness')}
+                label="Brightness"
+                value={brightness.mode === 'screen' && brightness.isDefault ? 'System' : brightnessPercent(brightness.level)}
+                chevron
+              />
+              {canAutoSkip && (
+                <MenuRow
+                  onClick={() =>
+                    setAutoSkip((on) => {
+                      storeFlag(AUTOSKIP_STORAGE_KEY, !on)
+                      return !on
+                    })
+                  }
+                  label="Skip intros automatically"
+                  value={autoSkip ? 'On' : 'Off'}
+                />
+              )}
               {canPip && (
                 <MenuRow
                   onClick={() => {
@@ -1589,6 +1839,33 @@ export function PlayerControls({
                     </button>
                   )
                 })}
+                {/* What every film starts in (lib/qualityPreference): this device's choice */}
+                <div className="mt-1 border-t border-white/10 px-4 pb-2 pt-2.5">
+                  <p className="text-xs font-semibold text-white/70">Start films in</p>
+                  <div className="mt-2 flex flex-wrap gap-1" role="radiogroup" aria-label="Start films in">
+                    {QUALITY_CHOICES.map((choice) => (
+                      <button
+                        key={choice.value}
+                        role="radio"
+                        aria-checked={preferredQuality === choice.value}
+                        title={choice.detail}
+                        onClick={() => {
+                          storeQualityPreference(choice.value)
+                          setPreferredQuality(choice.value)
+                        }}
+                        className={cn(
+                          'h-7 rounded-md px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
+                          preferredQuality === choice.value ? 'bg-white text-black' : 'bg-white/[0.08] text-white/75 hover:bg-white/15'
+                        )}
+                      >
+                        {choice.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-[11px] leading-snug text-white/45">
+                    {QUALITY_CHOICES.find((c) => c.value === preferredQuality)?.detail}. Pick a copy above to switch this one now.
+                  </p>
+                </div>
               </div>
             </>
           )}
@@ -1632,6 +1909,8 @@ export function PlayerControls({
             <SubtitleVersionsPage subtitles={subtitles} onBack={() => setMenu('subtitles')} />
           )}
 
+          {menu === 'brightness' && <BrightnessPage brightness={brightness} onBack={() => setMenu('main')} />}
+
           {menu === 'speed' && (
             <>
               <MenuHeader title="Playback speed" onBack={() => setMenu('main')} />
@@ -1657,6 +1936,34 @@ export function PlayerControls({
       )}
       </>
       )}
+
+      {stillWatching && (
+        <StillWatchingCard
+          title={title}
+          onContinue={() => {
+            autoAdvanceStreak = 0
+            setStillWatching(false)
+            onNextRef.current?.()
+          }}
+          onStop={() => {
+            autoAdvanceStreak = 0
+            setStillWatching(false)
+            if (onBack) goBack()
+          }}
+        />
+      )}
+
+      {locked && (
+        <LockedOverlay
+          hint={lockHint}
+          onTap={showLockHint}
+          onUnlock={() => {
+            setLocked(false)
+            setLockHint(false)
+            reveal()
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -1665,11 +1972,14 @@ export function PlayerControls({
 function UpNextCard({
   seconds,
   label,
+  cancelLabel = 'Cancel',
   onPlay,
   onCancel,
 }: {
   seconds: number
   label?: string
+  /** "Watch credits" when it came up as the credits started. */
+  cancelLabel?: string
   onPlay: () => void
   onCancel: () => void
 }) {
@@ -1689,7 +1999,7 @@ function UpNextCard({
             onClick={onCancel}
             className="rounded-md px-3 py-2 text-xs font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
           >
-            Cancel
+            {cancelLabel}
           </button>
         </div>
       </div>

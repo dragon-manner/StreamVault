@@ -79,21 +79,49 @@ describe('applyWildcardInjection', () => {
     expect(result.length).toBe(ranked.length)
   })
 
-  it('should inject discovery items and mark them with correct source', () => {
+  it('injects discovery picks next to the taste, marked as such', () => {
     const profile = createProfile({ genreVector: { 28: 1.0 } })
     const ranked = [
       ...Array.from({ length: 20 }, (_, i) => createCandidate(i + 1, 10 - i * 0.3, [28])),
-      // Out-of-profile items at the bottom (Documentary)
-      createCandidate(21, 1.0, [99]),
-      createCandidate(22, 0.9, [99]),
+      // Action that brings a genre the user doesn't watch: a discovery pick
+      createCandidate(21, 1.0, [28, 99]),
+      createCandidate(22, 0.9, [28, 99]),
     ]
 
     const result = applyWildcardInjection(ranked, profile)
 
-    // At least one wildcard should have been injected with the discovery source
     const discoveryItems = result.filter(c => c.source === 'wildcard')
-    expect(discoveryItems.length).toBeGreaterThan(0)
+    expect(discoveryItems.map((c) => c.tmdbId)).toEqual([21, 22])
     expect(discoveryItems[0].sourceReason).toBe('Surprise me! Discovery pick')
+  })
+
+  it('puts them at the tail of the top 20, the same place every time', () => {
+    const profile = createProfile({ genreVector: { 28: 1.0 } })
+    const ranked = [
+      ...Array.from({ length: 20 }, (_, i) => createCandidate(i + 1, 10 - i * 0.3, [28])),
+      createCandidate(21, 1.0, [28, 99]),
+      createCandidate(22, 0.9, [28, 99]),
+    ]
+    const first = applyWildcardInjection(ranked, profile).map((c) => c.tmdbId)
+    expect(first.indexOf(21)).toBe(15)
+    expect(first.indexOf(22)).toBe(19)
+    expect(applyWildcardInjection(ranked, profile).map((c) => c.tmdbId)).toEqual(first)
+    // Nothing lost or doubled
+    expect([...first].sort((a, b) => a - b)).toEqual(Array.from({ length: 22 }, (_, i) => i + 1))
+  })
+
+  it('never picks something unrelated to the taste, or in a language or kind the user does not watch', () => {
+    const profile = createProfile({ genreVector: { 28: 1.0 }, languageVector: { hi: 1 }, mediaVector: { movie: 1 } })
+    const ranked = [
+      ...Array.from({ length: 20 }, (_, i) => ({ ...createCandidate(i + 1, 10 - i * 0.3, [28]), originalLanguage: 'hi' })),
+      // A documentary alone: unrelated
+      { ...createCandidate(21, 1.0, [99]), originalLanguage: 'hi' },
+      // In English, which this user doesn't watch
+      { ...createCandidate(22, 0.9, [28, 35]), originalLanguage: 'en' },
+      // A series, for someone who watches films
+      { ...createCandidate(23, 0.8, [28, 35]), originalLanguage: 'hi', mediaType: 'tv' as const },
+    ]
+    expect(applyWildcardInjection(ranked, profile).filter((c) => c.source === 'wildcard')).toEqual([])
   })
 
   it('should not inject wildcards if no out-of-profile candidates exist', () => {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { ChevronDown, ListVideo } from 'lucide-react'
 import { PremiumPane } from '@/components/player/PremiumPane'
 import { F1_ELSEWHERE, SESSION_MINUTES, f1ReleaseSource, f1SeasonQuery, isF1Session, isUpcoming, sessionLabel } from '@/lib/f1'
@@ -38,7 +38,7 @@ export function F1PlayerScreen() {
 
   const sessionButton =
     sessions.length > 1 ? (
-      <motion.button
+      <m.button
         whileTap={{ scale: 0.94 }}
         onClick={() => setPicking(true)}
         className="glass-button flex h-10 items-center gap-2 rounded-full pl-3 pr-3 text-[14px] font-semibold text-white transition-colors hover:bg-white/25"
@@ -46,7 +46,7 @@ export function F1PlayerScreen() {
         <ListVideo className="h-4 w-4" />
         {label}
         <ChevronDown className="h-4 w-4 opacity-60" strokeWidth={2.4} />
-      </motion.button>
+      </m.button>
     ) : undefined
 
   return (

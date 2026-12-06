@@ -397,6 +397,49 @@ public class SvNativePlugin extends Plugin {
     }
 
     /**
+     * The player's brightness slider on a phone or tablet: the screen's own brightness for this window (what
+     * Netflix's slider does — the picture itself isn't touched, so it costs nothing). 0–1; a negative level or
+     * none gives it back to the system (the player closing). src/lib/playerBrightness.ts.
+     */
+    @PluginMethod
+    public void setBrightness(PluginCall call) {
+        Double level = call.getDouble("level");
+        Activity activity = getActivity();
+        activity.runOnUiThread(() -> {
+            Window window = activity.getWindow();
+            WindowManager.LayoutParams attrs = window.getAttributes();
+            attrs.screenBrightness = level == null || level < 0
+                ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                : (float) Math.max(0.01, Math.min(1.0, level));
+            window.setAttributes(attrs);
+            call.resolve();
+        });
+    }
+
+    /** The screen's brightness now, 0–1: this window's own when it has one, else the system's setting. */
+    @PluginMethod
+    public void getBrightness(PluginCall call) {
+        JSObject result = new JSObject();
+        float own = getActivity().getWindow().getAttributes().screenBrightness;
+        if (own >= 0) {
+            result.put("level", own);
+            call.resolve(result);
+            return;
+        }
+        try {
+            int value = Settings.System.getInt(getContext().getContentResolver(), Settings.System.SCREEN_BRIGHTNESS);
+            // Most devices count to 255; some (Xiaomi) to 2047 or more — the platform says
+            int max = 255;
+            int id = android.content.res.Resources.getSystem().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android");
+            if (id != 0) max = Math.max(1, android.content.res.Resources.getSystem().getInteger(id));
+            result.put("level", Math.max(0.0, Math.min(1.0, value / (double) max)));
+        } catch (Settings.SettingNotFoundException | android.content.res.Resources.NotFoundException e) {
+            // Unknown: the slider starts mid-way
+        }
+        call.resolve(result);
+    }
+
+    /**
      * What this device is: a TV gets the remote-driven layout (app/src/tv/).
      * And which pictures its chip decodes, for Android's own player
      * (PlayerActivity): HEVC by any decoder, AV1 only in hardware (in
@@ -450,6 +493,20 @@ public class SvNativePlugin extends Plugin {
         intent.putExtra(PlayerActivity.EXTRA_START_MS, startS == null ? 0L : Math.round(startS * 1000));
         intent.putExtra(PlayerActivity.EXTRA_AUDIO_LANG, call.getString("audioLang"));
         intent.putExtra(PlayerActivity.EXTRA_HAS_NEXT, Boolean.TRUE.equals(call.getBoolean("hasNext", false)));
+        intent.putExtra(PlayerActivity.EXTRA_NEXT_LABEL, call.getString("nextLabel"));
+        intent.putExtra(PlayerActivity.EXTRA_OVERVIEW, call.getString("overview"));
+        // Quality, Episodes and the skip times go as JSON text (PlayerActivity reads them)
+        JSArray sources = call.getArray("sources");
+        if (sources != null) intent.putExtra(PlayerActivity.EXTRA_SOURCES, sources.toString());
+        intent.putExtra(PlayerActivity.EXTRA_ACTIVE_SOURCE, call.getString("activeSource"));
+        JSArray episodes = call.getArray("episodes");
+        if (episodes != null) intent.putExtra(PlayerActivity.EXTRA_EPISODES, episodes.toString());
+        Integer season = call.getInt("season");
+        Integer episode = call.getInt("episode");
+        if (season != null) intent.putExtra(PlayerActivity.EXTRA_SEASON, (int) season);
+        if (episode != null) intent.putExtra(PlayerActivity.EXTRA_EPISODE, (int) episode);
+        JSObject segments = call.getObject("segments");
+        if (segments != null) intent.putExtra(PlayerActivity.EXTRA_SEGMENTS, segments.toString());
         String vtt = call.getString("subtitlesVtt");
         File subs = new File(getContext().getCacheDir(), "player-subtitles.vtt");
         if (subs.exists()) subs.delete();
@@ -462,7 +519,40 @@ public class SvNativePlugin extends Plugin {
                 // Plays without them
             }
         }
+        // What the page needs to finish the job (save the progress, go back to the title) if it's rebuilt while
+        // the player plays — the reply below then has no page to go to (MainActivity: the renderer ended for memory)
+        getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE).edit()
+            .putString("context", call.getString("context"))
+            .remove("result")
+            .apply();
+        // Behind the player, the page's renderer may go first if the film needs its memory (MainActivity)
+        Activity activity = getActivity();
+        if (activity instanceof MainActivity) activity.runOnUiThread(() -> ((MainActivity) activity).yieldRenderer(true));
         startActivityForResult(call, intent, "nativePlayerDone");
+    }
+
+    private static final String PENDING_PREFS = "sv-native-playback";
+
+    /**
+     * The player's answer, kept until the page takes it: the page that asked
+     * may have been rebuilt meanwhile, and the new one finishes the job.
+     * Taking it clears it (the page that asked takes it too, so it's never
+     * applied twice).
+     */
+    @PluginMethod
+    public void takeNativeResult(PluginCall call) {
+        android.content.SharedPreferences prefs = getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
+        String result = prefs.getString("result", null);
+        prefs.edit().remove("result").remove("context").apply();
+        JSObject answer = new JSObject();
+        if (result != null) {
+            try {
+                answer.put("result", new JSObject(result));
+            } catch (JSONException e) {
+                // Unreadable: nothing to finish
+            }
+        }
+        call.resolve(answer);
     }
 
     @ActivityCallback
@@ -475,6 +565,22 @@ public class SvNativePlugin extends Plugin {
         answer.put("ended", data != null && data.getBooleanExtra(PlayerActivity.RESULT_ENDED, false));
         String error = data == null ? null : data.getStringExtra(PlayerActivity.RESULT_ERROR);
         if (error != null) answer.put("error", error);
+        String switchTo = data == null ? null : data.getStringExtra(PlayerActivity.RESULT_SWITCH_TO);
+        if (switchTo != null) answer.put("switchTo", switchTo);
+        if (data != null && data.hasExtra(PlayerActivity.RESULT_PLAY_EPISODE)) {
+            answer.put("playSeason", data.getIntExtra(PlayerActivity.RESULT_PLAY_SEASON, 0));
+            answer.put("playEpisode", data.getIntExtra(PlayerActivity.RESULT_PLAY_EPISODE, 0));
+        }
+        android.content.SharedPreferences prefs = getContext().getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
+        String context = prefs.getString("context", null);
+        if (context != null) {
+            JSObject pending = new JSObject();
+            pending.put("context", context);
+            pending.put("positionS", answer.optDouble("positionS", 0));
+            pending.put("durationS", answer.optDouble("durationS", 0));
+            pending.put("ended", answer.optBoolean("ended", false));
+            prefs.edit().putString("result", pending.toString()).apply();
+        }
         call.resolve(answer);
     }
 

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { cn } from '@/lib/utils'
 import { useScrolled } from '@app/lib/hooks'
 import { spring } from '@app/lib/motion'
@@ -55,7 +55,7 @@ export function CategoryHeader({ active, overHero = true }: { active: Category; 
                 isActive ? 'text-black' : 'text-white/85 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.28)] active:bg-white/10'
               )}
             >
-              {isActive && <motion.span layoutId="category-pill" transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white" />}
+              {isActive && <m.span layoutId="category-pill" transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white" />}
               {c.label}
             </Link>
           )

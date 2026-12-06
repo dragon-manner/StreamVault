@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, m } from 'framer-motion'
 import { ChevronDown, ChevronLeft, ListVideo, Maximize, Minimize, Server, SkipForward, X, Zap } from 'lucide-react'
 import { CONFIG, DEBRID_SERVER_ID, LEGACY_TORBOX_SERVER_ID, type Media } from '@/lib/config'
 import { buildEmbedUrl, logRecommendationInteraction, saveGuestProgress, updateContinueWatching } from '@/lib/api'
@@ -14,6 +14,8 @@ import { useDebridToken } from '@/hooks/useDebridToken'
 import { useSeasonEpisodes } from '@/hooks/useSeasonEpisodes'
 import { useAudioLanguage } from '@/hooks/useAudioLanguage'
 import { PremiumPane } from '@/components/player/PremiumPane'
+import { EmbedBrightness } from '@/components/player/EmbedBrightness'
+import { usePlayerBrightness } from '@/hooks/usePlayerBrightness'
 import { desktop, isTv, setPlaybackMode } from '@app/native/platform'
 import { getSettings } from '@app/lib/settings'
 import { headStartPremium } from '@app/lib/premiumHeadStart'
@@ -26,7 +28,8 @@ import { ServerList, serverName, useServerOptions } from '@app/components/Server
 import { Sheet } from '@app/components/Sheet'
 import { SegmentedControl } from '@app/components/kit'
 import { CONTINUE_WATCHING_KEY } from '@app/components/ContinueWatchingRow'
-import { tmdbImg } from '@app/components/media'
+import { titlePath, tmdbImg } from '@app/components/media'
+import { setNativePlaybackContext } from '@app/native/nativePlayer'
 
 /** How far into an episode on Premium the next one is got ready. */
 const NEXT_EPISODE_HEAD_START_MS = 60_000
@@ -102,6 +105,9 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   const [stalled, setStalled] = useState(false)
   const [stallDismissed, setStallDismissed] = useState(false)
   const [chromeVisible, setChromeVisible] = useState(true)
+  /** The embed's frame — brightened or dimmed as a whole (its picture is another site's) — and its control's panel. */
+  const [frameEl, setFrameEl] = useState<HTMLIFrameElement | null>(null)
+  const [brightnessOpen, setBrightnessOpen] = useState(false)
   /** Servers that didn't start for this title this time — the list says so, "try next" skips them. */
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set())
   const startedRef = useRef(false)
@@ -109,6 +115,10 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
 
   const episodeCount = seasons.find((s) => s.season_number === season)?.episode_count ?? 99
   const next = kind === 'tv' ? nextEpisode({ season, episode }, seasons, episodeCount) : null
+  // The season's episodes: what this one is about (the paused film's "You're watching"), and the TV player's list
+  const { data: seasonEpisodes } = useSeasonEpisodes(media.id, season, kind === 'tv')
+  const playingEpisode = seasonEpisodes?.find((ep) => ep.episode_number === episode)
+  const overview = (kind === 'tv' ? playingEpisode?.overview : undefined) || media.overview || undefined
   const goTo = (s: number, e: number) => setParams({ s: String(s), e: String(e) })
 
   // Binge-watching: a minute into an episode on Premium, the next one is got
@@ -135,6 +145,16 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   const position = usable.findIndex((o) => o.id === server)
   const nextServer =
     usable.find((o, i) => i > position && !failed.has(o.id)) ?? usable.find((o) => o.id !== server && !failed.has(o.id)) ?? null
+
+  // What Android's player (TV) saves against if the page is rebuilt while it plays (app/src/native/nativePlayer.ts)
+  useEffect(() => {
+    if (!isTv) return
+    setNativePlaybackContext({
+      returnTo: titlePath(media, kind),
+      item: { tmdbId: media.id, mediaType: kind, season: kind === 'tv' ? season : undefined, episode: kind === 'tv' ? episode : undefined, server },
+    })
+    return () => setNativePlaybackContext(null)
+  }, [media, kind, season, episode, server])
 
   // ── Progress, as the website keeps it ──────────────────────────────────────
   const saveProgress = useCallback(
@@ -247,12 +267,15 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   }, [stalled, reports])
   const showStall = !isPremium && stalled && !stallDismissed && !panel
 
+  // Brightness for the embeds — owned here, past the bar that hides itself (Premium's controls have their own)
+  const embedBrightness = usePlayerBrightness(isPremium ? null : frameEl)
+
   // The overlay fades after a few seconds of nothing; the handle at the top always brings it back
   useEffect(() => {
-    if (!chromeVisible || panel || showStall) return
+    if (!chromeVisible || panel || showStall || brightnessOpen) return
     const timer = setTimeout(() => setChromeVisible(false), CHROME_HIDE_MS)
     return () => clearTimeout(timer)
-  }, [chromeVisible, panel, showStall, season, episode, server])
+  }, [chromeVisible, panel, showStall, brightnessOpen, season, episode, server])
 
   // Escape (a key, or the Linux shell forwarding it out of the embed's frame): close the panel, else show the controls
   useEffect(() => {
@@ -286,7 +309,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
     ) : undefined
 
   const serverButton = (
-    <motion.button
+    <m.button
       whileTap={{ scale: 0.94 }}
       onClick={() => openPanel('servers')}
       className={cn(
@@ -298,7 +321,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
       </span>
       <span className="hidden sm:inline">Server:</span> {serverName(server)}
       <ChevronDown className="h-4 w-4 opacity-60" strokeWidth={2.4} />
-    </motion.button>
+    </m.button>
   )
 
   return (
@@ -310,6 +333,8 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
               key={`${season}:${episode}`}
               title={display.title}
               year={display.year}
+              tmdbId={media.id}
+              overview={overview}
               imdbId={media.imdb_id ?? media.external_ids?.imdb_id}
               mediaType={kind}
               season={kind === 'tv' ? season : undefined}
@@ -321,6 +346,12 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
               onNext={next ? () => goTo(next.season, next.episode) : undefined}
               nextLabel={next ? `S${next.season} · E${next.episode}` : undefined}
               episodes={episodesList}
+              episodeList={
+                kind === 'tv' && seasonEpisodes
+                  ? seasonEpisodes.map((ep) => ({ season, episode: ep.episode_number, name: ep.name, runtime: ep.runtime ?? 0 }))
+                  : undefined
+              }
+              onPickEpisode={goTo}
               topActions={
                 serverButton
               }
@@ -334,6 +365,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
             <>
               <iframe
                 key={embedUrl}
+                ref={setFrameEl}
                 src={embedUrl}
                 title={`${display.title} — ${CONFIG.PROVIDER_NAMES[server] ?? 'player'}`}
                 className="absolute inset-0 h-full w-full border-0"
@@ -345,7 +377,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
               />
               <AnimatePresence>
                 {!iframeLoaded && (
-                  <motion.div
+                  <m.div
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.5 }}
                     className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-5 bg-black"
@@ -353,7 +385,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                     <img src={tmdbImg(media.backdrop_path, 'w1280')} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25 blur-sm" />
                     <span className="player-spinner relative" aria-hidden="true" />
                     <p className="relative text-[13px] font-semibold text-white/70">Connecting to {serverName(server)}…</p>
-                  </motion.div>
+                  </m.div>
                 )}
               </AnimatePresence>
             </>
@@ -366,7 +398,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
         <>
           <AnimatePresence>
             {chromeVisible && (
-              <motion.div
+              <m.div
                 key="bar"
                 initial={{ opacity: 0, y: -24 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -393,6 +425,11 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                       <SkipForward className="h-[18px] w-[18px]" />
                     </BarButton>
                   )}
+                  <EmbedBrightness
+                    brightness={embedBrightness}
+                    onOpenChange={setBrightnessOpen}
+                    buttonClassName="glass-button flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-[14px] font-semibold text-white transition-colors hover:bg-white/25"
+                  />
                   {desktop && (
                     <BarButton onClick={() => void desktop!.setFullscreen(!windowState.fullscreen)} label={windowState.fullscreen ? 'Exit full screen (Esc)' : 'Full screen (F11)'} iconOnly>
                       {windowState.fullscreen ? <Minimize className="h-[18px] w-[18px]" /> : <Maximize className="h-[18px] w-[18px]" />}
@@ -410,14 +447,14 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                     />
                   </>
                 )}
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
 
           {/* While the bar is away: a handle at the top that always brings it back (a mouse only has to touch the strip) */}
           {!chromeVisible && (
             <div className="absolute left-1/2 top-0 z-[311] flex h-11 w-[min(36%,420px)] -translate-x-1/2 justify-center" onMouseEnter={() => setChromeVisible(true)} onClick={() => setChromeVisible(true)}>
-              <motion.button
+              <m.button
                 initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={spring}
@@ -431,14 +468,14 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                 <Server className="h-3 w-3" />
                 {serverName(server)}
                 <ChevronDown className="h-3 w-3" />
-              </motion.button>
+              </m.button>
             </div>
           )}
 
           {/* Not starting? One tap to the next server */}
           <AnimatePresence>
             {showStall && (
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, y: -16, scale: 0.95 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -16, scale: 0.95 }}
@@ -451,13 +488,13 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                     <p className="t-footnote text-label-2">Servers come and go — another usually works.</p>
                   </div>
                   {nextServer && (
-                    <motion.button
+                    <m.button
                       whileTap={{ scale: 0.94 }}
                       onClick={() => switchServer(nextServer.id, true)}
                       className="flex h-[30px] shrink-0 items-center gap-1.5 rounded-full bg-tint px-3.5 text-[14px] font-semibold text-white"
                     >
                       Try {nextServer.name} <SkipForward className="h-3.5 w-3.5" />
-                    </motion.button>
+                    </m.button>
                   )}
                   <button onClick={() => openPanel('servers')} className="shrink-0 rounded-full px-2 py-2 text-[14px] font-medium text-tint">
                     All
@@ -466,7 +503,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                     <X className="h-4 w-4" />
                   </button>
                 </div>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </>
@@ -499,7 +536,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
 
 function BarButton({ onClick, label, children, iconOnly }: { onClick: () => void; label: string; children: React.ReactNode; iconOnly?: boolean }) {
   return (
-    <motion.button
+    <m.button
       whileTap={{ scale: 0.92 }}
       onClick={onClick}
       aria-label={label}
@@ -508,7 +545,7 @@ function BarButton({ onClick, label, children, iconOnly }: { onClick: () => void
     >
       {children}
       {!iconOnly && <span className="hidden md:inline">{label}</span>}
-    </motion.button>
+    </m.button>
   )
 }
 

@@ -55,7 +55,7 @@ import {
   type StruggleCause,
 } from '@/lib/releasePlayback'
 import { appConvertsAudio } from '@/lib/localStream'
-import { nativePlayer } from '@/lib/nativePlayer'
+import { nativePlayer, type NativeEpisode } from '@/lib/nativePlayer'
 import { NativePlayback } from './NativePlayback'
 import {
   DEFAULT_AUDIO_LANGUAGE,
@@ -73,9 +73,11 @@ import { knownEdge, nearestEdge, type EdgeChoice } from '@/lib/debridHost'
 import { findPremiumReleases, type PremiumReleaseSource } from '@/lib/premiumSearch'
 import { CONNECTION_WAIT_MS, MAX_AUTO_RELEASE_ATTEMPTS, planPlayback, preferWarmed, takeWarmPlayback } from '@/lib/premiumWarm'
 import { mediaWaitOption } from '@/lib/premiumMedia'
+import { readQualityPreference } from '@/lib/qualityPreference'
 import { settlePendingPlayback } from '@/lib/premiumPreroll'
 import { useDebridToken } from '@/hooks/useDebridToken'
 import { useSubtitles } from '@/hooks/useSubtitles'
+import { useSkipSegments } from '@/hooks/useSkipSegments'
 import { formatPlayerTime, readResumePosition, resumeKey, saveResumePosition } from '@/lib/playbackPosition'
 import { useQueryClient } from '@tanstack/react-query'
 import { clearAdminToken } from '@/lib/api'
@@ -135,6 +137,17 @@ export interface DebridPlayerPaneProps {
   audioBase?: AudioLanguage
   /** The languages the Audio menu always offers — Hindi and English unless said (Japanese and English for anime). */
   languageChoices?: AudioLanguage[]
+  /** TMDB id: the intro, recap and credits times are asked by it (lib/skipSegments). */
+  tmdbId?: number
+  /** What the film or episode is about — the paused film's "You're watching" screen. */
+  overview?: string
+  /**
+   * The season's episodes as data, for the TV's player (its Episodes menu
+   * draws its own list) — the page's player takes `episodes` instead.
+   */
+  episodeList?: NativeEpisode[]
+  /** An episode picked in the TV player's Episodes menu. */
+  onPickEpisode?: (season: number, episode: number) => void
 }
 
 /** What the page shows under the player: the releases to switch between, and the playing file to save. */
@@ -322,6 +335,10 @@ export function DebridPlayerPane({
   onAudioLanguageChange,
   audioBase = DEFAULT_AUDIO_LANGUAGE,
   languageChoices = SWITCHABLE_LANGUAGES,
+  tmdbId,
+  overview,
+  episodeList,
+  onPickEpisode,
 }: DebridPlayerPaneProps) {
   /**
    * Read when a search or a file starts, not watched: picking a language in
@@ -427,6 +444,14 @@ export function DebridPlayerPane({
       duration: playback?.media?.duration,
     },
     getToken
+  )
+
+  // Skip Intro, Skip Recap and the credits (lib/skipSegments) — not for an F1 session, which TheIntroDB doesn't know
+  // Asked as the pane opens, while the release is found — the TV's player takes them at launch and
+  // shouldn't wait on them then (asked again once the file's length is known: lib/skipSegments)
+  const segments = useSkipSegments(
+    { tmdbId, mediaType, season, episode, durationS: playback?.media?.duration },
+    !releaseSource
   )
 
   // ~1s, in parallel with finding and starting a release (3s and more).
@@ -941,6 +966,7 @@ export function DebridPlayerPane({
         appConvertsAudio: appConvertsAudio(),
         audioLang: audioLangRef.current,
         audioBase,
+        quality: readQualityPreference(),
       })
       uncachedFallbackRef.current = plan.uncachedFallback
 
@@ -1271,6 +1297,16 @@ export function DebridPlayerPane({
         backdropUrl={backdropUrl}
         onProgress={handleProgress}
         onNext={onNext}
+        nextLabel={nextLabel}
+        overview={overview}
+        sources={sources}
+        activeSourceId={activeRelease?.info_hash ?? null}
+        onSourceChange={selectRelease}
+        episodes={episodeList}
+        season={mediaType === 'tv' ? season : undefined}
+        episode={mediaType === 'tv' ? episode : undefined}
+        onPickEpisode={onPickEpisode}
+        segments={!releaseSource && tmdbId ? segments : undefined}
         onDone={onBack}
         onFailed={() => setNativeFailed(true)}
       />
@@ -1302,6 +1338,8 @@ export function DebridPlayerPane({
         episodes={episodes}
         topActions={topActions}
         subtitles={subtitles}
+        segments={segments}
+        overview={overview}
         onStarted={() => setVideoStarted(true)}
         edge={edge}
         allowDownload={downloadsAllowed}

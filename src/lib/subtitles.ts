@@ -33,6 +33,8 @@ export interface SubtitleTrack {
 }
 
 export type SubtitleSize = 's' | 'm' | 'l'
+/** How the text is drawn: white with a soft outline (the default), on a dark box, or yellow. */
+export type SubtitleStyle = 'outline' | 'box' | 'yellow'
 
 // ---------------------------------------------------------------------------
 // Parsing
@@ -210,10 +212,11 @@ export interface SubtitlePrefs {
   /** The language to turn back on (the CC button, the C key). */
   lastLanguage: string
   size: SubtitleSize
+  style: SubtitleStyle
 }
 
 const PREFS_KEY = 'sv:player:subtitles'
-export const DEFAULT_SUBTITLE_PREFS: SubtitlePrefs = { language: 'eng', lastLanguage: 'eng', size: 'm' }
+export const DEFAULT_SUBTITLE_PREFS: SubtitlePrefs = { language: 'eng', lastLanguage: 'eng', size: 'm', style: 'outline' }
 
 const LANGUAGE_RE = /^[a-z]{3}$/
 
@@ -226,7 +229,8 @@ export function readSubtitlePrefs(): SubtitlePrefs {
     const lastLanguage =
       typeof parsed.lastLanguage === 'string' && LANGUAGE_RE.test(parsed.lastLanguage) ? parsed.lastLanguage : (language ?? 'eng')
     const size = parsed.size === 's' || parsed.size === 'l' ? parsed.size : 'm'
-    return { language, lastLanguage, size }
+    const style = parsed.style === 'box' || parsed.style === 'yellow' ? parsed.style : 'outline'
+    return { language, lastLanguage, size, style }
   } catch {
     return DEFAULT_SUBTITLE_PREFS
   }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, m } from 'framer-motion'
 import { ChevronRight, Loader2, Search, X } from 'lucide-react'
 import { fetchTrending, searchMedia, type SearchEntity } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -94,7 +94,7 @@ export function SearchScreen() {
           />
           <AnimatePresence>
             {query && (
-              <motion.button
+              <m.button
                 initial={{ opacity: 0, scale: 0.6 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.6 }}
@@ -104,7 +104,7 @@ export function SearchScreen() {
                 className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-label-2 text-black"
               >
                 <X className="h-3 w-3" strokeWidth={3} />
-              </motion.button>
+              </m.button>
             )}
           </AnimatePresence>
         </div>

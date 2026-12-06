@@ -21,7 +21,17 @@
 //   7. "Personalized For You" / "Popular Right Now" — remaining
 // ============================================================
 
-import { ScoredCandidate, UserProfile, RecommendationSection, CandidateSource } from '../types'
+import { ScoredCandidate, UserProfile, RecommendationSection, CandidateSource, RecentItem } from '../types'
+import { languagePenalty, mediaTypePenalty } from '../ranking/phoenixScorer'
+
+/**
+ * In a language and a kind (films or series) the user watches. The broad
+ * rows (a genre, a theme) keep to these: a Hindi-film viewer's "Top Drama &
+ * Comedy Picks" were Parasite, The Intouchables and The Rookie.
+ */
+function familiar(c: ScoredCandidate, profile: UserProfile): boolean {
+  return languagePenalty(c.originalLanguage, profile.languageVector) === 0 && mediaTypePenalty(c.mediaType, profile.mediaVector) === 0
+}
 
 
 const MIN_SECTION_SIZE = 5   // Don't display a section with fewer than this many items
@@ -37,6 +47,24 @@ const DIRECT_SOURCES = new Set<CandidateSource>(['tmdb_recommendations', 'tmdb_s
 
 function isDirectPick(c: ScoredCandidate): boolean {
   return (c.sources ?? [c.source]).some((s) => DIRECT_SOURCES.has(s))
+}
+
+const ANIMATION = 16
+/** A language makes up this much of the user's viewing: titles in it belong in any of their rows. */
+const ROW_LANGUAGE_FAMILIAR = 0.25
+
+/**
+ * Whether a pick belongs in "Because you watched {seed}": the same format
+ * (animated or live action — the Dark Knight's row had animated Batman films)
+ * and the seed's language or one the user watches a lot. TMDB's
+ * recommendations for Indian films run thin fast: past the first few, PK's
+ * were Chang Can Dunk, Benny & Joon and A King in New York.
+ */
+export function fitsSeedRow(c: ScoredCandidate, seed: RecentItem | undefined, profile: UserProfile): boolean {
+  if (!seed) return true
+  if (seed.genreIds && seed.genreIds.length > 0 && seed.genreIds.includes(ANIMATION) !== c.genreIds.includes(ANIMATION)) return false
+  if (!seed.language || !c.originalLanguage || c.originalLanguage === seed.language) return true
+  return (profile.languageVector?.[c.originalLanguage] ?? 0) >= ROW_LANGUAGE_FAMILIAR
 }
 
 /** Helper: check if a candidate belongs to a given source */
@@ -72,6 +100,7 @@ export function buildSections(
   // Each seed title gets its own section; candidates can own items
   // across multiple such sections.
   const seedSimilarMap = new Map<string, ScoredCandidate[]>()
+  const seedByTitle = new Map(profile.recentlyWatched.map((r) => [r.title, r]))
 
   for (const c of ranked) {
     if (!hasSource(c, 'tmdb_similar') && !hasSource(c, 'tmdb_recommendations')) continue
@@ -82,6 +111,7 @@ export function buildSections(
     if (seedFor(c, 'tmdb_recommendations')) titlesForThisCandidate.add(seedFor(c, 'tmdb_recommendations')!)
 
     for (const seedTitle of titlesForThisCandidate) {
+      if (!fitsSeedRow(c, seedByTitle.get(seedTitle), profile)) continue
       if (!seedSimilarMap.has(seedTitle)) {
         seedSimilarMap.set(seedTitle, [])
       }
@@ -113,7 +143,7 @@ export function buildSections(
   const genreMap = new Map<string, ScoredCandidate[]>()
 
   for (const c of ranked) {
-    if (!hasSource(c, 'genre_discovery')) continue
+    if (!hasSource(c, 'genre_discovery') || !familiar(c, profile)) continue
     const label = seedFor(c, 'genre_discovery')
     if (!label) continue
     if (!genreMap.has(label)) genreMap.set(label, [])
@@ -135,7 +165,7 @@ export function buildSections(
   const keywordMap = new Map<string, ScoredCandidate[]>()
 
   for (const c of ranked) {
-    if (!hasSource(c, 'keyword_discovery')) continue
+    if (!hasSource(c, 'keyword_discovery') || !familiar(c, profile)) continue
     const label = seedFor(c, 'keyword_discovery')
     if (!label) continue
     if (!keywordMap.has(label)) keywordMap.set(label, [])

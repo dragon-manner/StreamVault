@@ -12,7 +12,7 @@
  */
 
 import { useEffect, useState, type CSSProperties } from 'react'
-import { activeCues, type SubtitleCue, type SubtitleSize, type SubtitleTrack } from '@/lib/subtitles'
+import { activeCues, type SubtitleCue, type SubtitleSize, type SubtitleStyle, type SubtitleTrack } from '@/lib/subtitles'
 import { cn } from '@/lib/utils'
 
 interface SubtitleOverlayProps {
@@ -23,6 +23,8 @@ interface SubtitleOverlayProps {
   /** Seconds added to every cue. */
   delay: number
   size: SubtitleSize
+  /** White with an outline, on a dark box, or yellow (the viewer's choice). */
+  style?: SubtitleStyle
   /** OpenSubtitles language code, for the native track. */
   language: string | null
   /** The controls are up — the text moves clear of them. */
@@ -49,16 +51,28 @@ const FONT_SIZE: Record<SubtitleSize, string> = {
 const PICTURE_ANCHOR_MIN_BAND_PX = 96
 
 /** An outline of soft shadows: readable on a white frame without a box over the picture. */
-const TEXT_STYLE: CSSProperties = {
-  textShadow: '0 0 2px #000, 0 0 3px #000, 0 0 6px rgba(0,0,0,0.85), 0 2px 3px rgba(0,0,0,0.9)',
-  textWrap: 'balance',
+const OUTLINE = '0 0 2px #000, 0 0 3px #000, 0 0 6px rgba(0,0,0,0.85), 0 2px 3px rgba(0,0,0,0.9)'
+
+const TEXT_STYLE: Record<SubtitleStyle, CSSProperties> = {
+  outline: { textShadow: OUTLINE, textWrap: 'balance' },
+  yellow: { textShadow: OUTLINE, textWrap: 'balance', color: '#ffe14d' },
+  box: { textWrap: 'balance' },
+}
+
+/** The box style: each line on its own dark band, as a TV's captions are. */
+const BOX_LINE: CSSProperties = {
+  backgroundColor: 'rgba(0,0,0,0.78)',
+  padding: '0.06em 0.35em',
+  borderRadius: '0.12em',
+  boxDecorationBreak: 'clone',
+  WebkitBoxDecorationBreak: 'clone',
 }
 
 function sameCues(a: SubtitleCue[], b: SubtitleCue[]): boolean {
   return a.length === b.length && a.every((cue, i) => cue === b[i])
 }
 
-export function SubtitleOverlay({ video, track, offset, delay, size, language, lifted, compact }: SubtitleOverlayProps) {
+export function SubtitleOverlay({ video, track, offset, delay, size, style = 'outline', language, lifted, compact }: SubtitleOverlayProps) {
   const [active, setActive] = useState<SubtitleCue[]>([])
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null)
   const picture = usePictureBox(frameEl, video)
@@ -136,9 +150,9 @@ export function SubtitleOverlay({ video, track, offset, delay, size, language, l
           style={picture ? { top: picture.top, height: picture.height } : { top: 0, bottom: 0 }}
           data-testid="player-subtitles"
         >
-          {top.length > 0 && <CueBlock cues={top} size={size} className={cn('transition-[top] duration-300', topPlace)} />}
+          {top.length > 0 && <CueBlock cues={top} size={size} look={style} className={cn('transition-[top] duration-300', topPlace)} />}
           {bottom.length > 0 && (
-            <CueBlock cues={bottom} size={size} className={cn('transition-[bottom] duration-300', bottomPlace)} />
+            <CueBlock cues={bottom} size={size} look={style} className={cn('transition-[bottom] duration-300', bottomPlace)} />
           )}
         </div>
       )}
@@ -180,29 +194,27 @@ function usePictureBox(frame: HTMLDivElement | null, video: HTMLVideoElement | n
   return band >= PICTURE_ANCHOR_MIN_BAND_PX ? { top: band, height } : null
 }
 
-function CueBlock({ cues, size, className }: { cues: SubtitleCue[]; size: SubtitleSize; className?: string }) {
+function CueBlock({ cues, size, look, className }: { cues: SubtitleCue[]; size: SubtitleSize; look: SubtitleStyle; className?: string }) {
   return (
     <div className={cn('absolute inset-x-0 flex justify-center px-[5%]', className)}>
       <p
-        className="max-w-[min(90%,60rem)] text-center font-medium leading-[1.22] text-white"
-        style={{ ...TEXT_STYLE, fontSize: FONT_SIZE[size] }}
+        className={cn('max-w-[min(90%,60rem)] text-center font-medium text-white', look === 'box' ? 'leading-[1.4]' : 'leading-[1.22]')}
+        style={{ ...TEXT_STYLE[look], fontSize: FONT_SIZE[size] }}
       >
         {cues.map((cue, c) =>
           cue.lines.map((line, l) => (
             <span key={`${c}:${cue.start}:${l}`} className="block">
-              {line.map((segment, s) =>
-                segment.italic ? (
-                  <i key={s}>{segment.text}</i>
-                ) : (
-                  <span key={s}>{segment.text}</span>
-                )
-              )}
+              {look === 'box' ? <span style={BOX_LINE}>{renderLine(line)}</span> : renderLine(line)}
             </span>
           ))
         )}
       </p>
     </div>
   )
+}
+
+function renderLine(line: SubtitleCue['lines'][number]) {
+  return line.map((segment, s) => (segment.italic ? <i key={s}>{segment.text}</i> : <span key={s}>{segment.text}</span>))
 }
 
 // ---------------------------------------------------------------------------

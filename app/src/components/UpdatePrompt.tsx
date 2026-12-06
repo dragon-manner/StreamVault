@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, m } from 'framer-motion'
 import { Loader2 } from 'lucide-react'
 import { Button } from './kit'
 import { LogoMark } from './Logo'
@@ -57,7 +57,7 @@ export function UpdatePrompt() {
   return (
     <AnimatePresence>
       {show && update && (
-        <motion.div
+        <m.div
           key="update-prompt"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -119,7 +119,7 @@ export function UpdatePrompt() {
               <p className="t-footnote mt-3 text-label-2">Confirm the install in the screen Android opened.</p>
             )}
           </div>
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   )

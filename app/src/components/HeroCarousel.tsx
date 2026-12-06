@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AnimatePresence, motion, type PanInfo } from 'framer-motion'
+import { AnimatePresence, m, type PanInfo } from 'framer-motion'
 import { Check, Info, Play, Plus } from 'lucide-react'
 import type { Media } from '@/lib/config'
 import { genreNames } from '@/lib/genres'
@@ -131,7 +131,7 @@ export function HeroCarousel({ items, fallbackKind }: { items: Media[]; fallback
     <section className={WIDE_HERO} aria-roledescription="carousel">
       <div className="absolute inset-0">
         <AnimatePresence initial={false}>
-          <motion.div
+          <m.div
             key={current.id}
             className="absolute inset-0"
             initial={{ opacity: 0 }}
@@ -151,7 +151,7 @@ export function HeroCarousel({ items, fallbackKind }: { items: Media[]; fallback
               fetchPriority="high"
               className="absolute inset-0 h-full w-full object-cover"
             />
-          </motion.div>
+          </m.div>
         </AnimatePresence>
         {/* Legibility: the copy sits on the dark side */}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/30" />
@@ -177,7 +177,7 @@ function HeroCopy({ media, kind, logo }: { media: Media; kind: MediaKind; logo: 
   const meta = [kind === 'tv' ? 'Series' : 'Film', year, genres.join(', ')].filter(Boolean).join(' · ')
 
   return (
-    <motion.div
+    <m.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.5, delay: 0.15 }}
@@ -217,19 +217,19 @@ function HeroCopy({ media, kind, logo }: { media: Media; kind: MediaKind; logo: 
         <Button size="lg" onClick={() => navigate(`/watch/${kind}/${media.id}`)} {...intent} data-tv-autofocus className="px-8">
           <Play className="fill-current" /> Play
         </Button>
-        <motion.button
+        <m.button
           whileTap={{ scale: 0.92 }}
           onClick={() => toggleFavorite(media.id, kind, media.genre_ids)}
           aria-label={inList ? 'Remove from My List' : 'Add to My List'}
           className="glass-button flex h-[50px] shrink-0 items-center justify-center gap-2 rounded-full px-6 text-[17px] font-semibold text-white"
         >
           <AnimatePresence mode="wait" initial={false}>
-            <motion.span key={String(inList)} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={spring}>
+            <m.span key={String(inList)} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={spring}>
               {inList ? <Check className="h-[22px] w-[22px]" strokeWidth={2.4} /> : <Plus className="h-[22px] w-[22px]" strokeWidth={2.4} />}
-            </motion.span>
+            </m.span>
           </AnimatePresence>
           <span>My List</span>
-        </motion.button>
+        </m.button>
         <TitleLink
           item={media}
           kind={kind}
@@ -238,7 +238,7 @@ function HeroCopy({ media, kind, logo }: { media: Media; kind: MediaKind; logo: 
           <Info className="h-5 w-5" /> More Info
         </TitleLink>
       </div>
-    </motion.div>
+    </m.div>
   )
 }
 
@@ -279,7 +279,7 @@ function PhoneHero({
     <section className="relative overflow-hidden px-4 pb-6 pt-[calc(var(--sat)+100px)]" aria-roledescription="carousel">
       {/* The poster's colours, blurred once into a wash (a still image, not a live blur) */}
       <AnimatePresence initial={false}>
-        <motion.img
+        <m.img
           key={media.id}
           src={tmdbImg(media.poster_path, 'w185')}
           alt=""
@@ -293,7 +293,7 @@ function PhoneHero({
       </AnimatePresence>
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/30 via-black/40 to-black" />
 
-      <motion.div
+      <m.div
         // The card goes with the finger (it used to give 14% of the way and felt stuck), then springs home as the next one slides in
         drag="x"
         dragConstraints={{ left: 0, right: 0 }}
@@ -304,7 +304,7 @@ function PhoneHero({
         className={cn('relative mx-auto overflow-hidden rounded-[16px] shadow-[0_24px_60px_-18px_rgb(0_0_0/0.9),inset_0_0_0_var(--hairline)_rgb(255_255_255/0.12)]', PHONE_CARD)}
       >
         <AnimatePresence initial={false} custom={direction}>
-          <motion.div
+          <m.div
             key={media.id}
             className="absolute inset-0"
             custom={direction}
@@ -318,7 +318,7 @@ function PhoneHero({
               <img src={tmdbImg(media.poster_path, 'w185')} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
               <img src={tmdbImg(media.poster_path, 'w780')} alt="" draggable={false} fetchPriority="high" className="absolute inset-0 h-full w-full object-cover" />
             </TitleLink>
-          </motion.div>
+          </m.div>
         </AnimatePresence>
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[45%] bg-gradient-to-t from-black via-black/70 to-transparent" />
         <div className="absolute inset-x-0 bottom-0 flex flex-col items-center px-4 pb-4">
@@ -342,7 +342,7 @@ function PhoneHero({
             </Button>
           </div>
         </div>
-      </motion.div>
+      </m.div>
       <div className="relative mt-4">{dots}</div>
     </section>
   )

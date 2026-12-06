@@ -156,6 +156,12 @@ export class MockApi {
      * account set this.
      */
     asApp: false,
+    /**
+     * Intro, recap and credits times (backend/src/routes/skipSegments.ts),
+     * keyed "movie:<tmdbId>" or "tv:<tmdbId>:<season>:<episode>"; nothing
+     * known for anything else. Seconds, `end` null = to the end of the file.
+     */
+    skipSegments: {} as Record<string, Partial<Record<'intro' | 'recap' | 'credits' | 'preview', { start: number; end: number | null }[]>>>,
   }
 
   constructor() {
@@ -379,6 +385,13 @@ export class MockApi {
       })
     }
     this.on('GET', '/releases', ({ query }) => releasesFor(query))
+
+    // — Skip Intro / credits times (TheIntroDB through the backend): none unless a test sets some —
+    this.on('GET', '/skip-segments/:type(movie|tv)/:id(\\d+)', ({ params, query }) => {
+      const key = params.type === 'tv' ? `tv:${params.id}:${query.get('season')}:${query.get('episode')}` : `movie:${params.id}`
+      const known = this.state.skipSegments[key] ?? {}
+      return ok({ data: { intro: [], recap: [], credits: [], preview: [], ...known } })
+    })
 
     // — Signing in a TV from a phone (backend/src/routes/tvLink.ts): the site's half —
     this.on('GET', '/tv-link/:code', ({ params }) => {

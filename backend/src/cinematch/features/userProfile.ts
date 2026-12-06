@@ -29,7 +29,7 @@ const ENGAGEMENT_HALF_LIFE_DAYS = 45
 /** An old favourite keeps this much of its weight however long ago it was. */
 const ENGAGEMENT_FLOOR = 0.3
 
-interface InteractionRow {
+export interface InteractionRow {
   tmdbId: number
   mediaType: string
   eventType: string
@@ -260,6 +260,22 @@ export async function getUserProfile(userId: string): Promise<UserProfile> {
     return emptyProfile(userId)
   }
 
+  const profile = await buildUserProfile(userId, interactions as InteractionRow[])
+  userProfileCache.set(userId, profile)
+  return profile
+}
+
+/**
+ * The taste profile from a user's watch, favourite, rate and dislike events
+ * (newest first) — what getUserProfile serves, without the database read or
+ * the cache, so the offline evaluation (scripts/reco-eval.ts) runs the same
+ * code. `seedFromStore`: start from the profile persisted at onboarding.
+ */
+export async function buildUserProfile(
+  userId: string,
+  interactions: InteractionRow[],
+  { seedFromStore = true }: { seedFromStore?: boolean } = {}
+): Promise<UserProfile> {
   const genreVector: Record<number, number> = {}
   const keywordVector: Record<number, number> = {}
   const castVector: Record<number, number> = {}
@@ -272,7 +288,7 @@ export async function getUserProfile(userId: string): Promise<UserProfile> {
 
   // For cold-start: seed from persisted genre profile first.
   // Always seed — even with ≥5 interactions the persisted map gives fast warmup.
-  await seedFromPersistedProfile(userId, genreVector, keywordVector, castVector, directorVector, decadeVector)
+  if (seedFromStore) await seedFromPersistedProfile(userId, genreVector, keywordVector, castVector, directorVector, decadeVector)
 
   for (const interaction of interactions) {
     if (interaction.eventType === 'dislike') dislikedIds.add(interaction.tmdbId)
@@ -282,7 +298,7 @@ export async function getUserProfile(userId: string): Promise<UserProfile> {
 
   // What the user is actually into, strongest first — this, not the last few
   // events, decides the taste vectors and the "Because you watched" seeds
-  const engagement = aggregateEngagement(interactions as InteractionRow[])
+  const engagement = aggregateEngagement(interactions)
   const liked = engagement.filter((e) => e.score > 0).slice(0, FEATURE_BATCH_SIZE)
   const disliked = engagement
     .filter((e) => e.disliked)
@@ -301,6 +317,7 @@ export async function getUserProfile(userId: string): Promise<UserProfile> {
 
   const seeds: RecentItem[] = []
   const languageWeight: Record<string, number> = {}
+  const mediaWeight: Record<string, number> = {}
   for (let idx = 0; idx < toEnrich.length; idx++) {
     const title = toEnrich[idx]
     const result = featureBatch[idx]
@@ -345,6 +362,7 @@ export async function getUserProfile(userId: string): Promise<UserProfile> {
     if (!isDislike && features.originalLanguage) {
       languageWeight[features.originalLanguage] = (languageWeight[features.originalLanguage] || 0) + adjustedWeight
     }
+    if (!isDislike) mediaWeight[title.mediaType] = (mediaWeight[title.mediaType] || 0) + adjustedWeight
 
     if (!isDislike) {
       seeds.push({
@@ -355,6 +373,7 @@ export async function getUserProfile(userId: string): Promise<UserProfile> {
         genreIds: features.genreIds,
         castIds: features.castIds.slice(0, 5),
         keywords: features.keywords,
+        language: features.originalLanguage,
       })
     }
   }
@@ -375,11 +394,10 @@ export async function getUserProfile(userId: string): Promise<UserProfile> {
     categoryDislikeCounts,
     recentlyWatched: onePerFranchise(seeds.sort((a, b) => b.weight - a.weight)).slice(0, MAX_RECENT_ITEMS),
     languageVector: shares(languageWeight),
+    mediaVector: shares(mediaWeight),
     // User is new only if they have zero interactions — onboarding seeds ≥5
     isNewUser: interactions.length === 0,
   }
-
-  userProfileCache.set(userId, profile)
   return profile
 }
 

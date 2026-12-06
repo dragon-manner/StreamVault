@@ -48,6 +48,7 @@ The AppImage installs its own updates. With the `.deb` or `.pacman`, the app tel
 
 1. On your phone, [download `StreamVault.apk`](https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/StreamVault.apk) and open it.
 2. If Android asks, allow your browser to **install unknown apps**, then tap **Install**.
+3. **"File might be harmful" or "Play Protect" warning?** Android shows this for every app installed from outside the Play Store. Tap **Download anyway** in the browser, and in Play Protect tap **More details → Install anyway**.
 
 Needs Android 7.0 or newer. New versions show up in the app: tap **Update now**.
 
@@ -64,6 +65,6 @@ To sign in, open **My Space → Sign In** on the TV. It shows a code: on your ph
 ### 🪟 Windows
 
 1. [Download `StreamVault-Setup.exe`](https://github.com/dragon-manner/StreamVault/releases/latest/download/StreamVault-Setup.exe) and run it. It installs for your user, so no admin prompt, and adds Start menu and desktop shortcuts.
-2. **"Windows protected your PC"?** The installer isn't code-signed yet. Click **More info → Run anyway**.
+2. **"Windows protected your PC"?** The installer isn't code-signed yet. Click **More info → Run anyway**. If your browser blocks the download, keep it: in Edge, **⋯ → Keep → Show more → Keep anyway**; in Chrome, **Keep**.
 
 Needs Windows 10 or 11 (64-bit). The app updates itself. To uninstall it, go to **Settings → Apps**.

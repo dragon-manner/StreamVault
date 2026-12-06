@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, m } from 'framer-motion'
 import { X } from 'lucide-react'
 import { fetchTrailer, type Trailer } from '@app/lib/extras'
 
@@ -33,7 +33,7 @@ export function TrailerOverlay({ trailer, title, open, onClose }: { trailer: Tra
   return createPortal(
     <AnimatePresence>
       {open && trailer && (
-        <motion.div
+        <m.div
           role="dialog"
           aria-modal="true"
           aria-label={`${title} — trailer`}
@@ -44,7 +44,7 @@ export function TrailerOverlay({ trailer, title, open, onClose }: { trailer: Tra
           onClick={onClose}
           className="fixed inset-0 z-[400] flex items-center justify-center bg-black/90 px-[max(1rem,var(--sal))] pb-[var(--sab)] pt-[var(--sat)]"
         >
-          <motion.div
+          <m.div
             initial={{ scale: 0.94, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.97, opacity: 0 }}
@@ -74,8 +74,8 @@ export function TrailerOverlay({ trailer, title, open, onClose }: { trailer: Tra
                 className="h-full w-full border-0"
               />
             </div>
-          </motion.div>
-        </motion.div>
+          </m.div>
+        </m.div>
       )}
     </AnimatePresence>,
     document.body

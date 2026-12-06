@@ -64,12 +64,14 @@ dependencies {
     implementation project(':capacitor-android')
     // ffmpeg for Premium's audio conversion (RdStreamServer): FFmpeg 8.1, LGPL build, ARM only — what phones are
     implementation "io.github.maitrungduc1410:ffmpeg-kit-min:8.1.2"
-    // Premium plays in Android's own player (PlayerActivity) on phones, tablets and TVs; HLS for Real-Debrid's conversion.
+    // Premium plays in Android's own player (PlayerActivity) on TVs; HLS for Real-Debrid's conversion.
     // 1.9.x to match the FFmpeg audio decoder below, which is built against 1.9.0.
     def media3Version = "1.9.4"
     implementation "androidx.media3:media3-exoplayer:$media3Version"
     implementation "androidx.media3:media3-exoplayer-hls:$media3Version"
     implementation "androidx.media3:media3-ui:$media3Version"
+    // The TV player's "brighter" (a gamma lift on the GPU, only once asked for): PlayerActivity
+    implementation "androidx.media3:media3-effect:$media3Version"
     // Media3's FFmpeg audio decoder (Jellyfin's build, all four ABIs): Dolby Digital/Plus, TrueHD and DTS
     // play in Android's own player on devices without a decoder for them — no conversion
     implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1"

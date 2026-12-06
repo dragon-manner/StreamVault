@@ -48,6 +48,18 @@ describe('planPlayback', () => {
     const many = Array.from({ length: 20 }, (_, i) => release(`Film.2020.1080p.WEB-DL.x264.AAC.v${i}`))
     expect(planPlayback(many, opts).queue).toHaveLength(MAX_AUTO_RELEASE_ATTEMPTS)
   })
+
+  it('starts in the viewer’s preferred quality, the Quality menu still best first', () => {
+    const uhd = release('Film.2020.2160p.WEB-DL.x265.AAC', { cached: true })
+    const hd = release('Film.2020.1080p.WEB-DL.x264.AAC', { cached: true })
+    const small = release('Film.2020.720p.WEB-DL.x264.AAC', { cached: true })
+    const auto = planPlayback([uhd, hd, small], opts)
+    const plan = planPlayback([uhd, hd, small], { ...opts, quality: '720p' })
+    expect(plan.queue[0].name).toBe(small.name)
+    expect(plan.instant.map((r) => r.name)).toEqual(auto.instant.map((r) => r.name))
+    // No copy in it: the nearest below
+    expect(planPlayback([uhd, hd], { ...opts, quality: '720p' }).queue[0].name).toBe(hd.name)
+  })
 })
 
 describe('warmPremiumPlay', () => {

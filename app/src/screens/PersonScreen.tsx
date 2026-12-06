@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { User } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { EASE_OUT } from '@app/lib/motion'
@@ -87,7 +87,7 @@ export function PersonScreen() {
     <div className="pb-tabbar pt-page">
       <NavBar title={person.name} back />
 
-      <motion.header
+      <m.header
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, ease: EASE_OUT }}
@@ -116,7 +116,7 @@ export function PersonScreen() {
             </button>
           )}
         </div>
-      </motion.header>
+      </m.header>
 
       {works.knownFor.length >= 4 && <PosterRow title="Known For" items={works.knownFor} />}
 

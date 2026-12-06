@@ -26,9 +26,17 @@ function popularityScore(popularity: number): number {
  */
 const PRIOR_RATING = 6.6
 const PRIOR_VOTES = 250
-function qualityScore(voteAverage: number, voteCount: number): number {
+/**
+ * TMDB's voters are mostly English-speaking: a Hindi hit like Sanju has 240
+ * votes where a Hollywood one of its size has 20,000, so the same prior
+ * pulled every Indian (or Korean, or Japanese) film to the average and put
+ * The Rookie above them for someone who watches only Hindi films.
+ */
+const PRIOR_VOTES_OTHER_LANGUAGES = 60
+function qualityScore(voteAverage: number, voteCount: number, language?: string): number {
   const v = Math.max(0, voteCount)
-  const bayes = (v / (v + PRIOR_VOTES)) * voteAverage + (PRIOR_VOTES / (v + PRIOR_VOTES)) * PRIOR_RATING
+  const prior = language && language !== 'en' ? PRIOR_VOTES_OTHER_LANGUAGES : PRIOR_VOTES
+  const bayes = (v / (v + prior)) * voteAverage + (prior / (v + prior)) * PRIOR_RATING
   return Math.min(1, Math.max(0, (bayes - 5) / 4))
 }
 
@@ -52,13 +60,32 @@ const CONSENSUS_WEIGHT = 0.15
  */
 const LANGUAGE_FAMILIAR = 0.08
 const LANGUAGE_PENALTY = 0.2
+/** One language makes up this much of a user's viewing: other languages cost them more. */
+const LANGUAGE_FOCUSED = 0.9
 export function languagePenalty(language: string | undefined, languageVector: Record<string, number> | undefined): number {
   if (!language || !languageVector) return 0
   const known = Object.keys(languageVector).length
   if (known === 0) return 0
   const share = languageVector[language] ?? 0
   if (share >= LANGUAGE_FAMILIAR) return 0
-  return -LANGUAGE_PENALTY * (1 - share / LANGUAGE_FAMILIAR)
+  // Someone who watches (nearly) one language only: half as much again
+  const focused = Math.max(...Object.values(languageVector)) >= LANGUAGE_FOCUSED
+  return -LANGUAGE_PENALTY * (focused ? 1.5 : 1) * (1 - share / LANGUAGE_FAMILIAR)
+}
+
+/**
+ * Films for a series watcher, or series for someone who watches films:
+ * a kind making up under MEDIA_FAMILIAR of their viewing costs up to
+ * MEDIA_PENALTY. Someone whose history was only Hindi films got The Rookie,
+ * Teen Wolf and BoJack Horseman in their top 20.
+ */
+const MEDIA_FAMILIAR = 0.15
+const MEDIA_PENALTY = 0.15
+export function mediaTypePenalty(mediaType: string | undefined, mediaVector: Record<string, number> | undefined): number {
+  if (!mediaType || !mediaVector || Object.keys(mediaVector).length === 0) return 0
+  const share = mediaVector[mediaType] ?? 0
+  if (share >= MEDIA_FAMILIAR) return 0
+  return -MEDIA_PENALTY * (1 - share / MEDIA_FAMILIAR)
 }
 
 function hasEntries(obj: Record<number | string, number>): boolean {
@@ -134,7 +161,7 @@ function decadeAffinityScore(
 }
 
 // ── Source Priority Boost ────────────────────────────────
-function sourceBoost(source: Candidate['source']): number {
+export function sourceBoost(source: Candidate['source']): number {
   switch (source) {
     case 'tmdb_recommendations': return 1.12  // Highest — what viewers of your favourites went on to watch
     case 'tmdb_similar': return 1.0   // Genre/keyword overlap only — noisy
@@ -342,7 +369,7 @@ export function scoreCandidate(
 
   const popScore = popularityScore(candidate.popularity)
   const freshScore = freshnessScore(candidate.releaseDate)
-  const qualScore = qualityScore(candidate.voteAverage, candidate.voteCount)
+  const qualScore = qualityScore(candidate.voteAverage, candidate.voteCount, candidate.originalLanguage)
 
   const rawScore =
     weights.genreAffinity * gAffinity +
@@ -354,7 +381,8 @@ export function scoreCandidate(
     weights.freshness * freshScore +
     weights.quality * qualScore +
     CONSENSUS_WEIGHT * consensusScore(candidate.fusionScore) +
-    languagePenalty(candidate.originalLanguage, profile.languageVector)
+    languagePenalty(candidate.originalLanguage, profile.languageVector) +
+    mediaTypePenalty(candidate.mediaType, profile.mediaVector)
 
   const boostedScore = rawScore * sourceBoost(candidate.source)
 

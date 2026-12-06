@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, m } from 'framer-motion'
 import { Check, ChevronDown, Play, Plus, Star } from 'lucide-react'
 import type { Media } from '@/lib/config'
 import { genreNames } from '@/lib/genres'
@@ -114,7 +114,7 @@ function PreviewCard({ media, kind, rect }: Preview) {
   const circle = 'press flex h-10 w-10 items-center justify-center rounded-full'
 
   return (
-    <motion.div
+    <m.div
       initial={{ opacity: 0, scale: rect.width / width, y: 8 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.92, transition: { duration: 0.14 } }}
@@ -157,6 +157,6 @@ function PreviewCard({ media, kind, rect }: Preview) {
         {genres.length > 0 && <p className="mb-2 text-[13px] text-white/60">{genres.join(' • ')}</p>}
         {media.overview && <p className="line-clamp-3 text-[13px] leading-[1.45] text-white/70">{media.overview}</p>}
       </div>
-    </motion.div>
+    </m.div>
   )
 }

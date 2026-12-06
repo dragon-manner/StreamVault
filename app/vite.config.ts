@@ -19,7 +19,7 @@ import { readFileSync } from 'fs'
  */
 
 const pkg = JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version: string }
-/** CI stamps the release version (1.0.<run>) in; local builds use package.json's. */
+/** CI stamps the release version (<major.minor from package.json>.<run>, 2.0.x since StreamVault 2.0) in; local builds use package.json's. */
 const version = process.env.APP_VERSION || pkg.version
 
 /** Public values — they ship in the website's bundle too. Overridable for a staging build. */

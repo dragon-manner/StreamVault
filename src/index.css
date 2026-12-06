@@ -1023,6 +1023,16 @@
     50%      { transform: scaleY(1); }
   }
 
+  /* Skip Intro and the paused film's "You're watching": they fade in (opacity
+     only — the compositor's), never pop */
+  .player-skip {
+    animation: player-ripple-in 220ms ease-out;
+  }
+
+  .player-pause-info {
+    animation: player-ripple-in 600ms ease-out;
+  }
+
   /* "Up next" — drains as the countdown runs */
   .player-countdown {
     animation: player-countdown linear forwards;
