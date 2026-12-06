@@ -19,7 +19,7 @@
  * video.
  */
 
-import { playDebridRelease, type DebridPlayback, type DebridRelease } from './debridApi'
+import { parseTorrentQuality, playDebridRelease, type DebridPlayback, type DebridRelease } from './debridApi'
 import { detectBrowserVideoSupport, fitReleasesToConnection, rankReleasesForPlayback, type BrowserVideoSupport } from './releasePlayback'
 import { appConvertsAudio } from './localStream'
 import { estimateConnection, knownThroughput } from './connection'
@@ -28,6 +28,7 @@ import { DEFAULT_AUDIO_LANGUAGE, withAudioLanguage } from './audioLanguage'
 import { readResumePosition, resumeKey } from './playbackPosition'
 import { prerollPremium } from './premiumPreroll'
 import { mediaWaitOption } from './premiumMedia'
+import { preferQuality, readQualityPreference, type QualityPreference } from './qualityPreference'
 
 /**
  * Releases tried automatically before an error is shown — each costs one
@@ -63,6 +64,8 @@ export interface PlanOptions {
   audioLang?: string
   /** The language the title's releases are in when they don't say — Japanese for anime. */
   audioBase?: string
+  /** The viewer's preferred quality (lib/qualityPreference): its copies go first. Auto when not given. */
+  quality?: QualityPreference
 }
 
 /** Which releases the player starts with, in which order. Pure. */
@@ -73,8 +76,11 @@ export function planPlayback(releases: DebridRelease[], opts: PlanOptions): Play
     audioLang: opts.audioLang,
     audioBase: opts.audioBase,
   })
-  /** Best first, as far as this connection can carry it. */
-  const fit = (list: DebridRelease[]) => fitReleasesToConnection(list, opts.kbps, opts.durationS, opts.support)
+  /** Best first, as far as this connection can carry it — and the viewer's chosen quality before that. */
+  const fit = (list: DebridRelease[]) =>
+    preferQuality(fitReleasesToConnection(list, opts.kbps, opts.durationS, opts.support), opts.quality ?? 'auto', (r) =>
+      parseTorrentQuality(r.name)
+    )
   // An uncached release needs live seeders, or it just sits in Real-Debrid's download queue forever
   const seeded = (r: DebridRelease) => parseInt(r.seeders, 10) > 0
   const uncached = fit(ranked.filter((r) => !r.cached && seeded(r)))
@@ -208,6 +214,7 @@ export async function warmPremiumPlay(target: WarmTarget): Promise<void> {
       appConvertsAudio: appConvertsAudio(),
       audioLang: target.audioLang,
       audioBase: target.audioBase,
+      quality: readQualityPreference(),
     })
     const first = plan.queue[0]
     if (!first) return

@@ -61,6 +61,7 @@ import {
 import { cn } from '@/lib/utils'
 import { formatPlayerTime } from '@/lib/playbackPosition'
 import { brightnessPercent } from '@/lib/playerBrightness'
+import { QUALITY_CHOICES, readQualityPreference, storeQualityPreference, type QualityPreference } from '@/lib/qualityPreference'
 import { SKIP_LABEL, creditsStart, skipOffer, type SkipSegments } from '@/lib/skipSegments'
 import { useFrameGrabber } from '@/hooks/useFrameGrabber'
 import { usePlayerBrightness } from '@/hooks/usePlayerBrightness'
@@ -401,6 +402,8 @@ export function PlayerControls({
   const lastActivityRef = useRef(Date.now())
   const [stillWatching, setStillWatching] = useState(false)
   const [autoSkip, setAutoSkip] = useState(() => readFlag(AUTOSKIP_STORAGE_KEY))
+  /** What films start in on this device (lib/qualityPreference). */
+  const [preferredQuality, setPreferredQuality] = useState<QualityPreference>(readQualityPreference)
   /** Skip Intro shows on its own for a few seconds after the intro starts, then only with the controls. */
   const [skipOnItsOwn, setSkipOnItsOwn] = useState(false)
   const autoSkippedRef = useRef(new Set<string>())
@@ -1836,6 +1839,33 @@ export function PlayerControls({
                     </button>
                   )
                 })}
+                {/* What every film starts in (lib/qualityPreference): this device's choice */}
+                <div className="mt-1 border-t border-white/10 px-4 pb-2 pt-2.5">
+                  <p className="text-xs font-semibold text-white/70">Start films in</p>
+                  <div className="mt-2 flex flex-wrap gap-1" role="radiogroup" aria-label="Start films in">
+                    {QUALITY_CHOICES.map((choice) => (
+                      <button
+                        key={choice.value}
+                        role="radio"
+                        aria-checked={preferredQuality === choice.value}
+                        title={choice.detail}
+                        onClick={() => {
+                          storeQualityPreference(choice.value)
+                          setPreferredQuality(choice.value)
+                        }}
+                        className={cn(
+                          'h-7 rounded-md px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70',
+                          preferredQuality === choice.value ? 'bg-white text-black' : 'bg-white/[0.08] text-white/75 hover:bg-white/15'
+                        )}
+                      >
+                        {choice.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-[11px] leading-snug text-white/45">
+                    {QUALITY_CHOICES.find((c) => c.value === preferredQuality)?.detail}. Pick a copy above to switch this one now.
+                  </p>
+                </div>
               </div>
             </>
           )}

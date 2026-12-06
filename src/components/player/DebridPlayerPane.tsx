@@ -73,6 +73,7 @@ import { knownEdge, nearestEdge, type EdgeChoice } from '@/lib/debridHost'
 import { findPremiumReleases, type PremiumReleaseSource } from '@/lib/premiumSearch'
 import { CONNECTION_WAIT_MS, MAX_AUTO_RELEASE_ATTEMPTS, planPlayback, preferWarmed, takeWarmPlayback } from '@/lib/premiumWarm'
 import { mediaWaitOption } from '@/lib/premiumMedia'
+import { readQualityPreference } from '@/lib/qualityPreference'
 import { settlePendingPlayback } from '@/lib/premiumPreroll'
 import { useDebridToken } from '@/hooks/useDebridToken'
 import { useSubtitles } from '@/hooks/useSubtitles'
@@ -954,6 +955,7 @@ export function DebridPlayerPane({
         appConvertsAudio: appConvertsAudio(),
         audioLang: audioLangRef.current,
         audioBase,
+        quality: readQualityPreference(),
       })
       uncachedFallbackRef.current = plan.uncachedFallback
 
