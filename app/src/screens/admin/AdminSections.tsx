@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, m } from 'framer-motion'
 import { toast } from 'sonner'
 import { CheckCircle2, ChevronDown, Loader2, Pause, Search, TriangleAlert, Zap } from 'lucide-react'
 import {
@@ -212,7 +212,7 @@ function AccountCell({ user, open, onToggle }: { user: AdminUser; open: boolean;
       </button>
       <AnimatePresence initial={false}>
         {open && (
-          <motion.div
+          <m.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
@@ -245,7 +245,7 @@ function AccountCell({ user, open, onToggle }: { user: AdminUser; open: boolean;
                 <Switch label={`Suspend ${user.email ?? user.id}`} checked={suspended} onChange={(s) => change.mutate({ suspended: s })} />
               </div>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>

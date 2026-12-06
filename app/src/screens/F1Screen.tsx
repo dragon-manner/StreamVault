@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { CalendarDays, ChevronRight, Eye, EyeOff, Flag, Play, Timer, Trophy } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
@@ -176,7 +176,7 @@ function SeasonChip({ year, active, onPick }: { year: number; active: boolean; o
       aria-pressed={active}
       className={cn('press relative flex h-8 shrink-0 items-center rounded-full px-3.5 text-[14px] font-semibold tabular-nums', active ? 'text-black' : 'glass-button text-white')}
     >
-      {active && <motion.span layoutId="f1-season-pill" transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white" />}
+      {active && <m.span layoutId="f1-season-pill" transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white" />}
       {year}
     </button>
   )

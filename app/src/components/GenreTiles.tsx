@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { BROWSE_GENRES, fetchGenreArt, type BrowseGenre } from '@app/lib/extras'
 import { item, stagger } from '@app/lib/motion'
 import { FadeImg, tmdbImg } from './media'
@@ -11,13 +11,13 @@ export function GenreTiles() {
   return (
     <section className="mb-10">
       <h2 className="mb-3 text-[20px] font-bold leading-[25px] tracking-[-0.012em] lg:text-[22px]">Browse by Genre</h2>
-      <motion.ul variants={stagger(0.02)} initial="hidden" animate="show" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 lg:gap-4 xl:grid-cols-6">
+      <m.ul variants={stagger(0.02)} initial="hidden" animate="show" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 lg:gap-4 xl:grid-cols-6">
         {BROWSE_GENRES.map((genre) => (
-          <motion.li key={genre.slug} variants={item}>
+          <m.li key={genre.slug} variants={item}>
             <GenreTile genre={genre} art={art?.[genre.slug]} />
-          </motion.li>
+          </m.li>
         ))}
-      </motion.ul>
+      </m.ul>
     </section>
   )
 }

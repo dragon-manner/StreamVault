@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { ChevronLeft, Download, Search, Zap } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { desktop, isAndroid } from '@app/native/platform'
@@ -62,7 +62,7 @@ export function TitleBar() {
       }}
     >
       <BarBackdrop solid={solid} />
-      <motion.button
+      <m.button
         initial={false}
         animate={{ width: canGoBack ? 36 : 0, opacity: canGoBack ? 1 : 0, marginRight: canGoBack ? 4 : 0 }}
         transition={spring}
@@ -72,7 +72,7 @@ export function TitleBar() {
         className="glass-button flex h-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-white"
       >
         <ChevronLeft className="-ml-0.5 h-5 w-5 shrink-0" strokeWidth={2.4} />
-      </motion.button>
+      </m.button>
 
       <Link to="/" className="mr-2 shrink-0 xl:mr-6" aria-label="StreamVault home">
         <Logo />
@@ -90,7 +90,7 @@ export function TitleBar() {
                 isActive ? 'text-white' : 'text-white/65 hover:text-white'
               )}
             >
-              {isActive && <motion.span layoutId="topbar-pill" transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white/[0.13]" />}
+              {isActive && <m.span layoutId="topbar-pill" transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white/[0.13]" />}
               {link.label}
             </NavLink>
           )

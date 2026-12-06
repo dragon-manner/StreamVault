@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth0 } from '@auth0/auth0-react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, m } from 'framer-motion'
 import { toast } from 'sonner'
 import { Check, Clock, Download, Film, Info, Loader2, MonitorPlay, Send, Star, Subtitles, Zap } from 'lucide-react'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
@@ -101,20 +101,20 @@ function Hero() {
   return (
     <header className="relative mb-8 flex flex-col items-center pt-2 text-center">
       <div className="relative mb-5">
-        <motion.span
+        <m.span
           aria-hidden="true"
           className="absolute -inset-8 rounded-full bg-[radial-gradient(closest-side,rgb(255_214_10/0.45),rgb(255_159_10/0.18)_55%,transparent)] blur-xl"
           animate={{ opacity: [0.55, 0.9, 0.55], scale: [0.94, 1.04, 0.94] }}
           transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
         />
-        <motion.span
+        <m.span
           initial={{ scale: 0.8, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ type: 'spring', stiffness: 260, damping: 20 }}
           className="relative flex h-[76px] w-[76px] items-center justify-center rounded-[22px] bg-gradient-to-b from-[#ffe14d] to-[#ff9f0a] text-black shadow-[inset_0_1px_0_rgb(255_255_255/0.6),0_12px_32px_-8px_rgb(255_159_10/0.6)]"
         >
           <Zap className="h-9 w-9 fill-current" />
-        </motion.span>
+        </m.span>
       </div>
       <h1 className="t-title1 lg:text-[34px] lg:leading-[41px]">StreamVault Premium</h1>
       <p className="t-subhead mt-1.5 max-w-sm text-label-2">
@@ -177,9 +177,9 @@ function RequestFlow() {
     <>
       <AnimatePresence initial={false}>
         {request?.status === 'pending' && !editing && (
-          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
+          <m.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.3, ease: EASE_OUT }}>
             <PendingRequest request={request} onEdit={startEditing} />
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useScrolled } from '@app/lib/hooks'
@@ -82,7 +82,7 @@ export function NavBar({
             <ChevronLeft className="-ml-0.5 h-[22px] w-[22px]" strokeWidth={2.4} />
           </CircleButton>
         )}
-        <motion.p
+        <m.p
           initial={false}
           animate={{ opacity: scrolled ? 1 : 0, y: scrolled ? 0 : 6 }}
           transition={{ duration: 0.2 }}
@@ -90,7 +90,7 @@ export function NavBar({
           aria-hidden={!scrolled}
         >
           {title}
-        </motion.p>
+        </m.p>
         <div className="ml-auto flex items-center gap-2">{actions}</div>
       </div>
     </div>
@@ -285,7 +285,7 @@ export function SegmentedControl<T extends string>({
             )}
           >
             {active && (
-              <motion.span
+              <m.span
                 layoutId={layoutId}
                 transition={spring}
                 className="absolute inset-0 -z-10 rounded-[7px] bg-[#636366] shadow-[0_3px_8px_rgb(0_0_0/0.12),0_3px_1px_rgb(0_0_0/0.04)]"
@@ -310,7 +310,7 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
       onClick={() => onChange(!checked)}
       className={cn('relative flex h-[31px] w-[51px] shrink-0 items-center rounded-full p-[2px] transition-colors duration-200', checked ? 'justify-end bg-ios-green' : 'justify-start bg-[rgb(120_120_128/0.32)]')}
     >
-      <motion.span layout transition={spring} className="h-[27px] w-[27px] rounded-full bg-white shadow-[0_3px_8px_rgb(0_0_0/0.15),0_3px_1px_rgb(0_0_0/0.06)]" />
+      <m.span layout transition={spring} className="h-[27px] w-[27px] rounded-full bg-white shadow-[0_3px_8px_rgb(0_0_0/0.15),0_3px_1px_rgb(0_0_0/0.06)]" />
     </button>
   )
 }

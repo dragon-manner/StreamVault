@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import { AnimatePresence, motion, useDragControls, type PanInfo } from 'framer-motion'
+import { AnimatePresence, m, useDragControls, type PanInfo } from 'framer-motion'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useIsWide } from '@app/lib/hooks'
@@ -52,7 +52,7 @@ export function Sheet({
         {open && (
           <Dialog.Portal forceMount>
             <Dialog.Overlay asChild forceMount>
-              <motion.div
+              <m.div
                 className="fixed inset-0 z-[400] bg-black/50"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -61,7 +61,7 @@ export function Sheet({
               />
             </Dialog.Overlay>
             <Dialog.Content asChild forceMount>
-              <motion.div
+              <m.div
                 {...motionProps}
                 transition={softSpring}
                 drag={variant === 'bottom' ? 'y' : false}
@@ -103,7 +103,7 @@ export function Sheet({
                   </Dialog.Close>
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6">{children}</div>
-              </motion.div>
+              </m.div>
             </Dialog.Content>
           </Dialog.Portal>
         )}

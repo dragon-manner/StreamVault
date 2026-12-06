@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, type LinkProps } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Media } from '@/lib/config'
 import { cn } from '@/lib/utils'
@@ -424,13 +424,13 @@ const GRID = 'grid grid-cols-3 gap-x-2.5 gap-y-3 sm:grid-cols-4 md:grid-cols-5 l
 /** Posters in a grid — My List, search, "more like this". */
 export function PosterGrid({ items, kind, className }: { items: Media[]; kind?: MediaKind; className?: string }) {
   return (
-    <motion.div variants={stagger(0.015)} initial="hidden" animate="show" className={cn(GRID, className)}>
-      {uniqueTitles(items, kind).map((m) => (
-        <motion.div key={`${kindOf(m, kind)}-${m.id}`} variants={item}>
-          <PosterCard media={m} kind={kind} />
-        </motion.div>
+    <m.div variants={stagger(0.015)} initial="hidden" animate="show" className={cn(GRID, className)}>
+      {uniqueTitles(items, kind).map((title) => (
+        <m.div key={`${kindOf(title, kind)}-${title.id}`} variants={item}>
+          <PosterCard media={title} kind={kind} />
+        </m.div>
       ))}
-    </motion.div>
+    </m.div>
   )
 }
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, m } from 'framer-motion'
 import { ChevronDown, ChevronLeft, ListVideo, Maximize, Minimize, Server, SkipForward, X, Zap } from 'lucide-react'
 import { CONFIG, DEBRID_SERVER_ID, LEGACY_TORBOX_SERVER_ID, type Media } from '@/lib/config'
 import { buildEmbedUrl, logRecommendationInteraction, saveGuestProgress, updateContinueWatching } from '@/lib/api'
@@ -309,7 +309,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
     ) : undefined
 
   const serverButton = (
-    <motion.button
+    <m.button
       whileTap={{ scale: 0.94 }}
       onClick={() => openPanel('servers')}
       className={cn(
@@ -321,7 +321,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
       </span>
       <span className="hidden sm:inline">Server:</span> {serverName(server)}
       <ChevronDown className="h-4 w-4 opacity-60" strokeWidth={2.4} />
-    </motion.button>
+    </m.button>
   )
 
   return (
@@ -377,7 +377,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
               />
               <AnimatePresence>
                 {!iframeLoaded && (
-                  <motion.div
+                  <m.div
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.5 }}
                     className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-5 bg-black"
@@ -385,7 +385,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                     <img src={tmdbImg(media.backdrop_path, 'w1280')} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25 blur-sm" />
                     <span className="player-spinner relative" aria-hidden="true" />
                     <p className="relative text-[13px] font-semibold text-white/70">Connecting to {serverName(server)}…</p>
-                  </motion.div>
+                  </m.div>
                 )}
               </AnimatePresence>
             </>
@@ -398,7 +398,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
         <>
           <AnimatePresence>
             {chromeVisible && (
-              <motion.div
+              <m.div
                 key="bar"
                 initial={{ opacity: 0, y: -24 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -447,14 +447,14 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                     />
                   </>
                 )}
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
 
           {/* While the bar is away: a handle at the top that always brings it back (a mouse only has to touch the strip) */}
           {!chromeVisible && (
             <div className="absolute left-1/2 top-0 z-[311] flex h-11 w-[min(36%,420px)] -translate-x-1/2 justify-center" onMouseEnter={() => setChromeVisible(true)} onClick={() => setChromeVisible(true)}>
-              <motion.button
+              <m.button
                 initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={spring}
@@ -468,14 +468,14 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                 <Server className="h-3 w-3" />
                 {serverName(server)}
                 <ChevronDown className="h-3 w-3" />
-              </motion.button>
+              </m.button>
             </div>
           )}
 
           {/* Not starting? One tap to the next server */}
           <AnimatePresence>
             {showStall && (
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, y: -16, scale: 0.95 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -16, scale: 0.95 }}
@@ -488,13 +488,13 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                     <p className="t-footnote text-label-2">Servers come and go — another usually works.</p>
                   </div>
                   {nextServer && (
-                    <motion.button
+                    <m.button
                       whileTap={{ scale: 0.94 }}
                       onClick={() => switchServer(nextServer.id, true)}
                       className="flex h-[30px] shrink-0 items-center gap-1.5 rounded-full bg-tint px-3.5 text-[14px] font-semibold text-white"
                     >
                       Try {nextServer.name} <SkipForward className="h-3.5 w-3.5" />
-                    </motion.button>
+                    </m.button>
                   )}
                   <button onClick={() => openPanel('servers')} className="shrink-0 rounded-full px-2 py-2 text-[14px] font-medium text-tint">
                     All
@@ -503,7 +503,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                     <X className="h-4 w-4" />
                   </button>
                 </div>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </>
@@ -536,7 +536,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
 
 function BarButton({ onClick, label, children, iconOnly }: { onClick: () => void; label: string; children: React.ReactNode; iconOnly?: boolean }) {
   return (
-    <motion.button
+    <m.button
       whileTap={{ scale: 0.92 }}
       onClick={onClick}
       aria-label={label}
@@ -545,7 +545,7 @@ function BarButton({ onClick, label, children, iconOnly }: { onClick: () => void
     >
       {children}
       {!iconOnly && <span className="hidden md:inline">{label}</span>}
-    </motion.button>
+    </m.button>
   )
 }
 

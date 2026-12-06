@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { MotionConfig } from 'framer-motion'
+import { LazyMotion, MotionConfig } from 'framer-motion'
 import { toast } from 'sonner'
 import { FavoritesProvider } from '@/context/FavoritesContext'
 import { DislikesProvider } from '@/context/DislikesContext'
@@ -21,6 +21,9 @@ import { focusOn, focusScreen, isNavigable, markFocus, restoreFocus, type FocusM
 import { finishNativePlayback, progressSaver } from '@app/native/nativePlayer'
 
 /** The screens past Home, loaded on first use — and fetched in the background right after start, so none opens blank. */
+/** Motion's engine after the first screen (lib/motionFeatures): components are `m.*` and animate once it's in. */
+const loadMotionFeatures = () => import('@app/lib/motionFeatures').then((mod) => mod.default)
+
 const screens = {
   title: () => import('@app/screens/TitleScreen').then((m) => ({ default: m.TitleScreen })),
   player: () => import('@app/screens/PlayerScreen').then((m) => ({ default: m.PlayerScreen })),
@@ -73,15 +76,18 @@ export function App() {
 
   if (!settings.acceptedTerms) {
     return (
+      <LazyMotion features={loadMotionFeatures}>
       <MotionConfig reducedMotion={isTv ? 'always' : 'user'}>
         <Welcome />
       </MotionConfig>
+      </LazyMotion>
     )
   }
 
   const fullscreen = FULLSCREEN.test(location.pathname)
   return (
-    <MotionConfig reducedMotion={isTv ? 'always' : 'user'}>
+    <LazyMotion features={loadMotionFeatures}>
+      <MotionConfig reducedMotion={isTv ? 'always' : 'user'}>
       <FavoritesProvider>
         <DislikesProvider>
           <AccountSync />
@@ -126,6 +132,7 @@ export function App() {
         </DislikesProvider>
       </FavoritesProvider>
     </MotionConfig>
+      </LazyMotion>
   )
 }
 

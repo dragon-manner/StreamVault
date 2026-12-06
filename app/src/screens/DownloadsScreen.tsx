@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { AlertCircle, CheckCircle2, Download, ExternalLink, FolderOpen, Info, Pause, Play, Trash2, Zap } from 'lucide-react'
 import { formatBytes } from '@/lib/debridApi'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
@@ -76,7 +76,7 @@ export function DownloadsScreen() {
             <ListSection header="Storage">
               <div className="px-4 py-3.5">
                 <div className="flex h-[6px] overflow-hidden rounded-full bg-fill">
-                  <motion.div className="h-full rounded-full bg-tint" initial={{ width: 0 }} animate={{ width: `${usedShare}%` }} transition={{ duration: 0.8, ease: 'easeOut' }} />
+                  <m.div className="h-full rounded-full bg-tint" initial={{ width: 0 }} animate={{ width: `${usedShare}%` }} transition={{ duration: 0.8, ease: 'easeOut' }} />
                 </div>
                 <p className="t-footnote mt-2 flex justify-between gap-3 text-label-2">
                   <span>StreamVault · {formatBytes(used)}</span>
@@ -192,7 +192,7 @@ function DownloadRow({ record, onPlay, onMore }: { record: DownloadRecord; onPla
         </p>
         {!done && record.status !== 'failed' && (
           <span className="mt-1.5 block h-[4px] overflow-hidden rounded-full bg-fill">
-            <motion.span className="block h-full rounded-full bg-tint" animate={{ width: `${Math.round(percent * 100)}%` }} transition={{ ease: 'easeOut' }} />
+            <m.span className="block h-full rounded-full bg-tint" animate={{ width: `${Math.round(percent * 100)}%` }} transition={{ ease: 'easeOut' }} />
           </span>
         )}
       </button>
