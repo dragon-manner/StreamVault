@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { AnimatePresence, m } from 'framer-motion'
 import { X } from '@/components/icons'
 import { cn } from '@/lib/utils'
+import { isWebos } from '@app/native/platform'
 import { fetchTrailer, type Trailer } from '@app/lib/extras'
 
 /** The title's trailer, when it has one — asked once a day per title. */
@@ -84,7 +85,7 @@ export function TrailerOverlay({ trailer, title, open, onClose }: { trailer: Tra
 }
 
 /**
- * LG webOS: the trailer plays by itself, muted and without controls, behind
+ * LG webOS and Android phones: the trailer plays by itself, muted and without controls, behind
  * the title's headline — like a streaming app's hero. It starts a moment
  * after the page opens and fades in over the artwork only once YouTube says
  * it is playing (until then the artwork stays; a trailer YouTube refuses to
@@ -101,6 +102,19 @@ export function TrailerBackdrop({ trailer, muted, onPlaying }: { trailer: Traile
   // (title, share and watch-later buttons) has gone, and it fades in
   const [playing, setPlaying] = useState(false)
   const [shown, setShown] = useState(false)
+  // YouTube draws its 16:9 picture inside the frame whatever the frame's shape: in a tall frame (a phone) the
+  // picture is scaled up until it covers the frame, as a background image would
+  const [cover, setCover] = useState(1)
+
+  useEffect(() => {
+    const box = frame.current?.parentElement
+    if (!box || typeof ResizeObserver === 'undefined') return
+    const measure = () => setCover(Math.max(1, (box.clientHeight / Math.max(1, box.clientWidth)) * (16 / 9)))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [start])
 
   useEffect(() => {
     if (!playing) return
@@ -162,9 +176,11 @@ export function TrailerBackdrop({ trailer, muted, onPlaying }: { trailer: Traile
       tabIndex={-1}
       allow="autoplay; encrypted-media"
       referrerPolicy="strict-origin-when-cross-origin"
-      // Oversize, from the bottom edge: the title bar and controls YouTube puts on the edges fall outside the screen, and so does the
-      // black bar most widescreen trailers carry at the top (the one at the bottom sits in the page's own dark gradient)
-      className={cn('pointer-events-none absolute inset-0 h-full w-full origin-bottom scale-[1.3] border-0 transition-opacity duration-700', shown ? 'opacity-100' : 'opacity-0')}
+      // Oversize: the title bar and controls YouTube puts on the edges fall outside the screen. On the TV that is from the bottom
+      // edge, which also drops the black bar most widescreen trailers carry at the top (the one at the bottom sits in the page's
+      // own dark gradient)
+      style={{ transform: `scale(${cover * (isWebos ? 1.3 : 1.15)})`, transformOrigin: isWebos ? 'center bottom' : 'center' }}
+      className={cn('pointer-events-none absolute inset-0 h-full w-full border-0 transition-opacity duration-700', shown ? 'opacity-100' : 'opacity-0')}
     />
   )
 }

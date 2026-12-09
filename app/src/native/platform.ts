@@ -180,6 +180,16 @@ export async function detectTv(): Promise<boolean> {
 
 export const APP_VERSION = __APP_VERSION__
 
+/**
+ * Whether a title's trailer plays by itself behind the headline: on a webOS TV, and on an Android
+ * phone or tablet — unless Data Saver is on. Read at render time (isWebos is settled by detectTv()).
+ */
+export function trailerAutoplays(): boolean {
+  if (isWebos) return true
+  if (!isAndroid || isTv) return false
+  return !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+}
+
 /** The site's address — also the origin both shells serve the app from. */
 export const SITE_URL = 'https://stream-vault.site'
 

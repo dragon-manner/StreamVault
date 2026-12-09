@@ -120,9 +120,12 @@ page on a TV.
 TV mode (`app/src/tv/`, shared with Android TV) plus, on webOS only:
 
 - the title's **trailer plays by itself**, muted, behind the headline after a
-  moment, with a round sound button beside **My List** and **Like** (OK toggles
+  moment (the Android phone app does the same, unless Data Saver is on), with a round sound button beside **My List** and **Like** (OK toggles
   it); no Trailer, Share or Download buttons (offline downloads are hidden on
   every TV);
+- moving down a page of rows, a row already on screen stays where it is; the page
+  scrolls only when focus reaches a row that is not wholly on screen, and that row
+  then comes to the middle of the screen;
 - **Like** is a round button like My List;
 - the tabs under a title and Search's All / Movies / Shows filter are text tabs
   (`TvTabs`), not the phone's segmented control;

@@ -15,7 +15,7 @@ import { DEBRID_SERVER_ID } from '@/lib/config'
 import { headStartPremium } from '@app/lib/premiumHeadStart'
 import { useFavorites } from '@/context/FavoritesContext'
 import { cn, genreIdsOf } from '@/lib/utils'
-import { isTv, isWebos, SITE_URL } from '@app/native/platform'
+import { isTv, isWebos, SITE_URL, trailerAutoplays } from '@app/native/platform'
 import { useSettings } from '@app/lib/settings'
 import { startServer } from '@app/lib/startServer'
 import { useIsWide } from '@app/lib/hooks'
@@ -182,7 +182,7 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
   })
   const trailer = useTrailer(kind, media.id)
   const [trailerOpen, setTrailerOpen] = useState(false)
-  // LG webOS: the trailer behind the headline plays by itself, muted; the sound button turns it on
+  // The trailer behind the headline plays by itself, muted, on a TV and on an Android phone; the sound button turns it on
   const [trailerPlaying, setTrailerPlaying] = useState(false)
   const [trailerMuted, setTrailerMuted] = useState(true)
   const languageMissing = !!releases && releases.length > 0 && !releases.some((r) => releaseHasLanguage(r, audioLanguage, audioBase))
@@ -280,8 +280,8 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
             fetchPriority="high"
             className="relative h-full w-full object-cover object-top"
           />
-          {/* LG webOS: the trailer plays by itself over the artwork once it is ready */}
-          {isWebos && trailer && !trailerOpen && <TrailerBackdrop key={trailer.key} trailer={trailer} muted={trailerMuted} onPlaying={setTrailerPlaying} />}
+          {/* The trailer plays by itself over the artwork once it is ready (TV and Android phone) */}
+          {trailerAutoplays() && trailer && !trailerOpen && <TrailerBackdrop key={trailer.key} trailer={trailer} muted={trailerMuted} onPlaying={setTrailerPlaying} />}
         </m.div>
         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-black/20 lg:via-black/15" />
         <div className="absolute inset-0 hidden bg-gradient-to-r from-black/90 via-black/55 to-transparent lg:block" />
@@ -381,7 +381,7 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
                 <ThumbsUp className={cn('h-[22px] w-[22px]', liked && 'fill-current')} strokeWidth={2.2} />
               </button>
             )}
-            {isWebos && trailerPlaying && (
+            {trailerAutoplays() && trailerPlaying && (
               <button
                 type="button"
                 onClick={() => setTrailerMuted((v) => !v)}
