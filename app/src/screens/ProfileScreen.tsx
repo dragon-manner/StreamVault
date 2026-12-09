@@ -12,7 +12,7 @@ import { cn, initialsOf } from '@/lib/utils'
 import { useFavorites } from '@/context/FavoritesContext'
 import { useAppAuth } from '@app/auth/AppAuthProvider'
 import { updateSettings, useSettings } from '@app/lib/settings'
-import { APP_VERSION, deviceLabel, isAndroid, isDesktop, isNativeApp } from '@app/native/platform'
+import { APP_VERSION, deviceLabel, isAndroid, isDesktop, isNativeApp, isTv } from '@app/native/platform'
 import { useAvailableUpdate } from '@app/native/updates'
 import { useInstallUpdate } from '@app/native/installUpdate'
 import { ServerSheet } from '@app/components/ServerSheet'
@@ -133,24 +133,27 @@ export function ProfileScreen() {
                 label="Streaming quality"
                 value={qualityLabel(streamQuality)}
               />
-              <ListRow
-                icon={
-                  <IconTile color="green">
-                    <Gauge />
-                  </IconTile>
-                }
-                label="Downloads"
-                trailing={
-                  <SegmentedControl
-                    size="sm"
-                    layoutId="quality-thumb"
-                    options={(['720p', '1080p', '4K'] as QualityPreference[]).map((q) => ({ id: q, label: q }))}
-                    value={settings.downloadQuality}
-                    onChange={(q) => updateSettings({ downloadQuality: q })}
-                    className="w-[156px]"
-                  />
-                }
-              />
+              {/* A TV keeps no offline copies */}
+              {!isTv && (
+                <ListRow
+                  icon={
+                    <IconTile color="green">
+                      <Gauge />
+                    </IconTile>
+                  }
+                  label="Downloads"
+                  trailing={
+                    <SegmentedControl
+                      size="sm"
+                      layoutId="quality-thumb"
+                      options={(['720p', '1080p', '4K'] as QualityPreference[]).map((q) => ({ id: q, label: q }))}
+                      value={settings.downloadQuality}
+                      onChange={(q) => updateSettings({ downloadQuality: q })}
+                      className="w-[156px]"
+                    />
+                  }
+                />
+              )}
               {isDesktop && (
                 <ListRow
                   icon={

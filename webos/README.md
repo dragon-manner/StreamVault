@@ -133,8 +133,11 @@ TV mode (`app/src/tv/`, shared with Android TV) plus, on webOS only:
 webOS has no browser to sign in with, so TV mode sends it to the Android TV
 flow: the TV shows a code, the viewer finishes on a phone (`/tv-link` on the
 backend, `/activate` on the site). That needs the backend to accept the TV
-build's origin (see above). **Not yet tested on a webOS TV**: the builds so far
-ran signed out.
+build's origin (see above) and the Auth0 application to list it under
+**Allowed Web Origins** (the TV exchanges the sign-in code with Auth0 itself),
+and Auth0's SDK needs an https page. **Not yet tested end to end on a webOS TV**:
+the test builds ran signed out (`VITE_MOCK_AUTH`), which only draws the sign-in
+screen.
 
 The TV build sends `X-StreamVault-Client: webos/<version>` on signed-in calls
 (`app/src/native/clientHeader.ts`), not `app/<version>`: it is not one of the

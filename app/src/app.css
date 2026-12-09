@@ -647,6 +647,14 @@ textarea {
 .sv-webos .skeleton {
   overflow: hidden;
 }
+/* A grouped list clips what spills past its rounded edge, the focus ring too: the ring goes inside the row */
+.sv-tv .tv-list :where(a[href], button, [tabindex]):focus {
+  outline-offset: -3px;
+}
+.sv-webos .tv-list :where(a[href], button, [tabindex]):focus {
+  outline: none;
+  box-shadow: inset 0 0 0 3px #fff;
+}
 /* A row has room above and below for the grown card and its ring — not clipped by the row's scroller,
    and clear of the row's title */
 .sv-tv .row-scroll {

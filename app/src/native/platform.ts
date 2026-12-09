@@ -124,7 +124,7 @@ export const isNativeApp = isAndroid || isDesktop
 export const platformLabel = isAndroid ? 'Android' : isWindows ? 'Windows' : isDesktop ? 'Linux' : 'Web'
 /** Like platformLabel, telling a TV from a phone — read after detectTv(). */
 export function deviceLabel(): string {
-  return isTv ? 'Android TV' : platformLabel
+  return isWebos ? 'LG webOS TV' : isTv ? 'Android TV' : platformLabel
 }
 
 export const SvNative = registerPlugin<SvNativePlugin>('SvNative')

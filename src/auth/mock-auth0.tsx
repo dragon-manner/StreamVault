@@ -40,7 +40,13 @@ export function Auth0Provider({ children }: { children: React.ReactNode }) {
     setUser(mockAuth ? mockUser : null)
     setIsLoading(false)
   }, [])
-  const loginWithRedirect = async (_options?: unknown) => {
+  const loginWithRedirect = async (options?: unknown) => {
+    // A caller that takes the sign-in address itself (the TV's phone sign-in) is handed a stand-in and nothing navigates
+    const openUrl = (options as { openUrl?: (url: string) => void } | undefined)?.openUrl
+    if (typeof openUrl === 'function') {
+      openUrl(`${window.location.origin}/mock-authorize`)
+      return
+    }
     // If we are already on the login or signup page, mock the login and redirect back
     if (window.location.pathname === '/login' || window.location.pathname === '/signup') {
       localStorage.setItem('e2e_mock_authenticated', 'true')

@@ -117,7 +117,7 @@ export function ListSection({ header, footer, children, className }: { header?: 
   return (
     <section className={cn('mb-7', className)}>
       {header && <h2 className="mb-2 px-1 text-[13px] font-semibold text-white/50">{header}</h2>}
-      <div className="glass-card overflow-hidden rounded-[14px]">{children}</div>
+      <div className="tv-list glass-card overflow-hidden rounded-[14px]">{children}</div>
       {footer && <p className="t-footnote mt-2 px-1 text-label-2">{footer}</p>}
     </section>
   )
