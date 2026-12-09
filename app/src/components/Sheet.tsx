@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { AnimatePresence, m, useDragControls, type PanInfo } from 'framer-motion'
-import { X } from 'lucide-react'
+import { X } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { useIsWide } from '@app/lib/hooks'
 import { softSpring } from '@app/lib/motion'

@@ -1,6 +1,6 @@
 
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Home, RotateCcw } from "lucide-react";
+import { ArrowLeft, Home, RotateCcw } from "@/components/icons";
 import { useNavigate } from "react-router-dom";
 
 interface ErrorLayoutProps {

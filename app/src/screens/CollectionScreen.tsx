@@ -1,7 +1,7 @@
 import { useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { m } from 'framer-motion'
-import { Star } from 'lucide-react'
+import { Star } from '@/components/icons'
 import { item, stagger, EASE_OUT } from '@app/lib/motion'
 import { fetchCollection } from '@app/lib/extras'
 import { today } from '@app/lib/catalog'

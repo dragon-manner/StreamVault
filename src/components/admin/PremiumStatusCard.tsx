@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { CheckCircle2, Loader2, RefreshCw, TriangleAlert, Zap } from 'lucide-react'
+import { CheckCircle2, Loader2, RefreshCw, TriangleAlert, Zap } from '@/components/icons'
 import { getAdminToken } from '@/lib/api'
 import { fetchDebridStatus } from '@/lib/debridApi'
 import { Button } from '@/components/ui/button'

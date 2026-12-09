@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth0 } from '@auth0/auth0-react'
-import { Check, Loader2, Sparkles } from 'lucide-react'
+import { Check, Loader2, Sparkles } from '@/components/icons'
 import { toast } from 'sonner'
 import { fetchMediaSummaries } from '@/lib/api'
 import type { Media } from '@/lib/config'

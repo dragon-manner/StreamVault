@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AlertCircle, Flag } from 'lucide-react'
+import { AlertCircle, Flag } from '@/components/icons'
 import { PageMeta } from '@/seo/PageMeta'
 import { Button } from '@/components/ui/button'
 import { F1Chrome, LatestRaceHero, NextRaceCard, RaceCard, ResultsToggle, SeasonSelect, f1Gutter } from '@/components/f1/F1Parts'

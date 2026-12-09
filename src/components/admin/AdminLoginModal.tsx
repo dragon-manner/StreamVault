@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Loader2, ShieldCheck, Hash } from 'lucide-react'
+import { X, Loader2, ShieldCheck, Hash } from '@/components/icons'
 import { adminLogin, setAdminToken } from '@/lib/api'
 import { cn, errorMessage } from '@/lib/utils'
 import { AdminActivationEffect } from '@/components/admin/AdminActivationEffect'

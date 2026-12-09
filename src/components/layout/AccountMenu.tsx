@@ -1,5 +1,5 @@
 import { useAuth0 } from '@auth0/auth0-react'
-import { LogOut } from 'lucide-react'
+import { LogOut } from '@/components/icons'
 import {
   DropdownMenu,
   DropdownMenuContent,

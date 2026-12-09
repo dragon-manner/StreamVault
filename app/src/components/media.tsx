@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from '
 import { Link, type LinkProps } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { m } from 'framer-motion'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from '@/components/icons'
+import { RatingBadge } from '@/components/media/RatingBadge'
 import type { Media } from '@/lib/config'
 import { cn } from '@/lib/utils'
 import { item, stagger } from '@app/lib/motion'
@@ -162,6 +163,7 @@ export const PosterCard = memo(function PosterCard({
             <span className="line-clamp-3 text-[13px] font-semibold leading-tight text-white/75">{titleOf(media)}</span>
           </div>
         )}
+        <RatingBadge value={media.vote_average} />
       </div>
       {badge}
     </TitleLink>
@@ -175,6 +177,7 @@ export const WideCard = memo(function WideCard({ media, kind, className }: { med
     <TitleLink item={media} kind={kind} aria-label={titleOf(media)} {...previewTrigger(media, kind)} className={cn('group/card press block shrink-0 outline-none', className)}>
       <div className={cn(ART, HOVER, 'aspect-video w-full')}>
         <FadeImg src={tmdbImg(media.backdrop_path || media.poster_path, 'w780')} loading="lazy" className="h-full w-full object-cover" />
+        <RatingBadge value={media.vote_average} />
       </div>
       <p className="t-subhead mt-2 truncate font-semibold text-white">{titleOf(media)}</p>
       <p className="t-footnote truncate text-label-2">{[kindOf(media, kind) === 'tv' ? 'Series' : 'Film', year].filter(Boolean).join(' · ')}</p>
@@ -272,6 +275,8 @@ function uniqueTitles(items: Media[], kind?: MediaKind): Media[] {
 }
 
 const POSTER_W = 'w-[124px] sm:w-[136px] lg:w-[168px] 2xl:w-[188px]'
+/** Top 10's big place number, sized to the poster beside it (about 0.75 of the poster's width). */
+const RANK_SIZE = 'text-[140px] sm:text-[152px] lg:text-[188px] 2xl:text-[212px]'
 const WIDE_W = 'w-[268px] sm:w-[290px] lg:w-[330px] 2xl:w-[370px]'
 
 /*
@@ -297,15 +302,12 @@ function WideSkeletons({ count = 5 }: { count?: number }) {
   ))
 }
 
-/** Top 10: the poster, then the place and two lines (35px). */
+/** Top 10: the poster, with room for the big number that sits behind its left edge. */
 function TopTenSkeletons({ count = 8 }: { count?: number }) {
   return Array.from({ length: count }, (_, i) => (
-    <div key={i} className={cn('shrink-0', POSTER_W)} aria-hidden="true">
-      <div className="skeleton aspect-[2/3] rounded-[10px]" />
-      <div className="mt-2 flex h-[35px] flex-col justify-center gap-2 pl-6">
-        <div className="skeleton h-2.5 w-4/5 rounded-full" />
-        <div className="skeleton h-2 w-1/2 rounded-full" />
-      </div>
+    <div key={i} className={cn('flex shrink-0 items-end', RANK_SIZE)} aria-hidden="true">
+      <span className="block w-[0.46em] shrink-0" />
+      <div className={cn('skeleton aspect-[2/3] rounded-[10px] text-base', POSTER_W)} />
     </div>
   ))
 }
@@ -386,32 +388,32 @@ export function ComingSoonRow({ title, items, loading }: { title: string; items:
   )
 }
 
-/** Top 10: each poster with its place and title under it. */
-export function TopTenRow({ title, items, loading, kind }: { title: string; items: Media[] | undefined; loading?: boolean; kind?: MediaKind }) {
+/** Top 10: each poster with its place as a big outlined number behind its left edge, like Netflix (the title is in the art). */
+export function TopTenRow({ title, items, loading, kind, action }: { title: string; items: Media[] | undefined; loading?: boolean; kind?: MediaKind; action?: ReactNode }) {
   const shown = uniqueTitles((items ?? []).filter((m) => m.poster_path), kind).slice(0, 10)
   // Held open while it loads: a row appearing above the rest pushed them all down
   if (loading && shown.length === 0)
     return (
-      <Row title={title}>
+      <Row title={title} action={action}>
         <TopTenSkeletons />
       </Row>
     )
   if (shown.length < 3) return null
   return (
-    <Row title={title}>
+    <Row title={title} action={action}>
       {shown.map((m, i) => (
-        <TitleLink key={`${kindOf(m, kind)}-${m.id}`} item={m} kind={kind} className={cn('group/card press block shrink-0', POSTER_W)} aria-label={`${i + 1}. ${titleOf(m)}`}>
-          <span className={cn(ART, HOVER, 'block aspect-[2/3] w-full')}>
-            <FadeImg src={tmdbImg(m.poster_path, 'w342')} loading="lazy" className="h-full w-full object-cover" />
+        <TitleLink key={`${kindOf(m, kind)}-${m.id}`} item={m} kind={kind} className={cn('group/card top10 press flex shrink-0 items-end', RANK_SIZE)} aria-label={`${i + 1}. ${titleOf(m)}`}>
+          {/* The place: an outline in the page's black, the poster laid over its right side */}
+          <span
+            className="font-display relative z-0 -mr-[0.16em] flex min-w-[0.62em] select-none justify-center font-extrabold leading-[0.74] tracking-[-0.04em] text-black"
+            style={{ WebkitTextStroke: '3px rgb(112 112 116)' }}
+            aria-hidden="true"
+          >
+            {i + 1}
           </span>
-          <span className="mt-2 flex items-start gap-2">
-            <span className="text-[26px] font-bold leading-[26px] tracking-[-0.03em] text-white" aria-hidden="true">
-              {i + 1}
-            </span>
-            <span className="min-w-0 pt-px">
-              <span className="t-footnote line-clamp-1 font-semibold text-white">{titleOf(m)}</span>
-              <span className="t-caption block text-label-2">{[kindOf(m, kind) === 'tv' ? 'Series' : 'Film', yearOf(m)].filter(Boolean).join(' · ')}</span>
-            </span>
+          <span className={cn(ART, HOVER, 'relative z-10 block aspect-[2/3] text-base', POSTER_W)}>
+            <FadeImg src={tmdbImg(m.poster_path, 'w342')} loading="lazy" className="h-full w-full object-cover" />
+            <RatingBadge value={m.vote_average} />
           </span>
         </TitleLink>
       ))}

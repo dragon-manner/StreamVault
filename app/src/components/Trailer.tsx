@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AnimatePresence, m } from 'framer-motion'
-import { X } from 'lucide-react'
+import { X } from '@/components/icons'
+import { cn } from '@/lib/utils'
 import { fetchTrailer, type Trailer } from '@app/lib/extras'
 
 /** The title's trailer, when it has one — asked once a day per title. */
@@ -79,5 +80,91 @@ export function TrailerOverlay({ trailer, title, open, onClose }: { trailer: Tra
       )}
     </AnimatePresence>,
     document.body
+  )
+}
+
+/**
+ * LG webOS: the trailer plays by itself, muted and without controls, behind
+ * the title's headline — like a streaming app's hero. It starts a moment
+ * after the page opens and fades in over the artwork only once YouTube says
+ * it is playing (until then the artwork stays; a trailer YouTube refuses to
+ * embed never covers it). The remote never lands on it (tabIndex -1).
+ * It starts muted (autoplay needs that); `muted` is the page's sound button.
+ */
+/** How long YouTube's start-up overlay (title, share, watch later) stays on the video; the backdrop shows once it has gone. */
+const OVERLAY_MS = 3500
+
+export function TrailerBackdrop({ trailer, muted, onPlaying }: { trailer: Trailer; muted: boolean; onPlaying: (playing: boolean) => void }) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [start, setStart] = useState(false)
+  // `playing`: YouTube says the video runs. `shown`: it has run long enough that its own start-up overlay
+  // (title, share and watch-later buttons) has gone, and it fades in
+  const [playing, setPlaying] = useState(false)
+  const [shown, setShown] = useState(false)
+
+  useEffect(() => {
+    if (!playing) return
+    const timer = setTimeout(() => setShown(true), OVERLAY_MS)
+    return () => clearTimeout(timer)
+  }, [playing])
+
+  useEffect(() => {
+    const timer = setTimeout(() => setStart(true), 1500)
+    return () => clearTimeout(timer)
+  }, [])
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow || typeof e.data !== 'string') return
+      try {
+        const msg = JSON.parse(e.data) as { event?: string; info?: number | { playerState?: number } }
+        const state = msg.event === 'onStateChange' ? msg.info : msg.event === 'infoDelivery' && typeof msg.info === 'object' ? msg.info?.playerState : undefined
+        if (state === 1) setPlaying(true)
+      } catch {
+        // Not a player message
+      }
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [])
+
+  // Tell the page whether there is a trailer to hear (the sound button shows only then)
+  useEffect(() => {
+    onPlaying(shown)
+    return () => onPlaying(false)
+  }, [shown, onPlaying])
+
+  // Mute / unmute: the player's own commands, sent whenever the choice changes or it starts playing
+  useEffect(() => {
+    if (!playing) return
+    const send = (func: string, args: unknown[] = []) =>
+      frame.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args, id: 1, channel: 'widget' }), '*')
+    // No captions, whatever the viewer's YouTube settings ask for (the module is named differently by player version)
+    send('unloadModule', ['captions'])
+    send('unloadModule', ['cc'])
+    if (muted) send('mute')
+    else {
+      send('unMute')
+      send('setVolume', [100])
+    }
+  }, [muted, playing])
+
+  if (!start) return null
+  const key = encodeURIComponent(trailer.key)
+  return (
+    <iframe
+      ref={frame}
+      // Asks the player to report its state (the same handshake YouTube's own iframe API makes)
+      onLoad={() => frame.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*')}
+      src={`https://www.youtube-nocookie.com/embed/${key}?autoplay=1&mute=1&controls=0&disablekb=1&fs=0&iv_load_policy=3&cc_load_policy=0&modestbranding=1&rel=0&playsinline=1&loop=1&playlist=${key}&enablejsapi=1`}
+      title=""
+      aria-hidden="true"
+      tabIndex={-1}
+      allow="autoplay; encrypted-media"
+      referrerPolicy="strict-origin-when-cross-origin"
+      // Oversize, from the bottom edge: the title bar and controls YouTube puts on the edges fall outside the screen, and so does the
+      // black bar most widescreen trailers carry at the top (the one at the bottom sits in the page's own dark gradient)
+      className={cn('pointer-events-none absolute inset-0 h-full w-full origin-bottom scale-[1.3] border-0 transition-opacity duration-700', shown ? 'opacity-100' : 'opacity-0')}
+    />
   )
 }

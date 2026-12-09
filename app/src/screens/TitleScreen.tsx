@@ -4,7 +4,7 @@ import { useAuth0 } from '@auth0/auth0-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { AnimatePresence, m, useScroll, useTransform } from 'framer-motion'
-import { Check, CheckCircle2, ChevronDown, Clapperboard, Download, Play, Plus, Share, Star, ThumbsUp } from 'lucide-react'
+import { Check, CheckCircle2, ChevronDown, Clapperboard, Download, Play, Plus, Share, Star, ThumbsUp, Volume2, VolumeX } from '@/components/icons'
 import { type Media } from '@/lib/config'
 import { logRecommendationInteraction } from '@/lib/api'
 import { deriveMediaDisplay } from '@/lib/mediaDisplay'
@@ -15,7 +15,7 @@ import { DEBRID_SERVER_ID } from '@/lib/config'
 import { headStartPremium } from '@app/lib/premiumHeadStart'
 import { useFavorites } from '@/context/FavoritesContext'
 import { cn, genreIdsOf } from '@/lib/utils'
-import { SITE_URL } from '@app/native/platform'
+import { isTv, isWebos, SITE_URL } from '@app/native/platform'
 import { useSettings } from '@app/lib/settings'
 import { startServer } from '@app/lib/startServer'
 import { useIsWide } from '@app/lib/hooks'
@@ -31,7 +31,8 @@ import { Button, CircleButton, ListRow, ListSection, NavBar, SegmentedControl } 
 import { languageName, releaseHasLanguage, type AudioLanguage } from '@/lib/audioLanguage'
 import { useAudioLanguage } from '@/hooks/useAudioLanguage'
 import { findPremiumReleases } from '@/lib/premiumSearch'
-import { TrailerOverlay, useTrailer } from '@app/components/Trailer'
+import { TrailerBackdrop, TrailerOverlay, useTrailer } from '@app/components/Trailer'
+import { TvTabs } from '@app/components/TvTabs'
 import { CastRow, CollectionCard } from '@app/components/TitleExtras'
 
 export function TitleScreen() {
@@ -181,6 +182,9 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
   })
   const trailer = useTrailer(kind, media.id)
   const [trailerOpen, setTrailerOpen] = useState(false)
+  // LG webOS: the trailer behind the headline plays by itself, muted; the sound button turns it on
+  const [trailerPlaying, setTrailerPlaying] = useState(false)
+  const [trailerMuted, setTrailerMuted] = useState(true)
   const languageMissing = !!releases && releases.length > 0 && !releases.some((r) => releaseHasLanguage(r, audioLanguage, audioBase))
 
   const play = (s?: number, e?: number) => {
@@ -255,9 +259,11 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
         back
         threshold={wide ? 9999 : 320}
         actions={
-          <CircleButton label="Share" onClick={() => void share()}>
-            <Share className="h-[18px] w-[18px]" strokeWidth={2.2} />
-          </CircleButton>
+          isWebos ? undefined : (
+            <CircleButton label="Share" onClick={() => void share()}>
+              <Share className="h-[18px] w-[18px]" strokeWidth={2.2} />
+            </CircleButton>
+          )
         }
       />
 
@@ -274,6 +280,8 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
             fetchPriority="high"
             className="relative h-full w-full object-cover object-top"
           />
+          {/* LG webOS: the trailer plays by itself over the artwork once it is ready */}
+          {isWebos && trailer && !trailerOpen && <TrailerBackdrop key={trailer.key} trailer={trailer} muted={trailerMuted} onPlaying={setTrailerPlaying} />}
         </m.div>
         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/35 to-black/20 lg:via-black/15" />
         <div className="absolute inset-0 hidden bg-gradient-to-r from-black/90 via-black/55 to-transparent lg:block" />
@@ -329,61 +337,94 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
+            // A remote has no use for it: the description is read, not pressed
+            tabIndex={isTv ? -1 : undefined}
             className={cn('t-subhead mb-5 max-w-[40rem] text-left text-white/80 lg:text-[16px] lg:leading-[1.5]', !expanded && 'line-clamp-3')}
           >
             {display.description}
           </button>
         )}
 
-        {/* Play, then the smaller actions */}
-        <div className="flex w-full flex-col items-center gap-4 lg:w-auto lg:flex-row lg:items-center lg:gap-6">
-          <Button size="lg" onClick={() => play()} data-tv-autofocus className="relative w-full max-w-[26rem] overflow-hidden lg:w-auto lg:px-10">
-            <Play className="fill-current" /> {resumeLabel}
-            {progress && (
-              <span className="absolute inset-x-8 bottom-[7px] h-[3px] overflow-hidden rounded-full bg-black/15">
-                <span className="block h-full rounded-full bg-black/70" style={{ width: `${Math.round(progress.progress * 100)}%` }} />
-              </span>
-            )}
-          </Button>
-          {trailer && (
-            <Button variant="glass" size="lg" onClick={() => setTrailerOpen(true)} className="hidden lg:inline-flex">
-              <Clapperboard /> Trailer
+        {/* Play and My List, then one frosted strip for the rest */}
+        <div className="flex w-full max-w-[26rem] flex-col gap-3 lg:max-w-none lg:flex-row lg:items-center lg:gap-3">
+          <div className="flex w-full items-center gap-3 lg:w-auto">
+            <Button size="lg" onClick={() => play()} data-tv-autofocus className="relative min-w-0 flex-1 overflow-hidden lg:flex-none lg:px-10">
+              <Play className="fill-current" /> {resumeLabel}
+              {progress && (
+                <span className="absolute inset-x-8 bottom-[7px] h-[3px] overflow-hidden rounded-full bg-black/15">
+                  <span className="block h-full rounded-full bg-black/70" style={{ width: `${Math.round(progress.progress * 100)}%` }} />
+                </span>
+              )}
             </Button>
-          )}
-          <div className="flex justify-center gap-2 lg:gap-1">
-            <ActionButton label={inList ? 'In My List' : 'My List'} onClick={() => toggleFavorite(media.id, kind, genreIdsOf(media))}>
+            <button
+              type="button"
+              onClick={() => toggleFavorite(media.id, kind, genreIdsOf(media))}
+              aria-label={inList ? 'In My List' : 'My List'}
+              aria-pressed={inList}
+              className="press liquid-glass flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-full text-white"
+            >
               <AnimatePresence mode="wait" initial={false}>
                 <m.span key={String(inList)} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={spring}>
                   {inList ? <Check className="h-[22px] w-[22px]" strokeWidth={2.4} /> : <Plus className="h-[22px] w-[22px]" strokeWidth={2.4} />}
                 </m.span>
               </AnimatePresence>
-            </ActionButton>
-            {trailer && (
-              <ActionButton label="Trailer" onClick={() => setTrailerOpen(true)} className="lg:hidden">
-                <Clapperboard className="h-5 w-5" strokeWidth={2} />
-              </ActionButton>
+            </button>
+            {/* LG webOS: Like sits beside My List, round like it — Trailer plays by itself, and there is no Share or Download */}
+            {isWebos && (
+              <button
+                type="button"
+                onClick={() => void like()}
+                aria-label={liked ? 'Liked' : 'Like'}
+                aria-pressed={liked}
+                className="press liquid-glass flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-full text-white"
+              >
+                <ThumbsUp className={cn('h-[22px] w-[22px]', liked && 'fill-current')} strokeWidth={2.2} />
+              </button>
             )}
-            <ActionButton label={liked ? 'Liked' : 'Like'} onClick={() => void like()}>
-              <ThumbsUp className={cn('h-5 w-5', liked && 'fill-current')} strokeWidth={2} />
-            </ActionButton>
-            {kind === 'movie' && (
-              <ActionButton
+            {isWebos && trailerPlaying && (
+              <button
+                type="button"
+                onClick={() => setTrailerMuted((v) => !v)}
+                aria-label={trailerMuted ? 'Unmute trailer' : 'Mute trailer'}
+                aria-pressed={!trailerMuted}
+                className="press liquid-glass flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-full text-white"
+              >
+                {trailerMuted ? <VolumeX className="h-[22px] w-[22px]" strokeWidth={2.2} /> : <Volume2 className="h-[22px] w-[22px]" strokeWidth={2.2} />}
+              </button>
+            )}
+          </div>
+
+          {!isWebos && (
+          <div className="liquid-glass liquid-glass-clear flex h-[46px] w-full items-stretch divide-x divide-white/15 rounded-full lg:w-auto">
+            {trailer && (
+              <StripButton label="Trailer" onClick={() => setTrailerOpen(true)}>
+                <Clapperboard className="h-[18px] w-[18px]" strokeWidth={2} />
+              </StripButton>
+            )}
+            <StripButton label={liked ? 'Liked' : 'Like'} onClick={() => void like()}>
+              <ThumbsUp className={cn('h-[18px] w-[18px]', liked && 'fill-current')} strokeWidth={2} />
+            </StripButton>
+            {kind === 'movie' && !isTv && (
+              <StripButton
                 label={movieRecord?.status === 'done' ? 'Downloaded' : movieRecord && movieRecord.status !== 'failed' ? `${movieRecord.total ? Math.round((movieRecord.bytes / movieRecord.total) * 100) : 0}%` : 'Download'}
                 onClick={() => (movieRecord?.status === 'done' ? navigate(`/offline/${encodeURIComponent(movieRecord.id)}`) : setDownload(downloadTarget()))}
               >
                 {movieRecord?.status === 'done' ? (
-                  <CheckCircle2 className="h-5 w-5 text-ios-green" />
+                  <CheckCircle2 className="h-[18px] w-[18px] text-ios-green" />
                 ) : movieRecord && movieRecord.status !== 'failed' ? (
-                  <ProgressRing value={movieRecord.total ? movieRecord.bytes / movieRecord.total : 0} />
+                  <ProgressRing value={movieRecord.total ? movieRecord.bytes / movieRecord.total : 0} size={18} />
                 ) : (
-                  <Download className="h-5 w-5" strokeWidth={2} />
+                  <Download className="h-[18px] w-[18px]" strokeWidth={2} />
                 )}
-              </ActionButton>
+              </StripButton>
             )}
-            <ActionButton label="Share" onClick={() => void share()} className="max-lg:hidden">
-              <Share className="h-5 w-5" strokeWidth={2} />
-            </ActionButton>
+            {wide && (
+              <StripButton label="Share" onClick={() => void share()}>
+                <Share className="h-[18px] w-[18px]" strokeWidth={2} />
+              </StripButton>
+            )}
           </div>
+          )}
         </div>
 
         {/* Where it plays — chosen before pressing Play, changeable again in the player */}
@@ -419,7 +460,12 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
             <PosterGridSkeleton count={12} />
           ) : (
             <>
-              {tabs.length > 1 && <SegmentedControl options={tabs} value={shownTab} onChange={setTab} layoutId="title-tab" className="mb-6 w-full lg:max-w-md" />}
+              {tabs.length > 1 &&
+                (isWebos ? (
+                  <TvTabs options={tabs} value={shownTab} onChange={setTab} />
+                ) : (
+                  <SegmentedControl options={tabs} value={shownTab} onChange={setTab} layoutId="title-tab" className="mb-6 w-full lg:max-w-md" />
+                ))}
 
               <AnimatePresence mode="wait">
                 <m.div key={shownTab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
@@ -474,12 +520,12 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
   )
 }
 
-/** A round frosted button with its name under it, as in iOS's action rows. */
-function ActionButton({ label, onClick, children, className }: { label: string; onClick: () => void; children: React.ReactNode; className?: string }) {
+/** One action in the frosted strip under Play: its icon and name side by side. */
+function StripButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} aria-label={label} className={cn('press flex w-[76px] flex-col items-center gap-1.5', className)}>
-      <span className="glass-button flex h-11 w-11 items-center justify-center rounded-full text-white">{children}</span>
-      <span className="t-caption2 font-medium text-white/70">{label}</span>
+    <button type="button" onClick={onClick} aria-label={label} className="press flex min-w-0 flex-1 items-center justify-center gap-2 px-4 text-[14px] font-semibold text-white/90 first:rounded-l-full last:rounded-r-full lg:flex-none lg:px-5">
+      {children}
+      <span className="truncate">{label}</span>
     </button>
   )
 }
@@ -577,20 +623,22 @@ function Episodes({
                     </p>
                     {ep.overview && <p className="t-footnote mt-1 line-clamp-2 text-label-2 max-md:hidden">{ep.overview}</p>}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => (record?.status === 'done' ? navigate(`/offline/${encodeURIComponent(record.id)}`) : onDownload(ep.episode_number, ep.name))}
-                    aria-label={`Download episode ${ep.episode_number}`}
-                    className="press -mr-1.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-tint"
-                  >
-                    {record?.status === 'done' ? (
-                      <CheckCircle2 className="h-[22px] w-[22px] text-ios-green" />
-                    ) : record && record.status !== 'failed' ? (
-                      <ProgressRing value={record.total ? record.bytes / record.total : 0} />
-                    ) : (
-                      <Download className="h-[20px] w-[20px]" strokeWidth={2.2} />
-                    )}
-                  </button>
+                  {!isTv && (
+                    <button
+                      type="button"
+                      onClick={() => (record?.status === 'done' ? navigate(`/offline/${encodeURIComponent(record.id)}`) : onDownload(ep.episode_number, ep.name))}
+                      aria-label={`Download episode ${ep.episode_number}`}
+                      className="press -mr-1.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-tint"
+                    >
+                      {record?.status === 'done' ? (
+                        <CheckCircle2 className="h-[22px] w-[22px] text-ios-green" />
+                      ) : record && record.status !== 'failed' ? (
+                        <ProgressRing value={record.total ? record.bytes / record.total : 0} />
+                      ) : (
+                        <Download className="h-[20px] w-[20px]" strokeWidth={2.2} />
+                      )}
+                    </button>
+                  )}
                 </div>
               </m.li>
             )
@@ -629,7 +677,7 @@ function extraFacts(media: Media, kind: TitleKind): [string, string][] {
     number_of_episodes?: number
     networks?: { name: string }[]
   }
-  const money = (n?: number) => (n && n > 0 ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(n) : null)
+  const money = (n?: number) => (n && n > 0 ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 }).format(n) : null)
   const language = media.original_language ? new Intl.DisplayNames(['en'], { type: 'language' }).of(media.original_language) : null
   const facts: [string, string | null | undefined][] =
     kind === 'movie'

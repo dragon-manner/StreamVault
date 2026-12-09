@@ -1,5 +1,6 @@
 import { useState, useRef, memo } from 'react'
-import { Play, Heart, ThumbsDown, Film } from 'lucide-react'
+import { Play, Heart, ThumbsDown, Film } from '@/components/icons'
+import { RatingBadge } from './RatingBadge'
 import { CONFIG, Media } from '@/lib/config'
 import { getImageUrl, getImageSrcSet, logRecommendationInteraction } from '@/lib/api'
 import { cn, genreIdsOf, shouldHandleCardClick, watchPath } from '@/lib/utils'
@@ -177,6 +178,9 @@ function MediaCardComponent({
             </div>
           )}
 
+          {/* Fades out on hover, where the favourite / dislike buttons take the corner */}
+          <RatingBadge value={media.vote_average} className="transition-opacity duration-200 md:group-hover:opacity-0" />
+
           {/* A ring that lights up on hover, drawn over the art */}
           <div className="pointer-events-none absolute inset-0 rounded-lg ring-1 ring-inset ring-transparent transition-colors duration-300 md:group-hover:ring-white/25" />
 
@@ -213,11 +217,12 @@ function MediaCardComponent({
           )}
         </div>
 
-        {/* Just the title under the art — score and year are in the preview */}
-        <div className="px-0.5 pt-2" aria-hidden="true">
-          {/* A real link (out of the tab order — the card is the control) so
-              crawlers can reach the title page from any list */}
-          <a href={watchPath(mediaType, media.id, title)} tabIndex={-1} className="block truncate text-[13px] font-medium leading-tight text-foreground/75 transition-colors md:text-sm md:group-hover:text-foreground">
+        {/* The title isn't drawn under the art — the poster carries it. It stays
+            in the page, visually hidden, as a real link (out of the tab order:
+            the card is the control) so crawlers can reach the title page from
+            any list, and a poster-less tile shows it on the tile itself */}
+        <div className="sr-only" aria-hidden="true">
+          <a href={watchPath(mediaType, media.id, title)} tabIndex={-1}>
             {title}
           </a>
         </div>
@@ -255,7 +260,6 @@ export const MediaCardSkeleton = memo(function MediaCardSkeleton() {
       <div className="aspect-[2/3] overflow-hidden rounded-lg bg-card">
         <div className="h-full w-full animate-shimmer" />
       </div>
-      <div className="mt-2 h-3 w-3/4 rounded bg-card" />
     </div>
   )
 })

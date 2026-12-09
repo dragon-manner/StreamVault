@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CheckCircle2, Download, Loader2, Magnet, Smartphone, Zap } from 'lucide-react'
+import { CheckCircle2, Download, Loader2, Magnet, Smartphone, Zap } from '@/components/icons'
 import { DownloadSheet } from '@/components/downloads/DownloadSheet'
 import { formatBytes } from '@/lib/debridApi'
 import { useSettings } from '@app/lib/settings'

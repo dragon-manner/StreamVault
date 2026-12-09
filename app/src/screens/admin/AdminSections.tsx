@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, m } from 'framer-motion'
 import { toast } from 'sonner'
-import { CheckCircle2, ChevronDown, Loader2, Pause, Search, TriangleAlert, Zap } from 'lucide-react'
+import { CheckCircle2, ChevronDown, Loader2, Pause, Search, TriangleAlert, Zap } from '@/components/icons'
 import {
   AdminApiError,
   fetchAdminSettings,

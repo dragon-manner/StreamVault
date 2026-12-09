@@ -1,8 +1,9 @@
-import { APP_VERSION } from './platform'
+import { APP_VERSION, isWebos } from './platform'
 
 /**
  * Signed-in calls this app makes to the StreamVault backend say they come
- * from the app (`X-StreamVault-Client: app/<version>`). The website and the
+ * from the app (`X-StreamVault-Client: app/<version>`; the webOS TV build,
+ * which shares this entry point, sends `webos/<version>`). The website and the
  * app both run as https://stream-vault.site, so this is how the backend tells
  * them apart — an approved account's Premium plays in the app only (see
  * backend/src/lib/clientKind.ts). Calls to anywhere else are left alone.
@@ -16,7 +17,7 @@ import { APP_VERSION } from './platform'
  */
 export const CLIENT_HEADER = 'X-StreamVault-Client'
 
-export function markAppRequests(apiBase: string = import.meta.env.VITE_API_URL): void {
+export function markAppRequests(apiBase: string = import.meta.env.VITE_API_URL, onWebos: () => boolean = () => isWebos): void {
   if (!apiBase || typeof window === 'undefined') return
   const original = window.fetch.bind(window)
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
@@ -24,7 +25,9 @@ export function markAppRequests(apiBase: string = import.meta.env.VITE_API_URL):
     if (!url.startsWith(apiBase)) return original(input, init)
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
     if (!headers.has('Authorization')) return original(input, init)
-    headers.set(CLIENT_HEADER, `app/${APP_VERSION}`)
+    // The LG webOS TV build runs this same entry point but is not one of the apps an approved account's Premium is kept to
+    // (backend/src/lib/clientKind.ts): it says what it is, so the backend can tell, and decide, for itself
+    headers.set(CLIENT_HEADER, `${onWebos() ? 'webos' : 'app'}/${APP_VERSION}`)
     return original(input, { ...init, headers })
   }
 }

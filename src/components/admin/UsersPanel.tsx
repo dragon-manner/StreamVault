@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Loader2, RotateCcw, Search, Users } from 'lucide-react'
+import { Ban, Loader2, RotateCcw, Search, Users } from '@/components/icons'
 import { toast } from 'sonner'
 import {
   AdminApiError,

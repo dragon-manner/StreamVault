@@ -1,3 +1,4 @@
+import '@app/native/polyfills'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
@@ -19,29 +20,34 @@ markAppRequests()
 // Per-platform styling hooks: Android's WebView gets solid bars instead of live blur (app.css)
 document.documentElement.classList.add(isAndroid ? 'sv-android' : isDesktop ? 'sv-desktop' : 'sv-web')
 registerPremiumStreams()
-// A TV (Android TV / Google TV) gets the remote-driven, big-screen app: settled before the first render
-if (await detectTv()) startTvMode()
-// A tablet in landscape gets the wide layout
-fitTabletLayout()
-// A TV: Premium plays in Android's own player (phones and tablets keep StreamVault's)
-registerNativePlayer()
-// Phones and tablets: the players' brightness slider is the screen's own
-registerScreenBrightness()
+// Not top-level: webOS 22's Chromium 87 has no top-level await (89)
+async function boot() {
+  // A TV (Android TV / Google TV) gets the remote-driven, big-screen app: settled before the first render
+  if (await detectTv()) startTvMode()
+  // A tablet in landscape gets the wide layout
+  fitTabletLayout()
+  // A TV: Premium plays in Android's own player (phones and tablets keep StreamVault's)
+  registerNativePlayer()
+  // Phones and tablets: the players' brightness slider is the screen's own
+  registerScreenBrightness()
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <AppAuthProvider>
-          <App />
-          <Toaster
-            theme="dark"
-            position="top-center"
-            offset="calc(var(--sat) + 12px)"
-            toastOptions={{ className: 'sv-toast' }}
-          />
-        </AppAuthProvider>
-      </BrowserRouter>
-    </QueryClientProvider>
-  </React.StrictMode>
-)
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <AppAuthProvider>
+            <App />
+            <Toaster
+              theme="dark"
+              position="top-center"
+              offset="calc(var(--sat) + 12px)"
+              toastOptions={{ className: 'sv-toast' }}
+            />
+          </AppAuthProvider>
+        </BrowserRouter>
+      </QueryClientProvider>
+    </React.StrictMode>
+  )
+}
+
+void boot()

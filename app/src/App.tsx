@@ -29,34 +29,36 @@ const screens = {
   player: () => import('@app/screens/PlayerScreen').then((m) => ({ default: m.PlayerScreen })),
   offline: () => import('@app/screens/OfflinePlayerScreen').then((m) => ({ default: m.OfflinePlayerScreen })),
   search: () => import('@app/screens/SearchScreen').then((m) => ({ default: m.SearchScreen })),
+  f1: () => import('@app/screens/F1Screen').then((m) => ({ default: m.F1Screen })),
+  f1Race: () => import('@app/screens/F1RaceScreen').then((m) => ({ default: m.F1RaceScreen })),
+  f1Player: () => import('@app/screens/F1PlayerScreen').then((m) => ({ default: m.F1PlayerScreen })),
   downloads: () => import('@app/screens/DownloadsScreen').then((m) => ({ default: m.DownloadsScreen })),
   profile: () => import('@app/screens/ProfileScreen').then((m) => ({ default: m.ProfileScreen })),
   myList: () => import('@app/screens/MyListScreen').then((m) => ({ default: m.MyListScreen })),
   premium: () => import('@app/screens/PremiumScreen').then((m) => ({ default: m.PremiumScreen })),
   admin: () => import('@app/screens/AdminScreen').then((m) => ({ default: m.AdminScreen })),
-  f1: () => import('@app/screens/F1Screen').then((m) => ({ default: m.F1Screen })),
-  f1Race: () => import('@app/screens/F1RaceScreen').then((m) => ({ default: m.F1RaceScreen })),
-  f1Player: () => import('@app/screens/F1PlayerScreen').then((m) => ({ default: m.F1PlayerScreen })),
   person: () => import('@app/screens/PersonScreen').then((m) => ({ default: m.PersonScreen })),
   collection: () => import('@app/screens/CollectionScreen').then((m) => ({ default: m.CollectionScreen })),
   browse: () => import('@app/screens/BrowseScreen').then((m) => ({ default: m.BrowseScreen })),
+  service: () => import('@app/screens/ServiceScreen').then((m) => ({ default: m.ServiceScreen })),
   tvSignIn: () => import('@app/tv/TvSignInScreen').then((m) => ({ default: m.TvSignInScreen })),
 }
 const TitleScreen = lazy(screens.title)
 const PlayerScreen = lazy(screens.player)
 const OfflinePlayerScreen = lazy(screens.offline)
 const SearchScreen = lazy(screens.search)
+const F1Screen = lazy(screens.f1)
+const F1RaceScreen = lazy(screens.f1Race)
+const F1PlayerScreen = lazy(screens.f1Player)
 const DownloadsScreen = lazy(screens.downloads)
 const ProfileScreen = lazy(screens.profile)
 const MyListScreen = lazy(screens.myList)
 const PremiumScreen = lazy(screens.premium)
 const AdminScreen = lazy(screens.admin)
-const F1Screen = lazy(screens.f1)
-const F1RaceScreen = lazy(screens.f1Race)
-const F1PlayerScreen = lazy(screens.f1Player)
 const PersonScreen = lazy(screens.person)
 const CollectionScreen = lazy(screens.collection)
 const BrowseScreen = lazy(screens.browse)
+const ServiceScreen = lazy(screens.service)
 const TvSignInScreen = lazy(screens.tvSignIn)
 
 /** Screens that own the whole display — no bars. */
@@ -115,6 +117,7 @@ export function App() {
                 <Route path="/person/:id" element={<PersonScreen />} />
                 <Route path="/collection/:id" element={<CollectionScreen />} />
                 <Route path="/browse/:slug" element={<BrowseScreen />} />
+                <Route path="/service/:id" element={<ServiceScreen />} />
                 <Route path="/watch/:type/:id" element={<PlayerScreen />} />
                 <Route path="/f1" element={<F1Screen />} />
                 <Route path="/f1/:year/:round" element={<F1RaceScreen />} />

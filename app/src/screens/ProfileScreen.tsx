@@ -1,6 +1,7 @@
+import { CREDITS, TMDB_NOTICE } from '@/lib/credits'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bookmark, Check, ChevronRight, Gauge, Info, Loader2, LogOut, Maximize, MonitorPlay, RefreshCw, Server, ShieldCheck, UserRound, Wifi, Zap } from 'lucide-react'
+import { Bookmark, Check, ChevronRight, Gauge, Info, Loader2, LogOut, Maximize, MonitorPlay, RefreshCw, Server, ShieldCheck, UserRound, Wifi, Zap } from '@/components/icons'
 import { CONFIG, DEBRID_SERVER_ID } from '@/lib/config'
 import { startServer } from '@app/lib/startServer'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
@@ -267,9 +268,18 @@ export function ProfileScreen() {
               Version {APP_VERSION} for {deviceLabel()}
             </p>
           </div>
-          <p>
-            StreamVault doesn&apos;t host any video — titles play from third-party servers. Title data and images from TMDB; this product uses the TMDB API but is not endorsed or certified by TMDB.
-          </p>
+          <p>StreamVault doesn&apos;t host any video — titles play from third-party servers. {TMDB_NOTICE}</p>
+          <div className="pt-1">
+            <p className="t-footnote mb-1.5 font-semibold uppercase tracking-wide text-label-3">Credits</p>
+            <ul className="space-y-1.5 text-[13px]">
+              {CREDITS.map((c) => (
+                <li key={c.name}>
+                  <span className="font-semibold text-white/85">{c.name}</span> — {c.role}
+                  {c.license ? <span className="text-label-3"> ({c.license})</span> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
           {!access.admin && (
             <Link to="/admin" onClick={() => setAboutOpen(false)} className="block pt-2 text-center text-[13px] text-label-3 hover:text-label-2">
               Admin sign-in

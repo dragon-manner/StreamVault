@@ -136,6 +136,9 @@ export const SvNative = registerPlugin<SvNativePlugin>('SvNative')
  */
 export let isTv = false
 
+/** LG webOS TV (the webos/ app): a TV with its own browser, set by detectTv() like isTv. */
+export let isWebos = false
+
 /**
  * Which pictures this Android device's chip decodes (SvNativePlugin.device):
  * what Android's own player can play (src/lib/nativePlayer). Null off Android,
@@ -153,6 +156,13 @@ export async function detectTv(): Promise<boolean> {
     }
   } catch {
     // No storage: ask the device
+  }
+  // LG webOS TV: its browser says "Web0S" (the webos/ app loads this build there)
+  if (/Web0S|webOS/i.test(navigator.userAgent)) {
+    document.documentElement.classList.add('sv-webos')
+    isWebos = true
+    isTv = true
+    return true
   }
   if (!isAndroid) return false
   try {

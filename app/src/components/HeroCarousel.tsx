@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, m, type PanInfo } from 'framer-motion'
-import { Check, Info, Play, Plus } from 'lucide-react'
+import { Check, Info, Play, Plus } from '@/components/icons'
 import type { Media } from '@/lib/config'
 import { genreNames } from '@/lib/genres'
 import { deriveMediaDisplay } from '@/lib/mediaDisplay'
@@ -17,8 +17,9 @@ import { TitleLink, backdropSrcSet, kindOf, titleOf, tmdbImg, yearOf, type Media
 
 const ADVANCE_MS = 8000
 
-/** The phone hero's card: a poster, as large as the screen allows below the header. */
-const PHONE_CARD = 'hero-card'
+/** The phone hero's box: the poster, edge to edge, as tall as it is naturally (2:3) up to most of the screen. */
+const PHONE_HERO = 'relative aspect-[2/3] max-h-[80svh] w-full overflow-hidden'
+
 /** The wide hero's box — its placeholder has to be exactly this, or the rows jump when it arrives. */
 const WIDE_HERO = 'relative h-[min(88vh,52vw)] min-h-[520px] w-full overflow-hidden'
 
@@ -82,10 +83,7 @@ export function HeroCarousel({ items, fallbackKind }: { items: Media[]; fallback
     return wide ? (
       <div className={cn('skeleton', WIDE_HERO)} />
     ) : (
-      <div className="px-4 pb-6 pt-[calc(var(--sat)+100px)]" aria-hidden="true">
-        <div className={cn('skeleton mx-auto rounded-[16px]', PHONE_CARD)} />
-        <div className="mt-4 h-[6px]" />
-      </div>
+      <div className={cn('skeleton', PHONE_HERO)} aria-hidden="true" />
     )
 
   const go = (i: number, dir?: 1 | -1) => {
@@ -243,9 +241,11 @@ function HeroCopy({ media, kind, logo }: { media: Media; kind: MediaKind; logo: 
 }
 
 /**
- * The phone's hero: the featured title's poster as a card, its colours
- * washed behind it; swipe for the next. The poster carries the title, so no
- * logo is laid over it — just the genres and the two buttons.
+ * The phone's hero, like the Apple TV app's: the featured title's poster
+ * edge to edge from the top of the screen, fading into the page at the foot;
+ * over the fade, its genres, a wide Play button with a round add-to-list
+ * button beside it, and the dots. Swipe for the next. The poster carries the
+ * title, so no logo is laid over it.
  */
 /** The phone's next poster comes in from the side it was swiped from, and the last one leaves the other way. */
 const slide = {
@@ -273,35 +273,19 @@ function PhoneHero({
   const intent = usePremiumIntent({ kind, id: media.id })
   const { isFavorited, toggleFavorite } = useFavorites()
   const inList = isFavorited(media.id, kind)
-  const genres = genreNames(media.genre_ids ?? genreIdsOf(media), 3)
+  const genres = genreNames(media.genre_ids ?? genreIdsOf(media), 2)
 
   return (
-    <section className="relative overflow-hidden px-4 pb-6 pt-[calc(var(--sat)+100px)]" aria-roledescription="carousel">
-      {/* The poster's colours, blurred once into a wash (a still image, not a live blur) */}
-      <AnimatePresence initial={false}>
-        <m.img
-          key={media.id}
-          src={tmdbImg(media.poster_path, 'w185')}
-          alt=""
-          aria-hidden="true"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 0.55 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.6 }}
-          className="pointer-events-none absolute inset-x-0 top-0 h-[80%] w-full scale-125 object-cover blur-[60px]"
-        />
-      </AnimatePresence>
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/30 via-black/40 to-black" />
-
+    <section className={PHONE_HERO} aria-roledescription="carousel">
       <m.div
-        // The card goes with the finger (it used to give 14% of the way and felt stuck), then springs home as the next one slides in
+        // The artwork goes with the finger, then springs home as the next one slides in
         drag="x"
         dragConstraints={{ left: 0, right: 0 }}
         dragElastic={0.4}
         dragTransition={{ bounceStiffness: 420, bounceDamping: 36 }}
         onDragStart={onDragStart}
         onDragEnd={onDragEnd}
-        className={cn('relative mx-auto overflow-hidden rounded-[16px] shadow-[0_24px_60px_-18px_rgb(0_0_0/0.9),inset_0_0_0_var(--hairline)_rgb(255_255_255/0.12)]', PHONE_CARD)}
+        className="absolute inset-0"
       >
         <AnimatePresence initial={false} custom={direction}>
           <m.div
@@ -315,35 +299,48 @@ function PhoneHero({
             transition={{ x: { type: 'spring', stiffness: 380, damping: 40 }, opacity: { duration: 0.3, ease: 'easeOut' } }}
           >
             <TitleLink item={media} kind={kind} aria-label={titleOf(media)} draggable={false} className="absolute inset-0 block">
-              <img src={tmdbImg(media.poster_path, 'w185')} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
-              <img src={tmdbImg(media.poster_path, 'w780')} alt="" draggable={false} fetchPriority="high" className="absolute inset-0 h-full w-full object-cover" />
+              <img src={tmdbImg(media.poster_path, 'w185')} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover object-top" />
+              <img src={tmdbImg(media.poster_path, 'w780')} alt="" draggable={false} fetchPriority="high" className="absolute inset-0 h-full w-full object-cover object-top" />
             </TitleLink>
           </m.div>
         </AnimatePresence>
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[45%] bg-gradient-to-t from-black via-black/70 to-transparent" />
-        <div className="absolute inset-x-0 bottom-0 flex flex-col items-center px-4 pb-4">
-          {genres.length > 0 && (
-            <p className="mb-3 flex items-center gap-2 text-[13px] font-medium text-white/85">
-              {genres.map((g, i) => (
-                <span key={g} className="flex items-center gap-2">
-                  {i > 0 && <span className="h-[3px] w-[3px] rounded-full bg-white/50" />}
-                  {g}
-                </span>
-              ))}
-            </p>
-          )}
-          <div className="flex w-full gap-2.5">
-            {/* A short phone's card is ~260px wide: no wrapping "My / List" */}
-            <Button onClick={() => navigate(`/watch/${kind}/${media.id}`)} {...intent} className="h-11 min-w-0 flex-1 whitespace-nowrap px-3">
-              <Play className="fill-current" /> Play
-            </Button>
-            <Button variant="glass" onClick={() => toggleFavorite(media.id, kind, media.genre_ids)} className="h-11 min-w-0 flex-1 whitespace-nowrap px-3">
-              {inList ? <Check strokeWidth={2.6} /> : <Plus strokeWidth={2.6} />} My List
-            </Button>
-          </div>
-        </div>
       </m.div>
-      <div className="relative mt-4">{dots}</div>
+
+      {/* Legibility: the screen's title at the top, the buttons at the foot — and the fade into the page */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/60 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[58%] bg-gradient-to-t from-black via-black/75 to-transparent" />
+
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center px-6 pb-4">
+        {genres.length > 0 && (
+          <p className="mb-3.5 flex items-center gap-2 text-[14px] font-medium text-white/85 drop-shadow-[0_1px_6px_rgb(0_0_0/0.6)]">
+            <span>{kind === 'tv' ? 'TV Show' : 'Movie'}</span>
+            {genres.map((g) => (
+              <span key={g} className="flex items-center gap-2">
+                <span className="h-[3px] w-[3px] rounded-full bg-white/60" />
+                {g}
+              </span>
+            ))}
+          </p>
+        )}
+        <div className="pointer-events-auto flex w-full max-w-[420px] items-center justify-center gap-3">
+          <Button onClick={() => navigate(`/watch/${kind}/${media.id}`)} {...intent} className="h-[52px] min-w-0 flex-1 gap-2 whitespace-nowrap px-6 text-[18px]">
+            <Play className="fill-current" /> Play
+          </Button>
+          <m.button
+            whileTap={{ scale: 0.92 }}
+            onClick={() => toggleFavorite(media.id, kind, media.genre_ids)}
+            aria-label={inList ? 'Remove from My List' : 'Add to My List'}
+            className="liquid-glass flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full text-white"
+          >
+            <AnimatePresence mode="wait" initial={false}>
+              <m.span key={String(inList)} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={spring}>
+                {inList ? <Check className="h-6 w-6" strokeWidth={2.4} /> : <Plus className="h-6 w-6" strokeWidth={2.4} />}
+              </m.span>
+            </AnimatePresence>
+          </m.button>
+        </div>
+        <div className="pointer-events-auto mt-5">{dots}</div>
+      </div>
     </section>
   )
 }

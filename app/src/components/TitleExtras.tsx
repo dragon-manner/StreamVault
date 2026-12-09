@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ChevronRight, User } from 'lucide-react'
+import { ChevronRight, User } from '@/components/icons'
 import type { Media } from '@/lib/config'
 import { cn } from '@/lib/utils'
 import { FadeImg, Row, tmdbImg } from './media'

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, ChevronLeft, ChevronRight, Download, Lock, MapPin, Play } from 'lucide-react'
+import { AlertCircle, ChevronLeft, ChevronRight, Download, Lock, MapPin, Play } from '@/components/icons'
 import { PageMeta } from '@/seo/PageMeta'
 import { Button } from '@/components/ui/button'
 import { DownloadSheet, type DownloadTarget } from '@/components/downloads/DownloadSheet'

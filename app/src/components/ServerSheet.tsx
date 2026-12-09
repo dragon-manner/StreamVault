@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { m } from 'framer-motion'
-import { AlertTriangle, Check, Lock, Zap } from 'lucide-react'
+import { AlertTriangle, Check, Lock, Zap } from '@/components/icons'
 import { CONFIG, DEBRID_SERVER_ID } from '@/lib/config'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
 import { cn } from '@/lib/utils'
@@ -20,7 +20,7 @@ export function serverName(id: string): string {
 }
 
 /**
- * The app's two servers — the embed first, ⚡ Premium last (see servers.ts).
+ * The app's servers — the embeds first, ⚡ Premium last (see servers.ts).
  * `failed` marks the ones that already didn't start this time, so the next
  * pick is obvious.
  */
@@ -99,7 +99,7 @@ export function ServerChips({ kind, server, onPick, layoutId = 'server-chip' }: 
   const navigate = useNavigate()
   const options = useServerOptions(kind)
   return (
-    <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-wrap lg:px-0">
+    <div className="tv-ring-room no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-wrap lg:px-0">
       {options.map((option) => {
         const active = option.id === server
         const isPremium = option.id === DEBRID_SERVER_ID

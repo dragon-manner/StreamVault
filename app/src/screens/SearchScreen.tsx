@@ -2,12 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AnimatePresence, m } from 'framer-motion'
-import { ChevronRight, Loader2, Search, X } from 'lucide-react'
+import { ChevronRight, Loader2, Search, X } from '@/components/icons'
 import { fetchTrending, searchMedia, type SearchEntity } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { FadeImg, PosterGrid, PosterGridSkeleton, TitleLink, kindOf, titleOf, tmdbImg, yearOf } from '@app/components/media'
 import { EmptyState, NavBar, SegmentedControl } from '@app/components/kit'
 import { GenreTiles } from '@app/components/GenreTiles'
+import { TvTabs } from '@app/components/TvTabs'
+import { isWebos } from '@app/native/platform'
+import { onSearchFocusRequest } from '@app/lib/searchFocus'
 
 /** Each one is answered by what it names: a director's films, a studio's, a topic's. */
 const QUICK = ['Christopher Nolan', 'Korean drama', 'Bollywood', 'Studio Ghibli', 'Marvel', 'True crime', 'Shah Rukh Khan', 'Time travel', 'Pixar', 'Star Wars']
@@ -25,6 +28,19 @@ export function SearchScreen() {
     // A wide window arrives here from the top bar's search (or Ctrl K): type straight away
     if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus()
   }, [])
+
+  // The tab bar's second tap on Search: cursor in the field, keyboard up
+  useEffect(
+    () =>
+      onSearchFocusRequest(() => {
+        const input = inputRef.current
+        if (!input) return
+        input.focus()
+        input.select()
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      }),
+    []
+  )
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -76,7 +92,7 @@ export function SearchScreen() {
       <NavBar title="Search" />
       <div className="px-4 lg:max-w-[52rem] lg:px-12">
         <h1 className="t-large mb-3 lg:mb-5 lg:text-[34px] lg:leading-[40px] lg:tracking-[-0.02em]">Search</h1>
-        <div className="flex h-11 items-center gap-2 rounded-full bg-fill px-3.5 lg:h-12 lg:px-5">
+        <div className="tv-field flex h-11 items-center gap-2 rounded-full bg-fill px-3.5 lg:h-12 lg:px-5">
           {isFetching ? <Loader2 className="h-[18px] w-[18px] shrink-0 animate-spin text-label-2" /> : <Search className="h-[18px] w-[18px] shrink-0 text-label-2" strokeWidth={2.2} />}
           <input
             ref={inputRef}
@@ -130,20 +146,32 @@ export function SearchScreen() {
                 <p className="t-footnote text-label-2">
                   {shown.length} result{shown.length === 1 ? '' : 's'} for <span className="text-white">“{debounced}”</span>
                 </p>
-                {counts.movie > 0 && counts.tv > 0 && (
-                  <SegmentedControl<KindFilter>
-                    size="sm"
-                    layoutId="search-kind"
-                    value={kindFilter}
-                    onChange={setKindFilter}
-                    className="w-full sm:w-auto"
-                    options={[
-                      { id: 'all', label: 'All' },
-                      { id: 'movie', label: `Movies · ${counts.movie}` },
-                      { id: 'tv', label: `Shows · ${counts.tv}` },
-                    ]}
-                  />
-                )}
+                {counts.movie > 0 && counts.tv > 0 &&
+                  (isWebos ? (
+                    <TvTabs<KindFilter>
+                      value={kindFilter}
+                      onChange={setKindFilter}
+                      className="mb-0 ml-0 -mr-6"
+                      options={[
+                        { id: 'all', label: 'All' },
+                        { id: 'movie', label: `Movies · ${counts.movie}` },
+                        { id: 'tv', label: `Shows · ${counts.tv}` },
+                      ]}
+                    />
+                  ) : (
+                    <SegmentedControl<KindFilter>
+                      size="sm"
+                      layoutId="search-kind"
+                      value={kindFilter}
+                      onChange={setKindFilter}
+                      className="w-full sm:w-auto"
+                      options={[
+                        { id: 'all', label: 'All' },
+                        { id: 'movie', label: `Movies · ${counts.movie}` },
+                        { id: 'tv', label: `Shows · ${counts.tv}` },
+                      ]}
+                    />
+                  ))}
               </div>
               <PosterGrid key={`${debounced}-${kindFilter}`} items={shown} />
             </>

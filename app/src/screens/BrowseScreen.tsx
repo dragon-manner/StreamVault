@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
+import { Loader2 } from '@/components/icons'
 import type { Media } from '@/lib/config'
 import { BROWSE_GENRES, fetchGenrePage, type BrowseSort } from '@app/lib/extras'
 import { PosterGrid, PosterGridSkeleton } from '@app/components/media'

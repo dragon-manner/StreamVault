@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Pause, Play } from 'lucide-react'
+import { Loader2, Pause, Play } from '@/components/icons'
 import { toast } from 'sonner'
 import { AdminApiError, fetchAdminSettings, setPremiumPausedForAll } from '@/lib/api'
 import { Button } from '@/components/ui/button'

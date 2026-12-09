@@ -33,7 +33,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, useRef, type ReactNode } from 'react'
-import { ExternalLink, RefreshCw, X } from 'lucide-react'
+import { ExternalLink, RefreshCw, X } from '@/components/icons'
 import {
   playDebridRelease,
   pollDebridPlayback,
