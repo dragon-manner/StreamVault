@@ -209,6 +209,8 @@ const STUCK_RELOAD_MS = 8_000
  */
 const UNSTICK_AFTER_MS = 2_000
 const UNSTICK_TRIES = 3
+/** A jump this short stays exact in the app's converted stream (a press or two of ← →); a longer one may land on a keyframe (lib/localStream). */
+const EXACT_JUMP_MAX_S = 25
 /**
  * Reconnects in a row, with nothing playing in between, before a mode is
  * given up on (with the waits in between, about half a minute). Not counted
@@ -1240,17 +1242,23 @@ export function DebridVideo({
     }
   }, [mode, fullDuration, feedCodec])
 
-  /** A jump in the app's converted stream: instant within what's loaded, else it restarts there. */
+  /**
+   * A jump in the app's converted stream: instant within what's loaded, else
+   * it restarts there — a far one (the seek bar, a number key) on the
+   * keyframe just before the spot, so the picture comes at once; a press of
+   * ← → exactly where it said.
+   */
   const seekLocal = useCallback((target: number) => {
     const feed = feedRef.current
     if (!feed) return
     const time = Math.max(0, target)
+    const from = videoRef.current?.currentTime ?? positionRef.current
     positionRef.current = time
     if (!feed.covers(time)) {
       pauseAfterRestartRef.current = !!videoRef.current?.paused
       setRestarting(true)
     }
-    feed.seek(time)
+    feed.seek(time, { exact: Math.abs(time - from) <= EXACT_JUMP_MAX_S })
   }, [])
 
   /** Seek in the converted stream — restarting it when the spot isn't loaded (see planConvertedSeek). */

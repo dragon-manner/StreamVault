@@ -322,6 +322,39 @@ removes the media-info wait (~2 s), the apibay wait (0.5–2.5 s) and
 ffmpeg's jump to the index (~1.2 s). Production adds Render's round trips
 (0.25–0.8 s each, from India). The user had seen 7–8 s there.
 
+### Jumps in Premium (measured 2026-12-07)
+Timed in the desktop app against the live backend and real Real-Debrid
+(Electron with `--ozone-platform=headless --disable-gpu --mute-audio
+--remote-debugging-port`, driven over CDP; `SV_RD_DEBUG=1` logs every
+connection the relay opens and when each conversion restart found its start).
+A file that plays as it is jumped in 0.3-2 s; a converted one (Dolby/DTS
+audio, the app's ffmpeg) took 8-20 s, and AV1 encodes 3-17 s. What it was,
+and what changed:
+- **The relay let go of the file's start and end**, and every conversion
+  restart reads both before the spot jumped to (header and probe, then Cues):
+  2.3 s of a 3.5 s restart. Both relays now keep them while the file is open
+  (`HEAD_BYTES` 6 MB / `TAIL_BYTES` in `rdStream.cjs`; `HEAD_CHUNKS`/`TAIL_CHUNKS`,
+  `isPinned` in `RdStreamServer.java`), load the end a connection per chunk,
+  last first (the index is in the last few hundred KB), and the desktop relay
+  passes a chunk on as its bytes arrive (`PASS_ON`, as Android's did). A
+  restart whose spot is already loaded now finds its start in ~0.15 s.
+- **The browser decodes from the keyframe to the exact spot** before showing a
+  frame (up to 10 s of film in a Blu-ray encode). A far jump in the converted
+  stream (the seek bar, a number key — more than `EXACT_JUMP_MAX_S` away) now
+  lands on the keyframe the restart begins at, at most `SNAP_MAX_S` early
+  (`ConvertedFeed.seek(t, { exact: false })`); ← → stay exact.
+- **The picks**: in the app's page player the conversion counted as free, so a
+  Dolby release ranked with an AAC one, and an AV1 encode won on size.
+  `rankReleasesForPlayback` now puts, at the same resolution, AV1 the chip
+  doesn't decode (`av1Hardware`: MediaCapabilities' `powerEfficient`, a TV's
+  own decoders) behind H.264/HEVC, then audio that plays as it is ahead of
+  audio the app converts (a second language counts as maybe — "MULTi4" too).
+  Not on a TV: Android's player there decodes Dolby/DTS itself. dAV1nci's
+  Joker has no frame marked a keyframe at all (ffprobe: none in 15 min).
+Converted jumps after these: 0.4-4 s (Spider-Man 12-20 s → 0.4-3.4 s).
+What's left is mostly Real-Debrid: a new connection answers in 0.3-0.7 s from
+Mumbai (`mum1` is 7 ms from the user), but now and then 2-5 s.
+
 ### Premium on Android: StreamVault's player, Android's on a TV
 Phones, tablets and computers play Premium in StreamVault's own player
 (`DebridVideo`, with its settings, subtitles and release picker). **The user
@@ -458,6 +491,27 @@ TV app reads (`updates.ts`), so phones and computers get no prompt;
 site, the relay in `src/lib/appSignIn.ts`. `stream-vault.site/apk` (vercel.json)
 redirects to the newest APK for Downloader. Force TV mode in a desktop browser
 with `localStorage['sv-tv'] = '1'`.
+
+**The TV's own home screen** (`TvHome.java`, Android's TV provider): a
+channel of the app's own, "StreamVault" — the viewer's picks (Home's personal
+rows; trending for a guest) — and Watch Next for what they're part-way
+through. Home sends both once its rows load (`app/src/tv/TvHomePublisher.tsx`
+→ `tvHome.ts` → `SvNative.publishTvHome`, at most hourly when unchanged). The
+channel is the app's first, so Android TV's home shows its row without asking,
+and `TvHomeReceiver` fills it at install (`INITIALIZE_PROGRAMS`, trending from
+`/tmdb/trending/*`), before the app is opened; a card the viewer removes stays
+off until they watch it again. **Google TV's home shows no app's channels**
+(other launchers such as Projectivy do), and its Continue watching may ignore
+Watch Next from an app outside the Play Store — on the emulator it can't be
+seen without a Google account. Every card is a `stream-vault.site/watch/…?play=1`
+link to MainActivity: `playLinkTarget` opens the player (a shared title without
+`play=1` still opens its page). Capacitor hands the page the link the app was
+opened with as `appUrlOpen` too, on a cold start; once handled,
+`SvNative.takeLaunchLink` clears it so a page rebuilt after its renderer was
+ended doesn't play it again. Try it with
+`adb shell am start -a android.intent.action.VIEW -d '<link>' -n site.streamvault.app/.MainActivity`
+and `adb shell am broadcast -a android.media.tv.action.INITIALIZE_PROGRAMS -n site.streamvault.app/.TvHomeReceiver`;
+logcat tag `SvTvHome` says how many cards went out.
 
 Tablets use the same trick: the app's layouts switch at Tailwind's `lg`
 (1024 CSS px), and many tablets are ~960 wide in landscape (1920x1200 at
