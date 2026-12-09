@@ -64,8 +64,8 @@ describe('the language a title plays in', () => {
     expect(audioLanguageChoices(frieren)).toEqual(['ja', 'en'])
     // A Japanese film that isn't animation is like any other
     expect(audioLanguageFor({ id: 6, original_language: 'ja', genres: [{ id: 18 }] }, 'movie')).toBe('en')
-    expect(audioLanguageChoices({ id: 7, original_language: 'hi' })).toEqual(['hi', 'en'])
-    expect(audioLanguageChoices({ id: 8, original_language: 'en' })).toEqual(['en', 'hi'])
+    expect(audioLanguageChoices({ id: 7, original_language: 'hi' })).toEqual(['hi', 'en', 'ta'])
+    expect(audioLanguageChoices({ id: 8, original_language: 'en' })).toEqual(['en', 'hi', 'ta'])
   })
 
   it("is the viewer's own pick for the title once they made one", () => {

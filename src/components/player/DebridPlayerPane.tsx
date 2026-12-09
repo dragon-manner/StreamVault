@@ -194,7 +194,7 @@ function languageTag(rel: DebridRelease): string | null {
 }
 
 /** Languages the player offers a whole other version in, when the playing file hasn't got them. */
-const SWITCHABLE_LANGUAGES: AudioLanguage[] = ['hi', 'en']
+const SWITCHABLE_LANGUAGES: AudioLanguage[] = ['hi', 'en', 'ta']
 
 type Status = 'searching' | 'loading-stream' | 'downloading' | 'ready' | 'not-found' | 'error' | 'access-refused'
 

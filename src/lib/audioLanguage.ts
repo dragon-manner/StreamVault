@@ -3,8 +3,8 @@
  *
  * A title plays in its original language when that's Hindi (The Family
  * Man, Jawan, Panchayat...) or when it's anime (Japanese), and in English
- * otherwise. The other choice is always there — English for those, Hindi
- * for the rest — on the title page and in the player's settings; the pick is
+ * otherwise. The other choices are always there — English for those, Hindi
+ * and Tamil for the rest — on the title page and in the player's settings; the pick is
  * kept per title, so the next episode plays in it too.
  *
  * Anime releases say it the other way round: one that names no language is
@@ -58,10 +58,10 @@ export function audioBaseFor(media: TitleLanguageInfo): AudioLanguage {
   return isAnime(media) ? JAPANESE : DEFAULT_AUDIO_LANGUAGE
 }
 
-/** The languages offered for a title, its own first: Japanese · English for anime, Hindi · English, English · Hindi. */
+/** The languages offered for a title, its own first: Japanese · English for anime, Hindi · English · Tamil, English · Hindi · Tamil. */
 export function audioLanguageChoices(media: TitleLanguageInfo): AudioLanguage[] {
   if (isAnime(media)) return [JAPANESE, DEFAULT_AUDIO_LANGUAGE]
-  return media.original_language === 'hi' ? ['hi', DEFAULT_AUDIO_LANGUAGE] : [DEFAULT_AUDIO_LANGUAGE, 'hi']
+  return media.original_language === 'hi' ? ['hi', DEFAULT_AUDIO_LANGUAGE, 'ta'] : [DEFAULT_AUDIO_LANGUAGE, 'hi', 'ta']
 }
 
 const storageKey = (kind: string, id: number) => `sv:audio-lang:${kind}:${id}`
