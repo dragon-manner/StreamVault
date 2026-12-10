@@ -66,6 +66,42 @@ describe('decidePremium', () => {
   })
 })
 
+describe('decidePremium while Premium is free for everyone', () => {
+  const free = { admin: false, pausedForAll: false, promo: true } as const
+
+  it('lets a guest in, with no account at all — from the app', () => {
+    expect(decidePremium({ ...free, signedIn: false, fromApp: true })).toBe('granted')
+  })
+
+  it('lets in an account the admin never approved, and keeps approved ones in', () => {
+    expect(decidePremium({ ...free, signedIn: true, access: access('none'), fromApp: true })).toBe('granted')
+    expect(decidePremium({ ...free, signedIn: true, access: access('granted'), fromApp: true })).toBe('granted')
+  })
+
+  it('is still the app only, and an old app build is still asked to update', () => {
+    expect(decidePremium({ ...free, signedIn: false, fromApp: false })).toBe('app-only')
+    expect(decidePremium({ ...free, signedIn: true, access: access('none'), fromApp: false })).toBe('app-only')
+    expect(decidePremium({ ...free, signedIn: false, fromApp: true, outdatedApp: true })).toBe('update-required')
+  })
+
+  it('keeps out accounts the admin paused or suspended', () => {
+    expect(decidePremium({ ...free, signedIn: true, access: access('paused'), fromApp: true })).toBe('paused')
+    expect(decidePremium({ ...free, signedIn: true, access: access('none', true), fromApp: true })).toBe('suspended')
+  })
+
+  it('gives way to "Premium paused for everyone"', () => {
+    expect(decidePremium({ ...free, pausedForAll: true, signedIn: false, fromApp: true })).toBe('sign-in-required')
+    expect(decidePremium({ ...free, pausedForAll: true, signedIn: true, access: access('none'), fromApp: true })).toBe('not-approved')
+    expect(decidePremium({ ...free, pausedForAll: true, signedIn: true, access: access('granted'), fromApp: true })).toBe('paused-for-all')
+  })
+
+  it('once over, only approved accounts play again', () => {
+    expect(decidePremium({ ...free, promo: false, signedIn: false, fromApp: true })).toBe('sign-in-required')
+    expect(decidePremium({ ...free, promo: false, signedIn: true, access: access('none'), fromApp: true })).toBe('not-approved')
+    expect(decidePremium({ ...free, promo: false, signedIn: true, access: access('granted'), fromApp: true })).toBe('granted')
+  })
+})
+
 describe('isMissingSchema', () => {
   it('recognises the errors a database without the migration answers with', () => {
     expect(isMissingSchema({ code: '42703', message: 'column User.premiumAccess does not exist' })).toBe(true)

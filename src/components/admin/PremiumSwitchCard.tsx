@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Pause, Play } from 'lucide-react'
 import { toast } from 'sonner'
-import { AdminApiError, fetchAdminSettings, setPremiumPausedForAll } from '@/lib/api'
+import { AdminApiError, fetchAdminSettings, setPremiumPausedForAll, type AdminSettings } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -15,7 +15,7 @@ export function PremiumSwitchCard() {
   const mutation = useMutation({
     mutationFn: setPremiumPausedForAll,
     onSuccess: (next) => {
-      queryClient.setQueryData(['admin-settings'], next)
+      queryClient.setQueryData<AdminSettings>(['admin-settings'], (old) => ({ ...old, ...next }))
       toast.success(next.premiumPausedForAll ? 'Premium paused for everyone but you' : 'Premium is on for approved accounts')
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Could not change the setting'),

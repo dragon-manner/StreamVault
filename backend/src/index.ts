@@ -31,6 +31,7 @@ import f1Router from './routes/f1'
 import tvLinkRouter from './routes/tvLink'
 import skipSegmentsRouter from './routes/skipSegments'
 import meRouter from './routes/me'
+import premiumPromoRouter from './routes/premiumPromo'
 import adminUsersRouter from './routes/adminUsers'
 import sitemapRouter from './routes/sitemap'
 import { requireAdminAuth } from './admin/middleware'
@@ -132,6 +133,7 @@ app.use('/me', meRouter)
 app.use('/recommendations', recommendationsRouter)
 app.use('/dislikes', dislikesRouter)
 app.use('/debrid', debridRouter)
+app.use('/premium', premiumPromoRouter)
 app.use('/releases', releasesRouter)
 app.use('/f1', f1Router)
 app.use('/tv-link', tvLinkRouter)

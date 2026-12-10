@@ -19,17 +19,27 @@ import { debridDownloadsAllowed, decidePremium, getUserAccess, isMissingSchema, 
 import { strictRateLimiter } from '../cybersecurity/rateLimiter'
 import { bearerToken, fillMissingProfile } from '../lib/accountProfile'
 import { isAppRequest, isOutdatedApp } from '../lib/clientKind'
+import { getPremiumPromo } from '../lib/premiumPromo'
 
 const router = Router()
 
 router.get('/access', requireUserAllowSuspended, async (req: Request, res: Response) => {
   const userId = getUserId(req)!
-  const [access, pausedForAll, downloads] = await Promise.all([
+  const [access, pausedForAll, downloads, promo] = await Promise.all([
     getUserAccess(userId),
     isPremiumPausedForAll(),
     debridDownloadsAllowed(userId),
+    getPremiumPromo(),
   ])
-  const premium = decidePremium({ admin: false, signedIn: true, access, pausedForAll, fromApp: isAppRequest(req), outdatedApp: isOutdatedApp(req) })
+  const premium = decidePremium({
+    admin: false,
+    signedIn: true,
+    access,
+    pausedForAll,
+    promo: promo.active,
+    fromApp: isAppRequest(req),
+    outdatedApp: isOutdatedApp(req),
+  })
   // Asked at every app/site start: the moment to fill in who an account is, if we don't know (not waited for)
   void fillMissingProfile(userId, bearerToken(req.headers.authorization))
   res.set('Cache-Control', 'private, no-store')

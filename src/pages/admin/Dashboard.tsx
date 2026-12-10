@@ -10,6 +10,7 @@ import AdminLoginModal from '@/components/admin/AdminLoginModal'
 import { AdminModeBadge } from '@/components/admin/AdminModeBadge'
 import { PremiumStatusCard } from '@/components/admin/PremiumStatusCard'
 import { PremiumSwitchCard } from '@/components/admin/PremiumSwitchCard'
+import { PremiumPromoCard } from '@/components/admin/PremiumPromoCard'
 import { UsersPanel } from '@/components/admin/UsersPanel'
 import { AccessRequestsPanel } from '@/components/admin/AccessRequestsPanel'
 
@@ -102,6 +103,7 @@ export default function AdminDashboard() {
           <div className="mx-auto max-w-7xl">
             <PremiumStatusCard />
             <PremiumSwitchCard />
+            <PremiumPromoCard />
             <AccessRequestsPanel />
             <UsersPanel />
           </div>

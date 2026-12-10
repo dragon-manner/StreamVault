@@ -29,7 +29,7 @@ This file is automatically read by Claude Code at the start of each session to m
   - Trie-based search autocomplete
   - Favorites/Dislikes system
   - Continue watching tracking
-  - Premium (Real-Debrid) server — admin + accounts the admin approves
+  - Premium (Real-Debrid) server — admin + accounts the admin approves (+ everyone in the app during a free period)
   - Public release search for magnet-link downloads
   - F1 archive — every season's race weekends, each session to watch (Premium) or download
   - Admin dashboard
@@ -283,6 +283,30 @@ framework) or `test.use({ admin: true })` (Playwright) holds an admin
 session; set `mockApi.state.users` / `premiumPausedForAll` / `accessRequests` to test
 accounts, and `mockApi.state.asApp = true` to play an approved account's Premium
 (as the app would).
+
+### Premium free for everyone (the admin's free period)
+For as many days as the admin picks (1–90), anyone in the app plays Premium —
+no sign-in, no approval: the dashboard's "Premium free for everyone" card
+(website `PremiumPromoCard`, app `FreePremiumSection`) calls
+`PUT /admin/settings/premium-promo` with `{ days }` (from now; a running
+period keeps its start) or `{ stop: true }`. Stored as `AppSetting`
+'premium-promo' → `{ startedAt, endsAt }` (no migration, `lib/premiumPromo.ts`),
+it ends by itself at `endsAt`: approved accounts keep Premium, everyone else is
+back to invite-only. `decidePremium` takes `promo`: a guest or an unapproved
+account passes, still app-only and held to `PREMIUM_MIN_APP_VERSION`; paused or
+suspended accounts stay out, and "paused for everyone" outranks it. A guest
+has no token, so `requirePremiumAccess` answers a website guest (no app header)
+at once and looks the settings up only for the app's; the app marks a guest's
+`/debrid/` calls with the header too (`isPremiumCall` in `clientHeader.ts`).
+Public `GET /premium/promo` feeds `usePremiumPromo` (`src/lib/premiumPromo.ts`):
+`usePremiumAccess` unlocks Premium for guests only when `isRunningInApp()`
+(`markRunningInApp` in `app/src/main.tsx`), the website's `PremiumPane` says
+"Premium is free in the app until …", and the app shows `PromoNotice` once per
+period (`localStorage['sv-premium-promo-seen']` = `startedAt`). Guests stream
+only (no Premium downloads). Members are emailed with
+`backend/scripts/send-promo-email.ts` (plain text, `lib/promoEmail.ts`; dry
+run by default, `--send --log <file>` never mails anyone twice). E2E:
+`mockApi.state.premiumPromo`, `e2e/tests/premium-free-for-all.e2e.ts`.
 
 ### Premium starts instantly in the app
 On a title page, Premium gets the release ready on Real-Debrid

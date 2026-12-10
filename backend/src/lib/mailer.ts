@@ -19,7 +19,8 @@ const SEND_TIMEOUT_MS = 8000
 export interface Email {
   to: string
   subject: string
-  html: string
+  /** Leave out for a plain-text-only email (a personal note reads as one, and lands in the inbox, not Promotions). */
+  html?: string
   text: string
 }
 
@@ -51,7 +52,7 @@ export async function sendEmail(email: Email): Promise<SendResult> {
         from: process.env.MAIL_FROM?.trim() || DEFAULT_FROM,
         to: [email.to],
         subject: email.subject,
-        html: email.html,
+        ...(email.html ? { html: email.html } : {}),
         text: email.text,
         ...(replyTo ? { reply_to: replyTo } : {}),
       }),
