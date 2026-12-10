@@ -46,6 +46,12 @@ export type PremiumDecision =
 /**
  * The rule, on its own so it can be tested without a database. The admin
  * plays anywhere; an approved account only from the app (see lib/clientKind).
+ *
+ * While the admin has made Premium free for everyone (`promo`, see
+ * lib/premiumPromo), anyone in the app plays too — a guest with no account,
+ * or an account the admin never approved — still only in the app, and not
+ * while Premium is paused for everyone. An account the admin paused or
+ * suspended stays out.
  */
 export function decidePremium(who: {
   admin: boolean
@@ -55,12 +61,18 @@ export function decidePremium(who: {
   fromApp: boolean
   /** The app build asking is older than Premium allows. */
   outdatedApp?: boolean
+  /** Premium is free for everyone right now (lib/premiumPromo). */
+  promo?: boolean
 }): PremiumDecision {
   if (who.admin) return 'granted'
-  if (!who.signedIn || !who.access) return 'sign-in-required'
-  if (who.access.suspended) return 'suspended'
-  if (who.access.premiumAccess === 'none') return 'not-approved'
-  if (who.access.premiumAccess === 'paused') return 'paused'
+  const freeForAll = who.promo === true && !who.pausedForAll
+  if (!who.signedIn || !who.access) {
+    if (!freeForAll) return 'sign-in-required'
+  } else {
+    if (who.access.suspended) return 'suspended'
+    if (who.access.premiumAccess === 'none' && !freeForAll) return 'not-approved'
+    if (who.access.premiumAccess === 'paused') return 'paused'
+  }
   if (who.pausedForAll) return 'paused-for-all'
   if (!who.fromApp) return 'app-only'
   if (who.outdatedApp) return 'update-required'

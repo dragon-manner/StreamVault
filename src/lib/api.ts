@@ -2,6 +2,7 @@ import { CONFIG, Media, MediaMode } from './config'
 import type { SkipSegments } from './skipSegments'
 import { getProviderById, WATCH_REGION } from './ottProviders'
 import { getDeviceContext } from './telemetry'
+import type { PremiumPromo } from './premiumPromo'
 
 /* ======================================================
    API BASE
@@ -1075,8 +1076,19 @@ export function updateAdminUser(id: string, change: AdminUserChange): Promise<{ 
   return adminRequest(`/admin/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(change) })
 }
 
-export function fetchAdminSettings(): Promise<{ premiumPausedForAll: boolean }> {
+export interface AdminSettings {
+  premiumPausedForAll: boolean
+  /** Premium free for everyone in the app (absent from an older backend). */
+  premiumPromo?: PremiumPromo
+}
+
+export function fetchAdminSettings(): Promise<AdminSettings> {
   return adminRequest('/admin/settings')
+}
+
+/** Make Premium free for everyone in the app for `days` days from now, or stop it now. */
+export function setPremiumPromo(change: { days: number } | { stop: true }): Promise<{ premiumPromo: PremiumPromo }> {
+  return adminRequest('/admin/settings/premium-promo', { method: 'PUT', body: JSON.stringify(change) })
 }
 
 export function setPremiumPausedForAll(pausedForAll: boolean): Promise<{ premiumPausedForAll: boolean }> {

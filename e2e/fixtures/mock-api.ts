@@ -142,6 +142,11 @@ export class MockApi {
       mockUser('google-oauth2|e2e-other', 'sam@streamvault.test', 'Sam Other'),
     ],
     premiumPausedForAll: false,
+    /**
+     * Premium free for everyone in the app (backend/src/lib/premiumPromo.ts):
+     * null = off. Set `{ startedAt, endsAt }` (ISO times) to run one.
+     */
+    premiumPromo: null as { startedAt: string; endsAt: string } | null,
     /** Premium access requests sent from the app (none by default). */
     accessRequests: [] as MockAccessRequest[],
     /**
@@ -419,17 +424,29 @@ export class MockApi {
 
     // — Account access, decided like backend/src/lib/userAccess.ts decidePremium —
     const me = () => this.state.users.find((u) => u.id === SIGNED_IN.sub)
+    const promo = () => {
+      const p = this.state.premiumPromo
+      const now = Date.now()
+      return p
+        ? { active: Date.parse(p.startedAt) <= now && now < Date.parse(p.endsAt), startedAt: p.startedAt, endsAt: p.endsAt }
+        : { active: false, startedAt: null, endsAt: null }
+    }
     const premiumFor = (req: MockRequest): string => {
       if (req.admin) return 'granted'
+      const freeForAll = promo().active && !this.state.premiumPausedForAll
       const user = req.authenticated ? me() : undefined
-      if (!user) return 'sign-in-required'
-      if (user.suspendedAt) return 'suspended'
-      if (user.premiumAccess === 'none') return 'not-approved'
-      if (user.premiumAccess === 'paused') return 'paused'
+      if (!user) {
+        if (!freeForAll) return 'sign-in-required'
+      } else {
+        if (user.suspendedAt) return 'suspended'
+        if (user.premiumAccess === 'none' && !freeForAll) return 'not-approved'
+        if (user.premiumAccess === 'paused') return 'paused'
+      }
       if (this.state.premiumPausedForAll) return 'paused-for-all'
       const fromApp = this.state.asApp || /^app(\/|$)/.test(req.headers['x-streamvault-client'] ?? '')
       return fromApp ? 'granted' : 'app-only'
     }
+    this.on('GET', '/premium/promo', () => ok(promo()))
     this.on('GET', '/me/access', (req) => {
       if (!req.authenticated || req.admin) return { status: 401, json: { error: 'Unauthorized' } }
       const reason = premiumFor(req)
@@ -469,7 +486,7 @@ export class MockApi {
         return ok({ user })
       })
     )
-    this.on('GET', '/admin/settings', adminOnly(() => ok({ premiumPausedForAll: this.state.premiumPausedForAll })))
+    this.on('GET', '/admin/settings', adminOnly(() => ok({ premiumPausedForAll: this.state.premiumPausedForAll, premiumPromo: promo() })))
 
     // — Admin: Premium access requests (backend/src/routes/accessRequests.ts) —
     this.on(
@@ -503,6 +520,23 @@ export class MockApi {
       adminOnly(({ params }) => {
         this.state.accessRequests = this.state.accessRequests.filter((r) => r.userId !== params.userId)
         return ok({ ok: true })
+      })
+    )
+    this.on(
+      'PUT',
+      '/admin/settings/premium-promo',
+      adminOnly(({ body }) => {
+        const change = (body ?? {}) as { days?: number; stop?: boolean }
+        const now = Date.now()
+        if (change.stop) {
+          if (this.state.premiumPromo && promo().active) this.state.premiumPromo.endsAt = new Date(now).toISOString()
+        } else if (Number.isInteger(change.days) && change.days! >= 1 && change.days! <= 90) {
+          const startedAt = promo().active ? this.state.premiumPromo!.startedAt : new Date(now).toISOString()
+          this.state.premiumPromo = { startedAt, endsAt: new Date(now + change.days! * 86_400_000).toISOString() }
+        } else {
+          return { status: 400, json: { error: 'days must be a whole number from 1 to 90, or stop: true' } }
+        }
+        return ok({ premiumPromo: promo() })
       })
     )
     this.on(

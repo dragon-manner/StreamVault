@@ -13,6 +13,7 @@ import { TitleBar } from '@app/components/shell/TitleBar'
 import { TabBar } from '@app/components/shell/TabBar'
 import { WindowStrip, useFramelessClass } from '@app/components/shell/WindowControls'
 import { UpdatePrompt } from '@app/components/UpdatePrompt'
+import { PromoNotice } from '@app/components/PromoNotice'
 import { Welcome } from '@app/screens/Welcome'
 import { HomeScreen } from '@app/screens/HomeScreen'
 import { HoverPreviewLayer } from '@app/components/HoverPreview'
@@ -129,6 +130,7 @@ export function App() {
           </main>
           {!fullscreen && <TabBar />}
           {!fullscreen && <UpdatePrompt />}
+          {!fullscreen && <PromoNotice />}
         </DislikesProvider>
       </FavoritesProvider>
     </MotionConfig>
