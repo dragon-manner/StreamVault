@@ -11,6 +11,7 @@ import { GenreTiles } from '@app/components/GenreTiles'
 import { TvTabs } from '@app/components/TvTabs'
 import { isWebos } from '@app/native/platform'
 import { onSearchFocusRequest } from '@app/lib/searchFocus'
+import { useScreenState } from '@app/lib/screenState'
 
 /** Each one is answered by what it names: a director's films, a studio's, a topic's. */
 const QUICK = ['Christopher Nolan', 'Korean drama', 'Bollywood', 'Studio Ghibli', 'Marvel', 'True crime', 'Shah Rukh Khan', 'Time travel', 'Pixar', 'Star Wars']
@@ -45,12 +46,15 @@ export function SearchScreen() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebounced(query.trim())
-      setParams(query.trim() ? { q: query.trim() } : {}, { replace: true })
+      // Only when it changed: a rewrite is a new history entry, and coming back
+      // to this one would lose its scroll position to it
+      if ((new URLSearchParams(window.location.search).get('q') ?? '') !== query.trim()) {
+        setParams(query.trim() ? { q: query.trim() } : {}, { replace: true })
+      }
     }, 280)
     return () => clearTimeout(timer)
   }, [query, setParams])
 
-  const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   // Two pages at most — a search is answered, not scrolled forever. The first
   // shows the moment it arrives; the second fills in under it, so a search
   // never waits on two round trips before showing anything.
@@ -74,8 +78,10 @@ export function SearchScreen() {
     return { results: [...first.results, ...second.results.filter((m) => !seen.has(`${m.media_type}:${m.id}`))], entity: first.entity ?? null }
   }, [first, second])
   const results = answer?.results
-  // A new search starts on "All"
-  useEffect(() => setKindFilter('all'), [debounced])
+  // The filter belongs to the search it was picked on: a new one starts on "All"
+  const [filter, setFilter] = useScreenState<{ query: string; kind: KindFilter }>('filter', { query: '', kind: 'all' })
+  const kindFilter = filter.query === debounced ? filter.kind : 'all'
+  const setKindFilter = (kind: KindFilter) => setFilter({ query: debounced, kind })
   const counts = useMemo(() => {
     const movie = (results ?? []).filter((m) => kindOf(m) === 'movie').length
     return { movie, tv: (results ?? []).length - movie }

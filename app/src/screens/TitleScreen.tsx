@@ -34,6 +34,7 @@ import { findPremiumReleases } from '@/lib/premiumSearch'
 import { TrailerBackdrop, TrailerOverlay, useTrailer } from '@app/components/Trailer'
 import { TvTabs } from '@app/components/TvTabs'
 import { CastRow, CollectionCard } from '@app/components/TitleExtras'
+import { useScreenState } from '@app/lib/screenState'
 
 export function TitleScreen() {
   const params = useParams()
@@ -127,14 +128,15 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
   const progress = continueEntries?.find((e) => e.item.tmdbId === media.id && e.item.mediaType === kind)?.item
 
   /** A server picked on this page; until then the start rule decides (and follows Premium access as it loads). */
-  const [picked, setPicked] = useState<string | null>(null)
+  const [picked, setPicked] = useScreenState<string | null>('server', null)
   const server = picked ?? startServer(kind, premium, settings, progress?.server)
-  const [season, setSeason] = useState(progress?.season ?? 1)
+  const [pickedSeason, setSeason] = useScreenState<number | null>('season', null)
+  const season = pickedSeason ?? progress?.season ?? 1
   const [seasonsOpen, setSeasonsOpen] = useState(false)
   const [download, setDownload] = useState<DownloadTarget | null>(null)
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useScreenState('expanded', false)
   const [liked, setLiked] = useState(false)
-  const [tab, setTab] = useState<Tab>(kind === 'tv' ? 'episodes' : 'similar')
+  const [tab, setTab] = useScreenState<Tab>('tab', kind === 'tv' ? 'episodes' : 'similar')
 
   const activeSeason = seasons.some((s) => s.season_number === season) ? season : seasons[0]?.season_number ?? season
   const imdbId = media.imdb_id ?? media.external_ids?.imdb_id
@@ -739,7 +741,7 @@ function LanguageChips({
               selected ? 'text-black' : 'bg-fill text-white/85 hover:bg-[rgb(118_118_128/0.32)]'
             )}
           >
-            {selected && <m.span layoutId="language-chip" transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white" />}
+            {selected && <m.span layoutId="language-chip" layoutDependency={active} transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white" />}
             {languageName(lang)}
             {lang === original && <span className={cn('text-[11px] font-semibold', selected ? 'text-black/55' : 'text-label-2')}>Original</span>}
           </button>

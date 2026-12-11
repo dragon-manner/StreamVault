@@ -272,3 +272,6 @@ async function trueCrime(): Promise<Media[]> {
   ])
   return [...series, ...films].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)).slice(0, 20)
 }
+
+/** Home and its categories: one screen, one tab. */
+export const HOME_PATHS = ['/', '/movies', '/tv', '/anime', '/documentaries']

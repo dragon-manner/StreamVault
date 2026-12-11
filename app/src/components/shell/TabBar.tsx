@@ -4,8 +4,7 @@ import { CircleUserRound, Download, Flag, House, Search, type AppIcon } from '@/
 import { FloatingNav } from '@/components/layout/FloatingNav'
 import { useDownloads } from '@app/downloads/store'
 import { requestSearchFocus } from '@app/lib/searchFocus'
-
-const HOME_PATHS = ['/', '/movies', '/tv', '/anime', '/documentaries']
+import { HOME_PATHS } from '@app/lib/catalog'
 
 interface Tab {
   to: string

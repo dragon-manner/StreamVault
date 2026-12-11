@@ -2,13 +2,15 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { LazyMotion, MotionConfig } from 'framer-motion'
+import { AnimatePresence, LazyMotion, MotionConfig } from 'framer-motion'
 import { toast } from 'sonner'
 import { FavoritesProvider } from '@/context/FavoritesContext'
 import { DislikesProvider } from '@/context/DislikesContext'
 import { AccountSync } from '@/components/layout/AccountSync'
 import { desktop, isAndroid, isTv, SvNative } from '@app/native/platform'
 import { useSettings } from '@app/lib/settings'
+import { HOME_PATHS } from '@app/lib/catalog'
+import { EASE_OUT } from '@app/lib/motion'
 import { TitleBar } from '@app/components/shell/TitleBar'
 import { TabBar } from '@app/components/shell/TabBar'
 import { WindowStrip, useFramelessClass } from '@app/components/shell/WindowControls'
@@ -73,6 +75,7 @@ export function App() {
   useTvPlaybackRecovery()
   useEscapeBridge()
   useScrollMemory()
+  const main = useScreenFade(location.pathname)
   useFramelessClass()
   usePreloadScreens()
 
@@ -87,6 +90,8 @@ export function App() {
   }
 
   const fullscreen = FULLSCREEN.test(location.pathname)
+  // Home's categories are one screen; every other path is its own
+  const screenKey = HOME_PATHS.includes(location.pathname) ? '/' : location.pathname
   return (
     <LazyMotion features={loadMotionFeatures}>
       <MotionConfig reducedMotion={isTv ? 'always' : 'user'}>
@@ -99,8 +104,11 @@ export function App() {
           {isTv && <TvOpenOnPhoneLayer />}
           {/* A narrow (snapped, split-screen) desktop window: a slim title bar instead — the players carry their own */}
           {!fullscreen && <WindowStrip />}
-          <main className="relative z-10 min-h-[100dvh] text-foreground">
+          <main ref={main} className="relative z-10 min-h-[100dvh] text-foreground">
             <Suspense fallback={<div className="min-h-[100dvh]" />}>
+              {/* What a screen has when it appears is simply there — coming back to one replayed
+                  every entrance from invisible. What arrives later still animates in. */}
+              <AnimatePresence key={screenKey} initial={false}>
               <Routes location={location}>
                 <Route path="/" element={<HomeScreen mode="home" />} />
                 <Route path="/movies" element={<HomeScreen mode="movie" />} />
@@ -128,6 +136,7 @@ export function App() {
                 <Route path="/login" element={<Navigate to={isTv ? '/tv-signin' : '/me'} replace />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
+              </AnimatePresence>
             </Suspense>
           </main>
           {!fullscreen && <TabBar />}
@@ -150,6 +159,22 @@ function usePreloadScreens() {
     const idle = window.requestIdleCallback ? window.requestIdleCallback(run, { timeout: 2500 }) : window.setTimeout(run, 1200)
     return () => (window.cancelIdleCallback ? window.cancelIdleCallback(idle) : window.clearTimeout(idle))
   }, [])
+}
+
+/**
+ * A change of screen eases in from half-way, never from black. Opacity only:
+ * a transform on <main> would unpin the screens' fixed bars while it ran.
+ */
+function useScreenFade(pathname: string) {
+  const main = useRef<HTMLElement>(null)
+  const shown = useRef(pathname)
+  useLayoutEffect(() => {
+    if (shown.current === pathname) return
+    shown.current = pathname
+    if (isTv || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    main.current?.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 220, easing: `cubic-bezier(${EASE_OUT.join(',')})` })
+  }, [pathname])
+  return main
 }
 
 /**

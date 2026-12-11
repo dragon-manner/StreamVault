@@ -10,6 +10,7 @@ import { item, stagger } from '@app/lib/motion'
 import { prefetchTitleDetails } from '@app/lib/useTitle'
 import { isTv } from '@app/native/platform'
 import { previewTrigger } from './HoverPreview'
+import { useRowMemory } from '@app/lib/screenState'
 
 export type MediaKind = 'movie' | 'tv'
 
@@ -111,6 +112,23 @@ const CACHED_MS = 80
  * a screen shouldn't blink every poster on it). The state lives on the
  * element, not in React: a row of posters arriving re-renders nothing.
  */
+/**
+ * The images shown most lately, held so they stay in memory: read back from the
+ * disk cache, a screen returned to stood with empty cards for a moment. Not on
+ * a TV, which hasn't the memory to spare.
+ */
+const KEPT_IMAGES = 150
+const kept = new Map<string, HTMLImageElement>()
+function keepImage(src: string) {
+  if (isTv) return
+  const held = kept.get(src) ?? new Image()
+  held.src = src
+  // Back of the queue: the one dropped is the one not shown the longest
+  kept.delete(src)
+  kept.set(src, held)
+  if (kept.size > KEPT_IMAGES) kept.delete(kept.keys().next().value as string)
+}
+
 export function FadeImg({ className, onLoad, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
   const placedAt = useRef(0)
   const place = useCallback((el: HTMLImageElement | null) => {
@@ -126,8 +144,12 @@ export function FadeImg({ className, onLoad, ...props }: React.ImgHTMLAttributes
       alt=""
       decoding="async"
       {...props}
+      // One still held is drawn with the screen it's on: left lazy and decoded
+      // aside, it came a beat after, over an empty card
+      {...(props.src && kept.has(props.src) ? { loading: 'eager', decoding: 'sync' } : null)}
       onLoad={(e) => {
         const el = e.currentTarget
+        if (props.src) keepImage(props.src)
         if (!el.dataset.loaded) el.dataset.loaded = performance.now() - placedAt.current < CACHED_MS ? 'cached' : 'true'
         onLoad?.(e)
       }}
@@ -199,6 +221,7 @@ export function RowHeader({ title, action }: { title: string; action?: ReactNode
 export function Row({ title, action, children, className, gap = 'gap-2.5 lg:gap-4' }: { title: string; action?: ReactNode; children: ReactNode; className?: string; gap?: string }) {
   const scroller = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ start: true, end: false })
+  useRowMemory(scroller, title, children)
 
   const measure = useCallback(() => {
     const el = scroller.current

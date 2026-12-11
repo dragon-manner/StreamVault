@@ -112,7 +112,7 @@ export function ServerChips({ kind, server, onPick, layoutId = 'server-chip' }: 
               active ? 'text-black' : 'bg-fill text-white/85 hover:bg-[rgb(118_118_128/0.32)]'
             )}
           >
-            {active && <m.span layoutId={layoutId} transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white" />}
+            {active && <m.span layoutId={layoutId} layoutDependency={server} transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white" />}
             {isPremium && (option.locked ? <Lock className="h-3.5 w-3.5" /> : <Zap className={cn('h-3.5 w-3.5 fill-current', !active && 'text-ios-yellow')} />)}
             {option.name}
             {option.detail && <span className={cn('text-[11px] font-semibold', active ? 'text-black/55' : 'text-label-2')}>{option.detail}</span>}

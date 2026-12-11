@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Loader2 } from '@/components/icons'
@@ -7,6 +7,7 @@ import { BROWSE_GENRES, fetchGenrePage, type BrowseSort } from '@app/lib/extras'
 import { PosterGrid, PosterGridSkeleton } from '@app/components/media'
 import { PageHeader } from '@app/components/PageHeader'
 import { SegmentedControl } from '@app/components/kit'
+import { useScreenState } from '@app/lib/screenState'
 
 type Kind = 'movie' | 'tv'
 
@@ -27,9 +28,9 @@ export function BrowseScreen() {
     ...(genre?.movie ? [{ id: 'movie' as const, label: 'Movies' }] : []),
     ...(genre?.tv ? [{ id: 'tv' as const, label: 'Shows' }] : []),
   ]
-  const [picked, setKind] = useState<Kind | null>(null)
+  const [picked, setKind] = useScreenState<Kind | null>('kind', null)
   const kind: Kind = picked && kinds.some((k) => k.id === picked) ? picked : kinds[0]?.id ?? 'movie'
-  const [sort, setSort] = useState<BrowseSort>('popular')
+  const [sort, setSort] = useScreenState<BrowseSort>('sort', 'popular')
 
   const query = useInfiniteQuery({
     queryKey: ['app-browse', slug, kind, sort],

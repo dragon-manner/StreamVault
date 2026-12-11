@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Loader2 } from '@/components/icons'
@@ -8,6 +8,7 @@ import { fetchServicePage, type BrowseSort } from '@app/lib/extras'
 import { PosterGrid, PosterGridSkeleton } from '@app/components/media'
 import { PageHeader } from '@app/components/PageHeader'
 import { SegmentedControl } from '@app/components/kit'
+import { useScreenState } from '@app/lib/screenState'
 
 type Kind = 'movie' | 'tv'
 
@@ -28,8 +29,8 @@ const MAX_PAGES = 30
 export function ServiceScreen() {
   const { id } = useParams()
   const provider = getProviderById(id ?? '')
-  const [kind, setKind] = useState<Kind>('movie')
-  const [sort, setSort] = useState<BrowseSort>('popular')
+  const [kind, setKind] = useScreenState<Kind>('kind', 'movie')
+  const [sort, setSort] = useScreenState<BrowseSort>('sort', 'popular')
 
   const query = useInfiniteQuery({
     queryKey: ['app-service', provider?.id, kind, sort],

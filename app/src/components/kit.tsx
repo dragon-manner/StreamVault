@@ -287,6 +287,8 @@ export function SegmentedControl<T extends string>({
             {active && (
               <m.span
                 layoutId={layoutId}
+                // Slides when the choice changes, not when the page around it moves
+                layoutDependency={value}
                 transition={spring}
                 className="absolute inset-0 -z-10 rounded-[7px] bg-[#636366] shadow-[0_3px_8px_rgb(0_0_0/0.12),0_3px_1px_rgb(0_0_0/0.04)]"
               />

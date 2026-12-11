@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { m } from 'framer-motion'
@@ -8,6 +8,7 @@ import { EASE_OUT } from '@app/lib/motion'
 import { fetchPerson, filmography } from '@app/lib/extras'
 import { FadeImg, PosterGrid, PosterGridSkeleton, PosterRow, tmdbImg } from '@app/components/media'
 import { NavBar, SegmentedControl } from '@app/components/kit'
+import { useScreenState } from '@app/lib/screenState'
 
 type Shelf = 'movie' | 'tv'
 
@@ -47,8 +48,8 @@ export function PersonScreen() {
     staleTime: 6 * 60 * 60 * 1000,
   })
   const works = useMemo(() => (person ? filmography(person) : null), [person])
-  const [shelf, setShelf] = useState<Shelf | null>(null)
-  const [bioOpen, setBioOpen] = useState(false)
+  const [shelf, setShelf] = useScreenState<Shelf | null>('shelf', null)
+  const [bioOpen, setBioOpen] = useScreenState('bio', false)
 
   if (isLoading || !person || !works) {
     return (
