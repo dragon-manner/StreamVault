@@ -42,7 +42,12 @@ const GLIDE = { type: 'spring', duration: 0.55, bounce: 0.12 } as const
  */
 export function FloatingNav({ items, label, className }: FloatingNavProps) {
   return (
-    <div
+    // layoutScroll on a fixed element makes Motion measure everything inside it
+    // against the screen, not the page. Otherwise a new screen scrolling to the
+    // top reads as the bar moving: its buttons drop off the screen and glide
+    // back, and a second tap on Search hits what's behind them
+    <m.div
+      layoutScroll
       className={cn('pointer-events-none fixed inset-x-0 z-50 flex justify-center', className)}
       style={{ bottom: 'calc(var(--sab, env(safe-area-inset-bottom, 0px)) + 12px)' }}
     >
@@ -107,6 +112,6 @@ export function FloatingNav({ items, label, className }: FloatingNavProps) {
           )
         })}
       </m.nav>
-    </div>
+    </m.div>
   )
 }
