@@ -183,6 +183,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@app': path.resolve(__dirname, 'src'),
+      // The app asks for the admin code in its own sheet, not the website's dialog (listed before '@', which would match first)
+      '@/components/admin/AdminLoginModal': path.resolve(__dirname, 'src/components/AdminLoginSheet.tsx'),
       '@': path.resolve(__dirname, '../src'),
       // Signed out, with no Auth0: for a TV build served over plain http while testing (Auth0's SDK refuses an insecure origin)
       ...(process.env.VITE_MOCK_AUTH === 'true' ? { '@auth0/auth0-react': path.resolve(__dirname, '../src/auth/mock-auth0.tsx') } : {}),

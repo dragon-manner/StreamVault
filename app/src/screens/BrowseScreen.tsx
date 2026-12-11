@@ -6,16 +6,8 @@ import type { Media } from '@/lib/config'
 import { BROWSE_GENRES, fetchGenrePage, type BrowseSort } from '@app/lib/extras'
 import { PosterGrid, PosterGridSkeleton } from '@app/components/media'
 import { PageHeader } from '@app/components/PageHeader'
-import { SegmentedControl } from '@app/components/kit'
+import { BrowseFilters, type BrowseKind } from '@app/components/BrowseFilters'
 import { useScreenState } from '@app/lib/screenState'
-
-type Kind = 'movie' | 'tv'
-
-const SORTS: { id: BrowseSort; label: string }[] = [
-  { id: 'popular', label: 'Popular' },
-  { id: 'top', label: 'Top Rated' },
-  { id: 'new', label: 'Newest' },
-]
 
 /** TMDB stops at page 500; nobody scrolls that far, but the feed must end somewhere. */
 const MAX_PAGES = 30
@@ -24,12 +16,9 @@ const MAX_PAGES = 30
 export function BrowseScreen() {
   const { slug } = useParams()
   const genre = BROWSE_GENRES.find((g) => g.slug === slug)
-  const kinds: { id: Kind; label: string }[] = [
-    ...(genre?.movie ? [{ id: 'movie' as const, label: 'Movies' }] : []),
-    ...(genre?.tv ? [{ id: 'tv' as const, label: 'Shows' }] : []),
-  ]
-  const [picked, setKind] = useScreenState<Kind | null>('kind', null)
-  const kind: Kind = picked && kinds.some((k) => k.id === picked) ? picked : kinds[0]?.id ?? 'movie'
+  const kinds: BrowseKind[] = [...(genre?.movie ? (['movie'] as const) : []), ...(genre?.tv ? (['tv'] as const) : [])]
+  const [picked, setKind] = useScreenState<BrowseKind | null>('kind', null)
+  const kind: BrowseKind = picked && kinds.includes(picked) ? picked : kinds[0] ?? 'movie'
   const [sort, setSort] = useScreenState<BrowseSort>('sort', 'popular')
 
   const query = useInfiniteQuery({
@@ -68,10 +57,7 @@ export function BrowseScreen() {
   return (
     <div className="px-4 pb-tabbar pt-page lg:px-12">
       <PageHeader back backTo="/search" title={genre.name} />
-      <div className="mb-5 flex flex-wrap items-center gap-3 lg:mb-7">
-        {kinds.length > 1 && <SegmentedControl<Kind> size="sm" layoutId="browse-kind" value={kind} onChange={setKind} options={kinds} className="w-full sm:w-auto" />}
-        <SegmentedControl<BrowseSort> size="sm" layoutId="browse-sort" value={sort} onChange={setSort} options={SORTS} className="w-full sm:w-auto" />
-      </div>
+      <BrowseFilters kinds={kinds} kind={kind} onKind={setKind} sort={sort} onSort={setSort} />
 
       {query.isLoading ? (
         <PosterGridSkeleton count={18} />

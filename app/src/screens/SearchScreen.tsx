@@ -201,7 +201,7 @@ export function SearchScreen() {
                       <span className="min-w-0 flex-1">
                         <span className="t-subhead line-clamp-2 font-semibold">{titleOf(m)}</span>
                         <span className="t-footnote block text-label-2">
-                          {kindOf(m) === 'tv' ? 'Series' : 'Film'}
+                          {kindOf(m) === 'tv' ? 'Series' : 'Movie'}
                           {yearOf(m) ? ` · ${yearOf(m)}` : ''}
                         </span>
                       </span>
@@ -218,10 +218,10 @@ export function SearchScreen() {
 }
 
 const ENTITY_LINE: Record<SearchEntity['kind'], (e: SearchEntity) => string> = {
-  person: (e) => (e.role === 'Actor' ? 'Best-known roles' : `Films and shows · ${e.role}`),
-  company: () => 'Studio · its films and shows',
+  person: (e) => (e.role === 'Actor' ? 'Best-known roles' : `Movies and shows · ${e.role}`),
+  company: () => 'Studio · its movies and shows',
   collection: () => 'The whole franchise, in order',
-  keyword: () => 'Films and shows about it',
+  keyword: () => 'Movies and shows about it',
 }
 
 /** Who or what the search named, above that entity's titles. */

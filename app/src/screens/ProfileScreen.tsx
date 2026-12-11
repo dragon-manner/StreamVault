@@ -35,6 +35,12 @@ const PREMIUM_LABEL: Record<string, string> = {
   'update-required': 'Update the app to use it',
 }
 
+/** With no name set, Auth0 gives the email as one: show the part before the @ (the address is on the line below). */
+function displayName({ name, nickname }: { name?: string; nickname?: string }) {
+  if (name && !name.includes('@')) return name
+  return nickname || name?.split('@')[0]
+}
+
 export function ProfileScreen() {
   const { isAuthenticated, user, signIn, signOut, isLoading } = useAppAuth()
   const access = usePremiumAccess()
@@ -42,7 +48,7 @@ export function ProfileScreen() {
   const settings = useSettings()
   const [serverOpen, setServerOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
-  /** What Premium films start in on this device (lib/qualityPreference) — the players' "Start films in". */
+  /** What Premium movies start in on this device (lib/qualityPreference) — the players' "Start films in". */
   const [streamQuality, setStreamQuality] = useState<StreamQuality>(readQualityPreference)
   const [qualityOpen, setQualityOpen] = useState(false)
   const startsOn = startServer('movie', access.premium, settings)
@@ -70,7 +76,7 @@ export function ProfileScreen() {
                     </span>
                   )}
                   <div className="min-w-0">
-                    <p className="line-clamp-2 break-words text-[22px] font-bold capitalize leading-7 tracking-[-0.015em] lg:text-[26px] lg:leading-8">{user.name || user.nickname}</p>
+                    <p className="line-clamp-2 break-words text-[22px] font-bold capitalize leading-7 tracking-[-0.015em] lg:text-[26px] lg:leading-8">{displayName(user)}</p>
                     <p className="truncate text-[13px] text-white/50">{user.email}</p>
                     <div className="mt-2.5 flex flex-wrap gap-2">
                       <PremiumPill active={access.premium} label={premiumStatus} />
@@ -237,7 +243,7 @@ export function ProfileScreen() {
         open={qualityOpen}
         onOpenChange={setQualityOpen}
         title="Streaming quality"
-        description="What Premium films start in on this device. The player’s Quality menu still switches the one playing."
+        description="What Premium movies start in on this device. The player’s Quality menu still switches the one playing."
       >
         <ul className="flex flex-col gap-0.5">
           {QUALITY_CHOICES.map((choice) => (

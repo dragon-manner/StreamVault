@@ -27,7 +27,7 @@ import { FadeImg, PosterGrid, PosterGridSkeleton, backdropSrcSet, tmdbImg } from
 import { ServerChips } from '@app/components/ServerSheet'
 import { DownloadOptionsSheet } from '@app/components/DownloadOptionsSheet'
 import { Sheet } from '@app/components/Sheet'
-import { Button, CircleButton, ListRow, ListSection, NavBar, SegmentedControl } from '@app/components/kit'
+import { Button, CircleButton, ListRow, ListSection, NavBar, UnderlineTabs } from '@app/components/kit'
 import { languageName, releaseHasLanguage, type AudioLanguage } from '@/lib/audioLanguage'
 import { useAudioLanguage } from '@/hooks/useAudioLanguage'
 import { findPremiumReleases } from '@/lib/premiumSearch'
@@ -35,6 +35,7 @@ import { TrailerBackdrop, TrailerOverlay, useTrailer } from '@app/components/Tra
 import { TvTabs } from '@app/components/TvTabs'
 import { CastRow, CollectionCard } from '@app/components/TitleExtras'
 import { useScreenState } from '@app/lib/screenState'
+import { SortButton } from '@app/components/SortButton'
 
 export function TitleScreen() {
   const params = useParams()
@@ -466,7 +467,7 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
                 (isWebos ? (
                   <TvTabs options={tabs} value={shownTab} onChange={setTab} />
                 ) : (
-                  <SegmentedControl options={tabs} value={shownTab} onChange={setTab} layoutId="title-tab" className="mb-6 w-full lg:max-w-md" />
+                  <UnderlineTabs options={tabs} value={shownTab} onChange={setTab} layoutId="title-tab" className="-mx-4 mb-5 lg:mx-0" />
                 ))}
 
               <AnimatePresence mode="wait">
@@ -534,6 +535,13 @@ function StripButton({ label, onClick, children }: { label: string; onClick: () 
 
 type Downloads = ReturnType<typeof useDownloadAction>
 
+type EpisodeOrder = 'oldest' | 'newest'
+
+const EPISODE_ORDERS: { id: EpisodeOrder; label: string }[] = [
+  { id: 'oldest', label: 'Oldest first' },
+  { id: 'newest', label: 'Newest first' },
+]
+
 function Episodes({
   media,
   seasons,
@@ -557,29 +565,47 @@ function Episodes({
 }) {
   const navigate = useNavigate()
   const { data: episodes, isLoading } = useSeasonEpisodes(media.id, season, true)
+  // Newest first suits a show being kept up with
+  const [order, setOrder] = useScreenState<EpisodeOrder>('episode-order', 'oldest')
+  const listed = useMemo(() => (order === 'newest' ? [...(episodes ?? [])].reverse() : episodes), [episodes, order])
   const fewSeasons = seasons.length <= 10
 
   return (
     <div>
-      {seasons.length > 1 &&
-        (fewSeasons ? (
-          <div className="no-scrollbar -mx-4 mb-4 flex gap-5 overflow-x-auto px-4 lg:mx-0 lg:px-0">
-            {seasons.map((s) => (
-              <button
-                key={s.season_number}
-                type="button"
-                onClick={() => onSeason(s.season_number)}
-                className={cn('t-headline shrink-0 transition-colors', s.season_number === season ? 'text-white' : 'text-label-3 hover:text-label-2')}
-              >
-                Season {s.season_number}
-              </button>
-            ))}
-          </div>
+      {/* The season on the left, the order on the right, as over a genre's grid */}
+      <div className="mb-4 flex items-center justify-between gap-3">
+        {/* A phone names the season on a button, so the seasons don't read as a second row of tabs; a wide window has room to list them */}
+        {seasons.length > 1 ? (
+          <>
+            <button
+              type="button"
+              onClick={onOpenSeasons}
+              aria-haspopup="dialog"
+              className={cn('press flex h-10 items-center gap-2 rounded-full bg-fill pl-4 pr-3 text-[14px] font-semibold text-white', fewSeasons && 'lg:hidden')}
+            >
+              Season {season}
+              <ChevronDown className="h-4 w-4 text-white/60" strokeWidth={2.4} aria-hidden="true" />
+            </button>
+            {fewSeasons && (
+              <div className="no-scrollbar hidden min-w-0 gap-5 overflow-x-auto lg:flex">
+                {seasons.map((s) => (
+                  <button
+                    key={s.season_number}
+                    type="button"
+                    onClick={() => onSeason(s.season_number)}
+                    className={cn('t-headline shrink-0 transition-colors', s.season_number === season ? 'text-white' : 'text-label-3 hover:text-label-2')}
+                  >
+                    Season {s.season_number}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
         ) : (
-          <button type="button" onClick={onOpenSeasons} className="t-headline press mb-4 flex items-center gap-1">
-            Season {season} <ChevronDown className="h-[18px] w-[18px] text-label-2" strokeWidth={2.4} />
-          </button>
-        ))}
+          <p className="t-headline">{listed ? `${listed.length} episode${listed.length === 1 ? '' : 's'}` : ''}</p>
+        )}
+        <SortButton<EpisodeOrder> options={EPISODE_ORDERS} value={order} onChange={setOrder} />
+      </div>
 
       {isLoading ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -588,8 +614,8 @@ function Episodes({
           ))}
         </div>
       ) : (
-        <m.ul key={season} variants={stagger(0.015)} initial="hidden" animate="show" className="grid gap-x-4 gap-y-4 md:grid-cols-2 md:gap-y-7 xl:grid-cols-3">
-          {episodes?.map((ep) => {
+        <m.ul key={`${season}-${order}`} variants={stagger(0.015)} initial="hidden" animate="show" className="grid gap-x-4 gap-y-4 md:grid-cols-2 md:gap-y-7 xl:grid-cols-3">
+          {listed?.map((ep) => {
             const record = downloads.recordFor({ tmdbId: media.id, mediaType: 'tv', season, episode: ep.episode_number })
             const isCurrent = progress?.season === season && progress?.episode === ep.episode_number
             return (

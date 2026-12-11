@@ -158,12 +158,12 @@ export function rowsFor(mode: MediaMode): RowSpec[] {
       return [
         { key: 'top', title: 'Top 10 Documentaries This Week', style: 'top10', load: trendingDocumentaries },
         { key: 'series', title: 'Docuseries Everyone’s Watching', kind: 'tv', style: 'wide', load: currentDocuseries },
-        { key: 'films', title: 'Popular Documentary Films', kind: 'movie', load: recentDocumentaryFilms },
+        { key: 'films', title: 'Popular Documentary Movies', kind: 'movie', load: recentDocumentaryFilms },
         { key: 'new', title: 'New Releases', load: () => fetchRecentlyAdded('documentary') },
         { key: 'truecrime', title: 'True Crime', load: trueCrime },
         { key: 'sport', title: 'Sports Stories', load: sportsDocumentaries },
         { key: 'picks', title: "Editor's Picks", load: picks(AUTHORS_CHOICE_DOCUMENTARIES) },
-        { key: 'acclaimed', title: 'Acclaimed Films', kind: 'movie', load: () => fetchDiscover('movie', { with_genres: '99', sort_by: 'vote_average.desc', 'vote_count.gte': '400' }) },
+        { key: 'acclaimed', title: 'Acclaimed Movies', kind: 'movie', load: () => fetchDiscover('movie', { with_genres: '99', sort_by: 'vote_average.desc', 'vote_count.gte': '400' }) },
       ]
     default:
       return [

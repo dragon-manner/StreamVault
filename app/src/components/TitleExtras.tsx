@@ -83,7 +83,7 @@ export function CollectionCard({ media }: { media: Media }) {
         <span className="min-w-0 flex-1">
           <span className="t-caption block font-semibold uppercase tracking-[0.08em] text-white/60">Part of</span>
           <span className="block truncate text-[19px] font-bold leading-tight text-white lg:text-[24px]">{collection.name}</span>
-          <span className="t-footnote mt-0.5 block text-white/70">Every film in the series, in order</span>
+          <span className="t-footnote mt-0.5 block text-white/70">Every movie in the series, in order</span>
         </span>
         <ChevronRight className="h-6 w-6 shrink-0 text-white/70" strokeWidth={2.4} />
       </span>

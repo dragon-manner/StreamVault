@@ -7,20 +7,8 @@ import { getProviderById } from '@/lib/ottProviders'
 import { fetchServicePage, type BrowseSort } from '@app/lib/extras'
 import { PosterGrid, PosterGridSkeleton } from '@app/components/media'
 import { PageHeader } from '@app/components/PageHeader'
-import { SegmentedControl } from '@app/components/kit'
+import { BrowseFilters, type BrowseKind } from '@app/components/BrowseFilters'
 import { useScreenState } from '@app/lib/screenState'
-
-type Kind = 'movie' | 'tv'
-
-const KINDS: { id: Kind; label: string }[] = [
-  { id: 'movie', label: 'Movies' },
-  { id: 'tv', label: 'Shows' },
-]
-const SORTS: { id: BrowseSort; label: string }[] = [
-  { id: 'popular', label: 'Popular' },
-  { id: 'top', label: 'Top Rated' },
-  { id: 'new', label: 'Newest' },
-]
 
 /** TMDB stops at page 500; nobody scrolls that far, but the feed must end somewhere. */
 const MAX_PAGES = 30
@@ -29,7 +17,7 @@ const MAX_PAGES = 30
 export function ServiceScreen() {
   const { id } = useParams()
   const provider = getProviderById(id ?? '')
-  const [kind, setKind] = useScreenState<Kind>('kind', 'movie')
+  const [kind, setKind] = useScreenState<BrowseKind>('kind', 'movie')
   const [sort, setSort] = useScreenState<BrowseSort>('sort', 'popular')
 
   const query = useInfiniteQuery({
@@ -67,10 +55,7 @@ export function ServiceScreen() {
   return (
     <div className="px-4 pb-tabbar pt-page lg:px-12">
       <PageHeader back backTo="/" title={provider.displayName} subtitle={`What's streaming on ${provider.displayName} in India`} />
-      <div className="mb-5 flex flex-wrap items-center gap-3 lg:mb-7">
-        <SegmentedControl<Kind> size="sm" layoutId="service-kind" value={kind} onChange={setKind} options={KINDS} className="w-full sm:w-auto" />
-        <SegmentedControl<BrowseSort> size="sm" layoutId="service-sort" value={sort} onChange={setSort} options={SORTS} className="w-full sm:w-auto" />
-      </div>
+      <BrowseFilters kinds={['movie', 'tv']} kind={kind} onKind={setKind} sort={sort} onSort={setSort} />
 
       {query.isLoading ? (
         <PosterGridSkeleton count={18} />

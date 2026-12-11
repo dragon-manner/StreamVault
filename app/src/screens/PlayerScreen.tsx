@@ -572,7 +572,7 @@ function EpisodePicker({
             <button
               key={s.season_number}
               onClick={() => setShownSeason(s.season_number)}
-              className={`h-[30px] shrink-0 rounded-full px-3 text-[13px] font-semibold transition-colors ${s.season_number === shownSeason ? 'bg-white text-black' : 'bg-fill text-white/85 hover:bg-white/15'}`}
+              className={`h-8 shrink-0 rounded-full px-3.5 text-[14px] font-semibold transition-colors ${s.season_number === shownSeason ? 'bg-white text-black' : 'bg-fill text-white/85 hover:bg-white/15'}`}
             >
               S{s.season_number}
             </button>

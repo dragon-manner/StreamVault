@@ -202,7 +202,7 @@ export const WideCard = memo(function WideCard({ media, kind, className }: { med
         <RatingBadge value={media.vote_average} />
       </div>
       <p className="t-subhead mt-2 truncate font-semibold text-white">{titleOf(media)}</p>
-      <p className="t-footnote truncate text-label-2">{[kindOf(media, kind) === 'tv' ? 'Series' : 'Film', year].filter(Boolean).join(' · ')}</p>
+      <p className="t-footnote truncate text-label-2">{[kindOf(media, kind) === 'tv' ? 'Series' : 'Movie', year].filter(Boolean).join(' · ')}</p>
     </TitleLink>
   )
 })

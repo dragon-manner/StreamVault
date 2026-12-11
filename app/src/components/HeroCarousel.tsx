@@ -172,7 +172,7 @@ function HeroCopy({ media, kind, logo }: { media: Media; kind: MediaKind; logo: 
   const inList = isFavorited(media.id, kind)
   const genres = genreNames(media.genre_ids ?? genreIdsOf(media), 2)
   const year = yearOf(media)
-  const meta = [kind === 'tv' ? 'Series' : 'Film', year, genres.join(', ')].filter(Boolean).join(' · ')
+  const meta = [kind === 'tv' ? 'Series' : 'Movie', year, genres.join(', ')].filter(Boolean).join(' · ')
 
   return (
     <m.div
