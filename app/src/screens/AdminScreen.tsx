@@ -9,7 +9,7 @@ import { clearAdminToken, type AdminAccessRequest } from '@/lib/api'
 import { useIsAdmin } from '@/hooks/useIsAdmin'
 import { useAccessRequests } from '@/hooks/useAccessRequests'
 import AdminLoginModal from '@/components/admin/AdminLoginModal'
-import { AccountsSection, PremiumServerSection } from '@app/screens/admin/AdminSections'
+import { AccountsSection, FreePremiumSection, PremiumServerSection } from '@app/screens/admin/AdminSections'
 
 /**
  * The admin dashboard, in the app: Premium access requests first (approve or
@@ -46,6 +46,7 @@ export function AdminScreen() {
         <div className="flex flex-col">
           <AccessRequests />
           <PremiumServerSection />
+          <FreePremiumSection />
           <AccountsSection />
         </div>
       ) : (

@@ -19,6 +19,7 @@ import AdminLoginModal from '@/components/admin/AdminLoginModal'
 import type { DebridPlayerPaneProps } from './DebridPlayerPane'
 import { ActionRow, PaneBackdrop, PremiumLoading, StatusMessage, primaryAction, secondaryAction } from './PremiumLoading'
 import { loadDebridPlayer } from './loadDebridPlayer'
+import { promoEndDay } from '@/lib/premiumPromo'
 
 const DebridPlayerPane = lazy(() => loadDebridPlayer().then((module) => ({ default: module.DebridPlayerPane })))
 
@@ -93,7 +94,15 @@ export function PremiumPane({ elsewhere, ...props }: PremiumPaneProps) {
   }
 
   if (!access.premium || signingIn) {
-    const notice = NOTICES[access.reason === 'granted' ? 'sign-in-required' : access.reason]
+    // Premium is free for everyone right now — in the app (the website's guests and unapproved accounts land here)
+    const freeInApp = !!access.freeUntil && ['sign-in-required', 'not-approved', 'app-only'].includes(access.reason)
+    const notice = freeInApp
+      ? {
+          heading: `Premium is free in the app until ${promoEndDay(access.freeUntil!)}`,
+          body: 'No account and no sign-in needed: get the StreamVault app for Android, Linux or Windows, pick a title and press Play.',
+          elsewhere: 'Every other server works here too.',
+        }
+      : NOTICES[access.reason === 'granted' ? 'sign-in-required' : access.reason]
     return (
       <PaneBackdrop backdropUrl={props.backdropUrl} onBack={props.onBack}>
         <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-white/10" aria-hidden="true">
@@ -104,12 +113,12 @@ export function PremiumPane({ elsewhere, ...props }: PremiumPaneProps) {
           <button onClick={props.onSwitchServer} className={primaryAction}>
             {props.exitLabel ?? 'Switch server'}
           </button>
-          {access.reason === 'app-only' && (
+          {(access.reason === 'app-only' || freeInApp) && (
             <a href={APP_DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" className={secondaryAction}>
               Get the app
             </a>
           )}
-          {access.reason === 'sign-in-required' && (
+          {access.reason === 'sign-in-required' && !freeInApp && (
             <Link to="/login" className={secondaryAction}>
               Sign in
             </Link>

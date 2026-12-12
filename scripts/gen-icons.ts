@@ -95,6 +95,7 @@ const ICONS: Record<string, string> = {
   FolderOpen: 'folder-open',
   Gauge: 'speedometer-middle',
   Hash: 'hashtag',
+  Gift: 'gift',
   Heart: 'heart',
   Home: 'home-2',
   House: 'home-2',

@@ -9,6 +9,7 @@ import { AppAuthProvider } from '@app/auth/AppAuthProvider'
 import { App } from '@app/App'
 import { registerPremiumStreams } from '@app/native/premiumStreams'
 import { markAppRequests } from '@app/native/clientHeader'
+import { markRunningInApp } from '@/lib/premiumPromo'
 import { detectTv, isAndroid, isDesktop } from '@app/native/platform'
 import { startTvMode } from '@app/tv/tvRemote'
 import { registerNativePlayer } from '@app/native/nativePlayer'
@@ -17,6 +18,8 @@ import { fitTabletLayout } from '@app/native/tabletLayout'
 import './app.css'
 
 markAppRequests()
+// Premium free for everyone (the admin's free period) is the app's: shared code asks isRunningInApp
+markRunningInApp()
 // Per-platform styling hooks: Android's WebView gets solid bars instead of live blur (app.css)
 document.documentElement.classList.add(isAndroid ? 'sv-android' : isDesktop ? 'sv-desktop' : 'sv-web')
 registerPremiumStreams()

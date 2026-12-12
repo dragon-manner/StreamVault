@@ -82,6 +82,7 @@ import { formatPlayerTime, readResumePosition, resumeKey, saveResumePosition } f
 import { useQueryClient } from '@tanstack/react-query'
 import { clearAdminToken } from '@/lib/api'
 import { MY_ACCESS_QUERY_KEY, usePremiumAccess } from '@/hooks/usePremiumAccess'
+import { PREMIUM_PROMO_QUERY_KEY } from '@/lib/premiumPromo'
 import { DebridVideo, type Struggle } from './DebridVideo'
 import { ActionRow, PaneBackdrop, PremiumLoading, StatusMessage, primaryAction, secondaryAction } from './PremiumLoading'
 import type { PlayerAudio, PlayerAudioOption, PlayerSource } from './PlayerControls'
@@ -360,6 +361,8 @@ export function DebridPlayerPane({
     if (status !== 'access-refused') return
     clearAdminToken()
     void queryClient.invalidateQueries({ queryKey: [MY_ACCESS_QUERY_KEY] })
+    // A guest refused: the free period may have just ended
+    void queryClient.invalidateQueries({ queryKey: [PREMIUM_PROMO_QUERY_KEY] })
   }, [status, queryClient])
   const [statusMessage, setStatusMessage] = useState('Finding the best stream…')
   const [playback, setPlayback] = useState<DebridReadyPlayback | null>(null)

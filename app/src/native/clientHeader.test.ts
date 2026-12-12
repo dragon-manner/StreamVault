@@ -45,6 +45,14 @@ describe('markAppRequests', () => {
     expect(sent.map((h) => h.get(CLIENT_HEADER))).toEqual([null, null])
   })
 
+  // While Premium is free for everyone, a guest's Premium calls must say they come from the app
+  test('marks a guest’s Premium calls, with no sign-in', async () => {
+    await window.fetch(`${API}/debrid/media-search?tmdbId=1`)
+    await window.fetch(`${API}/debrid/play`, { method: 'POST', headers: { 'Content-Type': 'application/json' } })
+    expect(sent.map((h) => h.get(CLIENT_HEADER))).toEqual(['app/9.9.9', 'app/9.9.9'])
+    expect(sent[1].get('Content-Type')).toBe('application/json')
+  })
+
   test('never marks calls to other hosts', async () => {
     await window.fetch('https://elsewhere.test/x', { headers: { Authorization: 'Bearer t' } })
     expect(sent[0].get(CLIENT_HEADER)).toBeNull()

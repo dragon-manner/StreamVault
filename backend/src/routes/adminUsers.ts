@@ -3,8 +3,9 @@
  *
  *   GET   /admin/users?q=&limit=&offset=    — accounts, most recently active first
  *   PATCH /admin/users/:id                  — { premiumAccess?, suspended?, debridDownloads? }
- *   GET   /admin/settings                   — { premiumPausedForAll }
+ *   GET   /admin/settings                   — { premiumPausedForAll, premiumPromo }
  *   PUT   /admin/settings/premium           — { pausedForAll: boolean }
+ *   PUT   /admin/settings/premium-promo     — { days: 1-90 } free for everyone that long from now, or { stop: true }
  *
  * Until the 2026-11-15 migration is applied these answer 503 with
  * `code: 'migration_required'`, and the dashboard says what to run.
@@ -25,6 +26,7 @@ import {
   setPremiumPausedForAll,
   type PremiumAccess,
 } from '../lib/userAccess'
+import { PROMO_MAX_DAYS, getPremiumPromo, promoDays, startPremiumPromo, stopPremiumPromo } from '../lib/premiumPromo'
 
 const router = Router()
 // Per route, not router.use: this router is mounted at /admin, beside the
@@ -146,7 +148,8 @@ router.patch('/users/:id', requireAdminAuth, async (req: Request, res: Response)
 })
 
 router.get('/settings', requireAdminAuth, async (_req: Request, res: Response) => {
-  return res.json({ premiumPausedForAll: await isPremiumPausedForAll() })
+  const [premiumPausedForAll, premiumPromo] = await Promise.all([isPremiumPausedForAll(), getPremiumPromo()])
+  return res.json({ premiumPausedForAll, premiumPromo })
 })
 
 router.put('/settings/premium', requireAdminAuth, async (req: Request, res: Response) => {
@@ -160,6 +163,30 @@ router.put('/settings/premium', requireAdminAuth, async (req: Request, res: Resp
   }
   logger.info('Admin set Premium pause for everyone', { pausedForAll })
   return res.json({ premiumPausedForAll: pausedForAll })
+})
+
+/**
+ * Premium free for everyone in the app — no sign-in, no approval — for
+ * `days` days from now (a running period is changed to end then), or
+ * `stop` it now. Accounts the admin approved keep Premium either way.
+ */
+router.put('/settings/premium-promo', requireAdminAuth, async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { days?: unknown; stop?: unknown }
+  const days = promoDays(body.days)
+  if (body.stop !== true && days === null) {
+    return res.status(400).json({ error: `days must be a whole number from 1 to ${PROMO_MAX_DAYS}, or stop: true` })
+  }
+  const { promo, error } = body.stop === true ? await stopPremiumPromo() : await startPremiumPromo(days!)
+  if (error) {
+    if (isMissingSchema(error)) return migrationRequired(res)
+    logger.error('Premium promo update failed', { error: error.message })
+    return res.status(500).json({ error: 'Could not save the setting' })
+  }
+  logger.info(body.stop === true ? 'Admin stopped free Premium for everyone' : 'Admin made Premium free for everyone', {
+    days,
+    endsAt: promo.endsAt,
+  })
+  return res.json({ premiumPromo: promo })
 })
 
 export default router

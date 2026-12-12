@@ -6,6 +6,7 @@ import { AnimatePresence, m } from 'framer-motion'
 import { toast } from 'sonner'
 import { Check, Clock, Download, Film, Info, Loader2, MonitorPlay, Send, Star, Subtitles, Zap } from '@/components/icons'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
+import { daysWord, promoDaysLeft, promoEndDay } from '@/lib/premiumPromo'
 import { fetchMyAccessRequest, sendAccessRequest, type AccessRequest } from '@/lib/api'
 import { useAppAuth } from '@app/auth/AppAuthProvider'
 import { openExternal } from '@app/native/platform'
@@ -51,8 +52,12 @@ export function PremiumScreen() {
                 <Check strokeWidth={3} />
               </IconTile>
             }
-            label={access.admin ? 'Premium is on — you’re the admin' : 'You have Premium'}
-            detail="Pick Premium in the server list on any movie or episode, or tap Download to save it offline."
+            label={access.admin ? 'Premium is on — you’re the admin' : access.freeUntil ? 'Premium is free for everyone' : 'You have Premium'}
+            detail={
+              access.freeUntil && !access.admin
+                ? `Until ${promoEndDay(access.freeUntil)} (${daysWord(promoDaysLeft(access.freeUntil))} left) — no sign-in needed. Open any movie or episode and press Play.`
+                : 'Pick Premium in the server list on any movie or episode, or tap Download to save it offline.'
+            }
           />
           <div className="px-4 pb-4 pt-1">
             <Button variant="tinted" className="w-full" onClick={() => navigate('/')}>

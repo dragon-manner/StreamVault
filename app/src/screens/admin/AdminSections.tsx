@@ -2,22 +2,25 @@ import { useEffect, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, m } from 'framer-motion'
 import { toast } from 'sonner'
-import { CheckCircle2, ChevronDown, Loader2, Pause, Search, TriangleAlert, Zap } from '@/components/icons'
+import { CheckCircle2, ChevronDown, Gift, Loader2, Pause, Search, TriangleAlert, Zap } from '@/components/icons'
 import {
   AdminApiError,
   fetchAdminSettings,
   fetchAdminUsers,
   getAdminToken,
   setPremiumPausedForAll,
+  setPremiumPromo,
   updateAdminUser,
   premiumEmailNote,
+  type AdminSettings,
   type AdminUser,
   type AdminUserChange,
   type PremiumAccessLevel,
 } from '@/lib/api'
 import { fetchDebridStatus } from '@/lib/debridApi'
 import { cn } from '@/lib/utils'
-import { IconTile, ListRow, ListSection, SegmentedControl, Switch } from '@app/components/kit'
+import { Button, IconTile, ListRow, ListSection, SegmentedControl, Switch, TextField } from '@app/components/kit'
+import { daysWord, promoDaysLeft, promoEndDay, promoRunning, PREMIUM_PROMO_QUERY_KEY } from '@/lib/premiumPromo'
 import { EASE_OUT } from '@app/lib/motion'
 
 /*
@@ -40,7 +43,7 @@ export function PremiumServerSection() {
   const toggle = useMutation({
     mutationFn: setPremiumPausedForAll,
     onSuccess: (next) => {
-      queryClient.setQueryData(['admin-settings'], next)
+      queryClient.setQueryData<AdminSettings>(['admin-settings'], (old) => ({ ...old, ...next }))
       toast.success(next.premiumPausedForAll ? 'Premium paused for everyone but you' : 'Premium is on for approved accounts')
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Could not change the setting'),
@@ -91,6 +94,84 @@ export function PremiumServerSection() {
           />
         }
       />
+    </ListSection>
+  )
+}
+
+// ── Premium free for everyone ───────────────────────────────────────────────
+
+const PROMO_DEFAULT_DAYS = 10
+const PROMO_MAX_DAYS = 90
+
+/**
+ * For the days the admin picks, anyone in the app plays Premium — no sign-in,
+ * no approval — and the app says so once when it opens. When it ends (or is
+ * stopped), accounts the admin approved keep Premium; everyone else loses it.
+ */
+export function FreePremiumSection() {
+  const queryClient = useQueryClient()
+  const settings = useQuery({ queryKey: ['admin-settings'], queryFn: fetchAdminSettings, retry: false })
+  const [daysText, setDaysText] = useState(String(PROMO_DEFAULT_DAYS))
+  const change = useMutation({
+    mutationFn: setPremiumPromo,
+    onSuccess: (next, asked) => {
+      queryClient.setQueryData<AdminSettings>(['admin-settings'], (old) => ({ premiumPausedForAll: false, ...old, ...next }))
+      void queryClient.invalidateQueries({ queryKey: [PREMIUM_PROMO_QUERY_KEY] })
+      toast.success(
+        'stop' in asked ? 'Free Premium stopped. Approved accounts keep it.' : `Premium is free for everyone until ${promoEndDay(next.premiumPromo.endsAt!)}`
+      )
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : 'Could not change the setting'),
+  })
+
+  const promo = settings.data?.premiumPromo
+  const running = promoRunning(promo)
+  const typed = Number(daysText.trim())
+  const days = Number.isInteger(typed) && typed >= 1 && typed <= PROMO_MAX_DAYS ? typed : null
+  const migrationMissing = settings.error instanceof AdminApiError && settings.error.code === 'migration_required'
+  const busy = settings.isLoading || migrationMissing || change.isPending
+
+  return (
+    <ListSection
+      header="Premium free for everyone"
+      footer="Anyone in the app plays Premium, no sign-in needed, and the app says so once when it opens. When it ends, only the accounts you approved keep it."
+    >
+      <ListRow
+        icon={
+          <IconTile color={running ? 'green' : 'gray'}>
+            <Gift />
+          </IconTile>
+        }
+        label={running ? 'Free for everyone' : 'Off'}
+        detail={
+          settings.isLoading
+            ? 'Checking…'
+            : running && promo?.endsAt
+              ? `Until ${promoEndDay(promo.endsAt)} · ${daysWord(promoDaysLeft(promo.endsAt))} left${settings.data?.premiumPausedForAll ? ' · held by the pause above' : ''}`
+              : 'Only you and the accounts you approved have Premium.'
+        }
+      />
+      <TextField
+        label="Days"
+        value={daysText}
+        onChange={setDaysText}
+        inputMode="numeric"
+        type="number"
+        min={1}
+        max={PROMO_MAX_DAYS}
+        placeholder={String(PROMO_DEFAULT_DAYS)}
+      />
+      <div className="flex gap-2 px-4 pb-4 pt-3">
+        {running && (
+          <Button variant="gray" className="flex-1" disabled={busy} onClick={() => change.mutate({ stop: true })}>
+            Stop Now
+          </Button>
+        )}
+        <Button variant="tinted" className="flex-[2]" disabled={busy || days === null} onClick={() => days !== null && change.mutate({ days })}>
+          {change.isPending && <Loader2 className="animate-spin" />}
+          {running ? `Change to ${days ?? '…'} days` : `Free for ${days ?? '…'} days`}
+        </Button>
+      </div>
     </ListSection>
   )
 }

@@ -1296,6 +1296,49 @@ function torrentioDebridKey(): string | undefined {
   return process.env.TORRENTIO_DEBRID_CACHE === 'false' ? undefined : debridKey()
 }
 
+/** Once the keyed Torrentio answer has cached releases, how much longer the keyless one may take to be merged in. */
+const KEYLESS_TORRENTIO_GRACE_MS = 250
+
+/** Otherwise, how long either Torrentio answer waits for the other once it's in. */
+const TORRENTIO_PAIR_WAIT_MS = 4000
+
+/** Both Torrentio answers as one list: the keyed rows (they carry the cache tags), then the releases only the keyless one has. */
+export function mergeTorrentioCandidates(
+  keyed: TorrentioTorrentCandidate[],
+  keyless: TorrentioTorrentCandidate[]
+): TorrentioTorrentCandidate[] {
+  const seen = new Set(keyed.map((c) => c.infoHash))
+  return trimTorrentioCandidates([...keyed, ...keyless.filter((c) => !seen.has(c.infoHash))])
+}
+
+/**
+ * Torrentio asked with the Real-Debrid key leaves releases out, sometimes all
+ * of them. On 2026-12-10 it answered no streams (`cacheMaxAge` 60) for Koffee
+ * with Karan, Panchayat and Laapataa Ladies, and for Breaking Bad in one of
+ * two tries. The same lookups without the key listed 1, 19, 30 and 287
+ * releases. For 3 Idiots the keyed answer had 23 of 171. So a series with no
+ * apibay uploads got no Premium stream at all. Only the keyed answer says
+ * what Real-Debrid has cached, so both are asked at once and merged by
+ * info-hash, and the keyed row wins.
+ *
+ * When the keyed answer has cached releases, what plays first is already
+ * decided and the keyless rows only add choices. They're merged in if they
+ * arrive within KEYLESS_TORRENTIO_GRACE_MS. Otherwise whichever answer comes
+ * first waits up to TORRENTIO_PAIR_WAIT_MS for the other. Neither promise
+ * rejects (see torrentioLookup).
+ */
+async function withKeylessTorrentio(
+  keyed: Promise<TorrentioTorrentCandidate[]>,
+  keyless: Promise<TorrentioTorrentCandidate[]>
+): Promise<TorrentioTorrentCandidate[]> {
+  const first = await Promise.race([keyed.then((rows) => ({ keyed: rows })), keyless.then((rows) => ({ keyless: rows }))])
+  if ('keyed' in first) {
+    const wait = first.keyed.some((c) => c.cached) ? KEYLESS_TORRENTIO_GRACE_MS : TORRENTIO_PAIR_WAIT_MS
+    return mergeTorrentioCandidates(first.keyed, (await resolveWithin(keyless, wait)) ?? [])
+  }
+  return mergeTorrentioCandidates((await resolveWithin(keyed, TORRENTIO_PAIR_WAIT_MS)) ?? [], first.keyless)
+}
+
 /**
  * Search for a specific movie/episode by TMDB-derived identity (title +
  * IMDb id, + season/episode for TV): Torrentio (many indexers, matched by
@@ -1333,22 +1376,35 @@ export async function searchMediaReleases(params: {
   const startedAt = Date.now()
   const torrentioKey = debridTags ? torrentioDebridKey() : undefined
 
-  const torrentioPromise: Promise<TorrentioTorrentCandidate[]> = imdbId
-    ? cachedIndexLookup(
-        `torrentio:${torrentioKey ? 'rd' : 'plain'}:${mediaType}:${imdbId}:${season ?? ''}:${episode ?? ''}`,
-        async () =>
-          trimTorrentioCandidates(
-            torrentioTorrentCandidates(
-              await searchTorrentio(imdbId, mediaType === 'tv' ? 'series' : 'movie', season, episode, torrentioKey)
+  const torrentioLookup = (key: string | undefined): Promise<TorrentioTorrentCandidate[]> =>
+    imdbId
+      ? cachedIndexLookup(
+          `torrentio:${key ? 'rd' : 'plain'}:${mediaType}:${imdbId}:${season ?? ''}:${episode ?? ''}`,
+          async () =>
+            trimTorrentioCandidates(
+              torrentioTorrentCandidates(
+                await searchTorrentio(imdbId, mediaType === 'tv' ? 'series' : 'movie', season, episode, key)
+              )
             )
-          )
-      ).catch((err: unknown) => {
-        // Best-effort, but never silent: a host Torrentio refuses (it blocks
-        // many datacenter IPs) otherwise looks exactly like "no releases".
-        logger.warn('Torrentio lookup failed', { imdbId, mediaType, season, episode, error: err instanceof Error ? err.message : String(err) })
-        return []
-      })
-    : Promise.resolve([])
+        ).catch((err: unknown) => {
+          // Best-effort, but never silent: a host Torrentio refuses (it blocks
+          // many datacenter IPs) otherwise looks exactly like "no releases".
+          logger.warn('Torrentio lookup failed', {
+            imdbId,
+            mediaType,
+            season,
+            episode,
+            keyed: !!key,
+            error: err instanceof Error ? err.message : String(err),
+          })
+          return []
+        })
+      : Promise.resolve([])
+
+  // Keyed for the cache tags, keyless for the releases the keyed answer leaves out (see withKeylessTorrentio)
+  const keylessTorrentio = torrentioLookup(undefined)
+  const keyedTorrentio = torrentioKey ? torrentioLookup(torrentioKey) : null
+  const torrentioPromise = keyedTorrentio ? withKeylessTorrentio(keyedTorrentio, keylessTorrentio) : keylessTorrentio
 
   // Series: apibay as the fallback source, as for movies — the episode on
   // its own, its season pack, and whole-series packs, kept only when they
@@ -1371,7 +1427,9 @@ export async function searchMediaReleases(params: {
           if (seen.has(hash)) continue
           seen.add(hash)
           const coverage = tvReleaseCoverage(r.name, title, tvTarget.season, tvTarget.episode)
-          if (coverage) matches.push({ ...r, coverage })
+          // A single file isn't a season. "Koffee With Karan - Season 4 - Deepika Padukone and
+          // Priyanka Chopra" is one episode that doesn't say which, and it would play for every S4 episode.
+          if (coverage && (coverage === 'episode' || r.num_files !== '1')) matches.push({ ...r, coverage })
         }
         return matches
       })
@@ -1390,10 +1448,10 @@ export async function searchMediaReleases(params: {
   // rows are taken if they're in by then, and otherwise land in the cache for
   // the next search. Waiting for them cost every start 0.5-2.5 s (measured
   // 2026-11-28: Torrentio 0.2-1.1 s, apibay 0.4-2.4 s).
-  const torrentioCachedFirst = torrentioKey
+  const torrentioCachedFirst = keyedTorrentio
     ? ((await resolveWithin(
         Promise.race([
-          torrentioPromise.then((rows) => rows.some((r) => r.cached)),
+          keyedTorrentio.then((rows) => rows.some((r) => r.cached)),
           Promise.all([apibayPromise, tvApibayPromise]).then(() => false),
         ]),
         APIBAY_WAIT_MS
