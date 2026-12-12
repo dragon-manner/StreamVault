@@ -13,7 +13,7 @@
  */
 
 import { pickNext, type Box, type Direction } from './spatialNav'
-import { SvNative } from '@app/native/platform'
+import { SvNative, isWebos } from '@app/native/platform'
 
 /** The layout width a TV gets, fitted to its screen: 1.5 device px per CSS px on 1080p. */
 export const TV_VIEWPORT_WIDTH = 1280
@@ -138,6 +138,8 @@ function sidewaysScroller(el: HTMLElement): HTMLElement | null {
  *   - Going up or down a page of rows, the row comes up to just under the
  *     top bar, its title showing — every row lands in the same place.
  *     A control on the page's first screen takes the page all the way up (the hero).
+ *     (On an LG webOS TV a row already on screen stays put, and a row that
+ *     isn't wholly on screen comes to the middle instead.)
  * A single press glides (`smooth`, run by the compositor); a held button or
  * quick presses jump, so glides never queue behind each other on a TV box.
  */
@@ -165,6 +167,18 @@ function reveal(el: HTMLElement, behavior: ScrollBehavior = 'auto', direction?: 
   }
   const vertical = direction === 'up' || direction === 'down'
   const under = topBarBottom()
+  if (isWebos) {
+    // LG webOS: a row already on screen stays where it is; the page moves only when focus reaches one that is not
+    // wholly visible (the last on the screen), and then that row comes to the middle of the screen
+    const section = el.closest('section')
+    const sectionBox = section?.getBoundingClientRect()
+    const target = sectionBox && sectionBox.height < window.innerHeight * 0.75 && sectionBox.top <= box.top ? sectionBox : box
+    const top = under + 12
+    const bottom = window.innerHeight - 24
+    if (target.top >= top && target.bottom <= bottom) return
+    scrollAxis(window, 'y', window.scrollY + (target.top + target.bottom) / 2 - (top + bottom) / 2, behavior)
+    return
+  }
   if (vertical || box.top < under || box.bottom > window.innerHeight) {
     // The row with its title, when the whole of it fits; else the control itself, a title's height down
     const section = el.closest('section')

@@ -17,7 +17,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { Captions, Check, Copy, Download, Film, Loader2, Users, X } from 'lucide-react'
+import { Captions, Check, Copy, Download, Film, Loader2, Users, X } from '@/components/icons'
 import {
   formatBytes,
   isImaxRelease,

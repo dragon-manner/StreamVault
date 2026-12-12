@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, m } from 'framer-motion'
-import { Zap } from 'lucide-react'
+import { Zap } from '@/components/icons'
 import { Button } from './kit'
 import { LogoMark } from './Logo'
 import { useAvailableUpdate } from '@app/native/updates'

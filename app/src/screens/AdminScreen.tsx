@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AnimatePresence, m } from 'framer-motion'
-import { Check, ExternalLink, Inbox, Loader2, LogOut, RefreshCw, ShieldCheck, Star, Trash2 } from 'lucide-react'
+import { Check, ExternalLink, Inbox, Loader2, LogOut, RefreshCw, ShieldCheck, Star, Trash2 } from '@/components/icons'
 import { Button, IconTile, ListRow, ListSection } from '@app/components/kit'
 import { PageHeader } from '@app/components/PageHeader'
 import { openExternal } from '@app/native/platform'

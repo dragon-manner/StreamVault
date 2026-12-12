@@ -14,6 +14,7 @@
   "desktopName": "streamvault.desktop",
   "scripts": {
     "dev": "vite",
+    "build:webos": "WEBOS=1 vite build",
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test electron/*.test.cjs",
@@ -36,7 +37,8 @@
   },
   "devDependencies": {
     "@capacitor/cli": "8.6.0",
-    "@fontsource-variable/inter": "5.2.8",
+    "@csstools/postcss-cascade-layers": "6.0.2",
+    "@csstools/postcss-is-pseudo-class": "6.0.3",
     "@fontsource-variable/manrope": "5.2.8",
     "electron": "45.2.1",
     "electron-builder": "26.18.0",

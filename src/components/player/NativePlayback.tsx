@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Play } from 'lucide-react'
+import { Play } from '@/components/icons'
 import type { DebridReadyPlayback } from '@/lib/debridApi'
 import { nearestDirectUrl, type EdgeChoice } from '@/lib/debridHost'
 import { openAppStream, type LocalStream } from '@/lib/localStream'

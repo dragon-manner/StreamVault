@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Github, Inbox, Loader2, RefreshCw, Star, Trash2 } from 'lucide-react'
+import { Check, Github, Inbox, Loader2, RefreshCw, Star, Trash2 } from '@/components/icons'
 import type { AdminAccessRequest } from '@/lib/api'
 import { useAccessRequests } from '@/hooks/useAccessRequests'
 import { Button } from '@/components/ui/button'

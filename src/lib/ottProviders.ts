@@ -24,7 +24,7 @@ export interface OTTProvider {
  * VERIFIED IDs:
  * - Netflix: 8
  * - Amazon Prime Video: 119
- * - Disney+ Hotstar: 122
+ * - JioHotstar (was Disney+ Hotstar, 122): 2336
  * - Apple TV+: 350
  * - Zee5: 232
  * - SonyLIV: 237
@@ -43,6 +43,14 @@ export const OTT_PROVIDERS: OTTProvider[] = [
     name: 'Amazon Prime Video',
     displayName: 'Prime Video',
     logo: '/logos/prime.webp',
+    region: 'IN',
+  },
+  {
+    // Disney+ Hotstar became JioHotstar (TMDB's id 122 is the retired listing)
+    id: '2336',
+    name: 'JioHotstar',
+    displayName: 'JioHotstar',
+    logo: '/logos/jiohotstar.webp',
     region: 'IN',
   },
   {

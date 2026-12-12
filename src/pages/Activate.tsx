@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { CircleAlert, CircleCheck, Tv } from 'lucide-react'
+import { CircleAlert, CircleCheck, Tv } from '@/components/icons'
 import { PageMeta } from '@/seo/PageMeta'
 import { AuthButton, AuthLayout } from '@/auth/AuthLayout'
 import { openTvLink } from '@/lib/api'

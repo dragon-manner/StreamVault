@@ -1,7 +1,7 @@
 import { useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { m } from 'framer-motion'
-import { Star } from 'lucide-react'
+import { Star } from '@/components/icons'
 import { item, stagger, EASE_OUT } from '@app/lib/motion'
 import { fetchCollection } from '@app/lib/extras'
 import { today } from '@app/lib/catalog'
@@ -46,7 +46,7 @@ export function CollectionScreen() {
           </div>
         ) : (
           <>
-            <p className="t-caption mb-2 font-semibold uppercase tracking-[0.1em] text-white/60">Film series · {collection.parts.length} films</p>
+            <p className="t-caption mb-2 font-semibold uppercase tracking-[0.1em] text-white/60">Movie series · {collection.parts.length} movies</p>
             <h1 className="t-large lg:text-[clamp(2.5rem,4vw,4rem)] lg:leading-[1.05] lg:tracking-[-0.02em]">{collection.name}</h1>
             {collection.overview && <p className="t-subhead mt-3 text-white/80 lg:text-[16px] lg:leading-[1.55]">{collection.overview}</p>}
           </>

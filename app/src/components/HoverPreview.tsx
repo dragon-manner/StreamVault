@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, m } from 'framer-motion'
-import { Check, ChevronDown, Play, Plus, Star } from 'lucide-react'
+import { Check, ChevronDown, Play, Plus, Star } from '@/components/icons'
 import type { Media } from '@/lib/config'
 import { genreNames } from '@/lib/genres'
 import { useFavorites } from '@/context/FavoritesContext'
@@ -152,7 +152,7 @@ function PreviewCard({ media, kind, rect }: Preview) {
               <Star className="h-3 w-3 fill-ios-yellow text-ios-yellow" /> {media.vote_average.toFixed(1)}
             </span>
           )}
-          {[yearOf(media), kind === 'tv' ? 'Series' : 'Film'].filter(Boolean).join(' · ')}
+          {[yearOf(media), kind === 'tv' ? 'Series' : 'Movie'].filter(Boolean).join(' · ')}
         </p>
         {genres.length > 0 && <p className="mb-2 text-[13px] text-white/60">{genres.join(' • ')}</p>}
         {media.overview && <p className="line-clamp-3 text-[13px] leading-[1.45] text-white/70">{media.overview}</p>}

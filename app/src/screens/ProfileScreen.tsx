@@ -1,6 +1,7 @@
+import { CREDITS, TMDB_NOTICE } from '@/lib/credits'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bookmark, Check, ChevronRight, Gauge, Info, Loader2, LogOut, Maximize, MonitorPlay, RefreshCw, Server, ShieldCheck, UserRound, Wifi, Zap } from 'lucide-react'
+import { Bookmark, Check, ChevronRight, Gauge, Info, Loader2, LogOut, Maximize, MonitorPlay, RefreshCw, Server, ShieldCheck, UserRound, Wifi, Zap } from '@/components/icons'
 import { CONFIG, DEBRID_SERVER_ID } from '@/lib/config'
 import { startServer } from '@app/lib/startServer'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
@@ -11,7 +12,7 @@ import { cn, initialsOf } from '@/lib/utils'
 import { useFavorites } from '@/context/FavoritesContext'
 import { useAppAuth } from '@app/auth/AppAuthProvider'
 import { updateSettings, useSettings } from '@app/lib/settings'
-import { APP_VERSION, deviceLabel, isAndroid, isDesktop, isNativeApp } from '@app/native/platform'
+import { APP_VERSION, deviceLabel, isAndroid, isDesktop, isNativeApp, isTv } from '@app/native/platform'
 import { useAvailableUpdate } from '@app/native/updates'
 import { useInstallUpdate } from '@app/native/installUpdate'
 import { ServerSheet } from '@app/components/ServerSheet'
@@ -34,6 +35,12 @@ const PREMIUM_LABEL: Record<string, string> = {
   'update-required': 'Update the app to use it',
 }
 
+/** With no name set, Auth0 gives the email as one: show the part before the @ (the address is on the line below). */
+function displayName({ name, nickname }: { name?: string; nickname?: string }) {
+  if (name && !name.includes('@')) return name
+  return nickname || name?.split('@')[0]
+}
+
 export function ProfileScreen() {
   const { isAuthenticated, user, signIn, signOut, isLoading } = useAppAuth()
   const access = usePremiumAccess()
@@ -41,7 +48,7 @@ export function ProfileScreen() {
   const settings = useSettings()
   const [serverOpen, setServerOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
-  /** What Premium films start in on this device (lib/qualityPreference) — the players' "Start films in". */
+  /** What Premium movies start in on this device (lib/qualityPreference) — the players' "Start films in". */
   const [streamQuality, setStreamQuality] = useState<StreamQuality>(readQualityPreference)
   const [qualityOpen, setQualityOpen] = useState(false)
   const startsOn = startServer('movie', access.premium, settings)
@@ -69,7 +76,7 @@ export function ProfileScreen() {
                     </span>
                   )}
                   <div className="min-w-0">
-                    <p className="line-clamp-2 break-words text-[22px] font-bold capitalize leading-7 tracking-[-0.015em] lg:text-[26px] lg:leading-8">{user.name || user.nickname}</p>
+                    <p className="line-clamp-2 break-words text-[22px] font-bold capitalize leading-7 tracking-[-0.015em] lg:text-[26px] lg:leading-8">{displayName(user)}</p>
                     <p className="truncate text-[13px] text-white/50">{user.email}</p>
                     <div className="mt-2.5 flex flex-wrap gap-2">
                       <PremiumPill active={access.premium} label={premiumStatus} />
@@ -132,24 +139,27 @@ export function ProfileScreen() {
                 label="Streaming quality"
                 value={qualityLabel(streamQuality)}
               />
-              <ListRow
-                icon={
-                  <IconTile color="green">
-                    <Gauge />
-                  </IconTile>
-                }
-                label="Downloads"
-                trailing={
-                  <SegmentedControl
-                    size="sm"
-                    layoutId="quality-thumb"
-                    options={(['720p', '1080p', '4K'] as QualityPreference[]).map((q) => ({ id: q, label: q }))}
-                    value={settings.downloadQuality}
-                    onChange={(q) => updateSettings({ downloadQuality: q })}
-                    className="w-[156px]"
-                  />
-                }
-              />
+              {/* A TV keeps no offline copies */}
+              {!isTv && (
+                <ListRow
+                  icon={
+                    <IconTile color="green">
+                      <Gauge />
+                    </IconTile>
+                  }
+                  label="Downloads"
+                  trailing={
+                    <SegmentedControl
+                      size="sm"
+                      layoutId="quality-thumb"
+                      options={(['720p', '1080p', '4K'] as QualityPreference[]).map((q) => ({ id: q, label: q }))}
+                      value={settings.downloadQuality}
+                      onChange={(q) => updateSettings({ downloadQuality: q })}
+                      className="w-[156px]"
+                    />
+                  }
+                />
+              )}
               {isDesktop && (
                 <ListRow
                   icon={
@@ -233,7 +243,7 @@ export function ProfileScreen() {
         open={qualityOpen}
         onOpenChange={setQualityOpen}
         title="Streaming quality"
-        description="What Premium films start in on this device. The player’s Quality menu still switches the one playing."
+        description="What Premium movies start in on this device. The player’s Quality menu still switches the one playing."
       >
         <ul className="flex flex-col gap-0.5">
           {QUALITY_CHOICES.map((choice) => (
@@ -267,9 +277,18 @@ export function ProfileScreen() {
               Version {APP_VERSION} for {deviceLabel()}
             </p>
           </div>
-          <p>
-            StreamVault doesn&apos;t host any video — titles play from third-party servers. Title data and images from TMDB; this product uses the TMDB API but is not endorsed or certified by TMDB.
-          </p>
+          <p>StreamVault doesn&apos;t host any video — titles play from third-party servers. {TMDB_NOTICE}</p>
+          <div className="pt-1">
+            <p className="t-footnote mb-1.5 font-semibold uppercase tracking-wide text-label-3">Credits</p>
+            <ul className="space-y-1.5 text-[13px]">
+              {CREDITS.map((c) => (
+                <li key={c.name}>
+                  <span className="font-semibold text-white/85">{c.name}</span> — {c.role}
+                  {c.license ? <span className="text-label-3"> ({c.license})</span> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
           {!access.admin && (
             <Link to="/admin" onClick={() => setAboutOpen(false)} className="block pt-2 text-center text-[13px] text-label-3 hover:text-label-2">
               Admin sign-in

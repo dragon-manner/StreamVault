@@ -2,7 +2,7 @@
 import ErrorLayout from "@/components/layout/ErrorLayout";
 import { PageMeta } from "@/seo/PageMeta";
 import { Button } from "@/components/ui/button";
-import { Lock } from "lucide-react";
+import { Lock } from "@/components/icons";
 import { useNavigate } from "react-router-dom";
 
 const AccessDenied = () => {

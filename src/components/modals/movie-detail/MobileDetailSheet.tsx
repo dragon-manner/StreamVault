@@ -1,6 +1,6 @@
 import { useState, type ReactNode, type Ref } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Download, Play, Plus, Share2, ThumbsUp } from 'lucide-react'
+import { Check, Download, Play, Plus, Share2, ThumbsUp } from '@/components/icons'
 import { cn, slugify } from '@/lib/utils'
 import { getImageUrl } from '@/lib/api'
 import type { Media } from '@/lib/config'

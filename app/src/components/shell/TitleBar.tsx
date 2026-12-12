@@ -2,9 +2,9 @@ import { useEffect } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import { m } from 'framer-motion'
-import { ChevronLeft, Download, Search, Zap } from 'lucide-react'
+import { ChevronLeft, Download, Search, Zap } from '@/components/icons'
 import { cn } from '@/lib/utils'
-import { desktop, isAndroid } from '@app/native/platform'
+import { desktop, isAndroid, isTv } from '@app/native/platform'
 import { useDownloads } from '@app/downloads/store'
 import { useScrolled } from '@app/lib/hooks'
 import { spring } from '@app/lib/motion'
@@ -114,14 +114,17 @@ export function TitleBar() {
         {!isAndroid && <kbd className="hidden font-sans text-[12px] text-label-3 xl:inline">Ctrl K</kbd>}
       </button>
 
-      <IconLink to="/downloads" label="Downloads" active={pathname === '/downloads'}>
-        <Download className="h-[18px] w-[18px]" />
-        {active > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ios-red px-1 text-[10px] font-semibold text-white">
-            {active}
-          </span>
-        )}
-      </IconLink>
+      {/* A TV has nowhere to keep an offline copy */}
+      {!isTv && (
+        <IconLink to="/downloads" label="Downloads" active={pathname === '/downloads'}>
+          <Download className="h-[18px] w-[18px]" />
+          {active > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ios-red px-1 text-[10px] font-semibold text-white">
+              {active}
+            </span>
+          )}
+        </IconLink>
+      )}
       <IconLink to="/premium" label="Premium" active={pathname === '/premium'}>
         <Zap className="h-[18px] w-[18px] text-ios-yellow" />
       </IconLink>

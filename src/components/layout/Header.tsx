@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Clapperboard, Github, Heart, Search, X } from 'lucide-react'
+import { ArrowLeft, Clapperboard, Github, Heart, Search, X } from '@/components/icons'
 import { useAuth0 } from '@auth0/auth0-react'
 import { GITHUB_REPO_URL, MediaMode, MODE_PATHS } from '@/lib/config'
 import { cn } from '@/lib/utils'

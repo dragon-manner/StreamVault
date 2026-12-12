@@ -152,7 +152,7 @@ export function personalFeedRows(titles: TasteTitle[]): FeedRowSpec[] {
     const placeKey = `${region}:${kind}:${genre}`
     if (region && genre && !placeKeys.has(placeKey)) {
       placeKeys.add(placeKey)
-      const noun = kind === 'tv' ? 'Series' : 'Films'
+      const noun = kind === 'tv' ? 'Series' : 'Movies'
       const filters: Record<string, string> = { with_genres: String(genre), sort_by: 'vote_count.desc', 'vote_count.gte': kind === 'tv' ? '20' : '50' }
       if (region === 'IN' && INDIAN_LANGUAGES.has(media.original_language ?? '')) filters.with_original_language = media.original_language ?? 'hi'
       else filters.with_origin_country = region

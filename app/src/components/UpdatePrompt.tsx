@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, m } from 'framer-motion'
-import { Loader2 } from 'lucide-react'
+import { Loader2 } from '@/components/icons'
 import { Button } from './kit'
 import { LogoMark } from './Logo'
 import { APP_VERSION, isAndroid, isNativeApp } from '@app/native/platform'
