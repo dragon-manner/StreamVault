@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ShieldCheck } from 'lucide-react'
+import { ShieldCheck } from '@/components/icons'
 
 interface AdminActivationEffectProps {
   active: boolean

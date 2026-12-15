@@ -4,3 +4,4 @@ release/
 *.jks
 *.keystore
 keystore.properties
+dist-webos/

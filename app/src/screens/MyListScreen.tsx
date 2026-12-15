@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom'
-import { Heart } from 'lucide-react'
+import { Heart } from '@/components/icons'
 import { useFavorites } from '@/context/FavoritesContext'
 import { useAppAuth } from '@app/auth/AppAuthProvider'
 import { useMyList } from '@app/components/MyListRow'

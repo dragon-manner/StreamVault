@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { m } from 'framer-motion'
-import { User } from 'lucide-react'
+import { User } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { EASE_OUT } from '@app/lib/motion'
 import { fetchPerson, filmography } from '@app/lib/extras'
 import { FadeImg, PosterGrid, PosterGridSkeleton, PosterRow, tmdbImg } from '@app/components/media'
 import { NavBar, SegmentedControl } from '@app/components/kit'
+import { useScreenState } from '@app/lib/screenState'
 
 type Shelf = 'movie' | 'tv'
 
@@ -47,8 +48,8 @@ export function PersonScreen() {
     staleTime: 6 * 60 * 60 * 1000,
   })
   const works = useMemo(() => (person ? filmography(person) : null), [person])
-  const [shelf, setShelf] = useState<Shelf | null>(null)
-  const [bioOpen, setBioOpen] = useState(false)
+  const [shelf, setShelf] = useScreenState<Shelf | null>('shelf', null)
+  const [bioOpen, setBioOpen] = useScreenState('bio', false)
 
   if (isLoading || !person || !works) {
     return (
@@ -76,7 +77,7 @@ export function PersonScreen() {
     person.deathday && `Died ${formatDate(person.deathday)}${age !== null ? ` (aged ${age})` : ''}`,
   ].filter(Boolean)
   const shelves = [
-    ...(works.movies.length ? [{ id: 'movie' as const, label: `Films · ${works.movies.length}` }] : []),
+    ...(works.movies.length ? [{ id: 'movie' as const, label: `Movies · ${works.movies.length}` }] : []),
     ...(works.shows.length ? [{ id: 'tv' as const, label: `Shows · ${works.shows.length}` }] : []),
   ]
   const shownShelf = shelf && shelves.some((s) => s.id === shelf) ? shelf : shelves[0]?.id
@@ -125,7 +126,7 @@ export function PersonScreen() {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[20px] font-bold leading-[25px] tracking-[-0.012em] lg:text-[22px]">Filmography</h2>
             {shelves.length > 1 && (
-              <SegmentedControl<Shelf> size="sm" layoutId="person-shelf" value={shownShelf ?? 'movie'} onChange={setShelf} options={shelves} className="w-full sm:w-auto" />
+              <SegmentedControl<Shelf> layoutId="person-shelf" value={shownShelf ?? 'movie'} onChange={setShelf} options={shelves} className="w-full sm:w-auto" />
             )}
           </div>
           <PosterGrid key={shownShelf} items={shelfItems} kind={shownShelf} />

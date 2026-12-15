@@ -10,7 +10,8 @@ import { HeroCarousel } from '@app/components/HeroCarousel'
 import { ContinueWatchingRow } from '@app/components/ContinueWatchingRow'
 import { MyListRow } from '@app/components/MyListRow'
 import { TasteSetup } from '@app/components/TasteSetup'
-import { CategoryHeader } from '@app/components/CategoryHeader'
+import { CategoryPills, HomeTopBar } from '@app/components/CategoryHeader'
+import { ServiceTiles } from '@app/components/ServiceTiles'
 import { DiscoveryFeed } from '@app/components/DiscoveryFeed'
 
 const ROW_STALE_MS = 30 * 60 * 1000
@@ -26,12 +27,15 @@ export function HomeScreen({ mode }: { mode: MediaMode }) {
   const featured = useMemo(() => rotateDaily(heroItems ?? []), [heroItems])
 
   return (
-    <div className="pb-tabbar">
-      <CategoryHeader active={mode} />
+    <div className="relative pb-tabbar">
+      <HomeTopBar active={mode} />
       <HeroCarousel items={featured} fallbackKind={heroRow.kind} />
+      {/* The phone's categories, under the hero: the wide layout has its own in the title bar */}
+      <CategoryPills active={mode} className="relative z-10 mb-5 mt-1 lg:hidden" />
 
       {/* The rows ride up over the hero's fade */}
       <div className="relative z-10 lg:-mt-[4vw]">
+        {(mode === 'home' || mode === 'movie' || mode === 'tv') && <ServiceTiles />}
         {(mode === 'home' || mode === 'movie' || mode === 'tv') && <ContinueWatchingRow />}
         {mode === 'home' ? (
           <HomeRows mode={mode} rows={rows} />

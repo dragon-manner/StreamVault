@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Clapperboard } from 'lucide-react'
+import { Check, Clapperboard } from '@/components/icons'
 
 /** TMDB posters for the wall (paths checked against TMDB, 2026-10-18). */
 const POSTERS = [

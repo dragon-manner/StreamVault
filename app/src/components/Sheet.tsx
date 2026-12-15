@@ -1,14 +1,16 @@
-import type { ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { AnimatePresence, m, useDragControls, type PanInfo } from 'framer-motion'
-import { X } from 'lucide-react'
+import { ChevronDown, X } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { useIsWide } from '@app/lib/hooks'
 import { softSpring } from '@app/lib/motion'
+import { swipeDownToClose, type Pull } from '@app/lib/swipeDownToClose'
 
 /**
  * A panel over the screen. On a phone it slides up from the bottom and a
- * downward swipe on its handle puts it away; in a wide window it floats in
+ * downward swipe puts it away — on its header, or with a longer pull anywhere
+ * in its list once that's at the top, which says so as it goes; in a wide window it floats in
  * the middle. `side="right"` makes it a drawer down the right edge — the
  * player uses that, sideways. Radix gives focus trapping and Escape (Android's
  * back gesture and the Linux shell both send Escape — see App).
@@ -35,6 +37,14 @@ export function Sheet({
   const wide = useIsWide()
   const drag = useDragControls()
   const variant = side === 'right' ? 'right' : wide ? 'center' : 'bottom'
+
+  // Kept in a ref: a new callback must not re-attach the listeners under a finger
+  const close = useRef(onOpenChange)
+  useLayoutEffect(() => {
+    close.current = onOpenChange
+  })
+  const [pull, setPull] = useState<Pull>('none')
+  const swipeable = useCallback((el: HTMLDivElement | null) => (el ? swipeDownToClose(el, () => close.current(false), setPull) : undefined), [])
 
   const motionProps = {
     right: { initial: { x: '100%' }, animate: { x: 0 }, exit: { x: '100%' } },
@@ -102,7 +112,23 @@ export function Sheet({
                     <X className="h-4 w-4" strokeWidth={2.6} />
                   </Dialog.Close>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6">{children}</div>
+                {/* What the pull will do, over the list's top while a finger is on it */}
+                {pull !== 'none' && (
+                  <div className="pointer-events-none relative z-10 h-0" aria-hidden="true">
+                    <span
+                      className={cn(
+                        'absolute left-1/2 top-1 flex h-8 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold shadow-lg transition-colors',
+                        pull === 'ready' ? 'bg-white text-black' : 'bg-[rgb(72_72_76)] text-white'
+                      )}
+                    >
+                      <ChevronDown className="h-4 w-4" strokeWidth={2.4} />
+                      {pull === 'ready' ? 'Release to close' : 'Keep pulling to close'}
+                    </span>
+                  </div>
+                )}
+                <div ref={variant === 'bottom' ? swipeable : undefined} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6">
+                  {children}
+                </div>
               </m.div>
             </Dialog.Content>
           </Dialog.Portal>

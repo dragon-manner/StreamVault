@@ -124,7 +124,7 @@ export const isNativeApp = isAndroid || isDesktop
 export const platformLabel = isAndroid ? 'Android' : isWindows ? 'Windows' : isDesktop ? 'Linux' : 'Web'
 /** Like platformLabel, telling a TV from a phone — read after detectTv(). */
 export function deviceLabel(): string {
-  return isTv ? 'Android TV' : platformLabel
+  return isWebos ? 'LG webOS TV' : isTv ? 'Android TV' : platformLabel
 }
 
 export const SvNative = registerPlugin<SvNativePlugin>('SvNative')
@@ -135,6 +135,9 @@ export const SvNative = registerPlugin<SvNativePlugin>('SvNative')
  * so read it inside components and functions, never at a module's top level.
  */
 export let isTv = false
+
+/** LG webOS TV (the webos/ app): a TV with its own browser, set by detectTv() like isTv. */
+export let isWebos = false
 
 /**
  * Which pictures this Android device's chip decodes (SvNativePlugin.device):
@@ -154,6 +157,13 @@ export async function detectTv(): Promise<boolean> {
   } catch {
     // No storage: ask the device
   }
+  // LG webOS TV: its browser says "Web0S" (the webos/ app loads this build there)
+  if (/Web0S|webOS/i.test(navigator.userAgent)) {
+    document.documentElement.classList.add('sv-webos')
+    isWebos = true
+    isTv = true
+    return true
+  }
   if (!isAndroid) return false
   try {
     const answer = await Promise.race<{ tv: boolean; hevc?: boolean; av1?: boolean }>([
@@ -169,6 +179,16 @@ export async function detectTv(): Promise<boolean> {
 }
 
 export const APP_VERSION = __APP_VERSION__
+
+/**
+ * Whether a title's trailer plays by itself behind the headline: on a webOS TV, and on an Android
+ * phone or tablet — unless Data Saver is on. Read at render time (isWebos is settled by detectTv()).
+ */
+export function trailerAutoplays(): boolean {
+  if (isWebos) return true
+  if (!isAndroid || isTv) return false
+  return !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+}
 
 /** The site's address — also the origin both shells serve the app from. */
 export const SITE_URL = 'https://stream-vault.site'

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>StreamVault</title>
+  <!--
+    A hosted web app: this page is all the IPK holds. It sends the TV to the
+    StreamVault TV build on the app's own origin (the one the backend's CORS list
+    and Auth0 already trust), so an update to the build reaches the TV with no
+    reinstall. webos/scripts/package.mjs fills in the address.
+    Plain ES5 plus fetch (Chromium 87 has it): nothing here may depend on the page it loads.
+  -->
+  <style>
+    html, body { margin: 0; height: 100%; background: #0a0a0c; color: #f5f5f7; font-family: sans-serif; }
+    body { display: flex; align-items: center; justify-content: center; text-align: center; }
+    h1 { font-size: 64px; margin: 0 0 24px; letter-spacing: 1px; }
+    p { font-size: 28px; margin: 0; color: #a1a1aa; }
+    #offline { display: none; }
+  </style>
+</head>
+<body>
+  <div id="loading"><h1>StreamVault</h1><p>Loading…</p></div>
+  <div id="offline">
+    <h1>Can't reach StreamVault</h1>
+    <p>Check the TV's internet connection. Retrying…</p>
+  </div>
+  <script>
+    (function () {
+      var APP_URL = '__APP_URL__';
+      var RETRY_MS = 5000;
+
+      function go() {
+        // Only navigate once the address answers, so a dead connection shows
+        // the message above rather than the browser's own error page.
+        // no-cors: this page's origin isn't the app's, and an opaque answer is enough.
+        var timer = setTimeout(failed, 8000);
+        fetch(APP_URL, { mode: 'no-cors', cache: 'no-store' }).then(function () {
+          clearTimeout(timer);
+          window.location.replace(APP_URL);
+        }, function () {
+          clearTimeout(timer);
+          failed();
+        });
+      }
+
+      function failed() {
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('offline').style.display = 'block';
+        setTimeout(go, RETRY_MS);
+      }
+
+      // Back (461) on this screen closes the app, like any TV app
+      document.addEventListener('keydown', function (e) {
+        if (e.keyCode === 461 && window.webOS && window.webOS.platformBack) window.webOS.platformBack();
+      });
+
+      go();
+    })();
+  </script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 import type { Media } from '@/lib/config'
+import type { OTTProvider } from '@/lib/ottProviders'
 import { NOT_SERIES, fetchDiscover, today } from './catalog'
 
 /*
@@ -209,6 +210,45 @@ export function fetchGenrePage(genre: BrowseGenre, kind: 'movie' | 'tv', sort: B
   if (sort === 'new') filters[`${date}.lte`] = today()
   if (kind === 'tv') filters.without_genres = genre.slug === 'animation' ? NOT_SERIES : `16,${NOT_SERIES}`
   return fetchDiscover(kind, filters)
+}
+
+/**
+ * One page of what a streaming service has (TMDB's watch providers, free with
+ * the subscription — `flatrate` — in the service's region), in the order asked for.
+ */
+export function fetchServicePage(provider: OTTProvider, kind: 'movie' | 'tv', sort: BrowseSort, page: number): Promise<Media[]> {
+  const date = kind === 'movie' ? 'primary_release_date' : 'first_air_date'
+  const filters: Record<string, string> = {
+    with_watch_providers: provider.id,
+    watch_region: provider.region,
+    with_watch_monetization_types: 'flatrate',
+    page: String(page),
+    sort_by: sort === 'top' ? 'vote_average.desc' : sort === 'new' ? `${date}.desc` : 'popularity.desc',
+    'vote_count.gte': VOTE_FLOOR[kind][sort],
+  }
+  if (sort === 'new') filters[`${date}.lte`] = today()
+  if (kind === 'tv') filters.without_genres = NOT_SERIES
+  return fetchDiscover(kind, filters)
+}
+
+/**
+ * What is trending on a streaming service right now: its films and shows by
+ * current popularity (TMDB's popularity is a recent-activity score, not
+ * all-time), merged into one list, most popular first.
+ */
+export async function fetchServiceTrending(provider: OTTProvider): Promise<Media[]> {
+  const filters = {
+    with_watch_providers: provider.id,
+    watch_region: provider.region,
+    with_watch_monetization_types: 'flatrate',
+    sort_by: 'popularity.desc',
+    'vote_count.gte': '20',
+  }
+  const [movies, shows] = await Promise.all([
+    fetchDiscover('movie', filters).catch(() => [] as Media[]),
+    fetchDiscover('tv', { ...filters, without_genres: NOT_SERIES }).catch(() => [] as Media[]),
+  ])
+  return [...movies, ...shows].filter((m) => m.poster_path).sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)).slice(0, 14)
 }
 
 /**

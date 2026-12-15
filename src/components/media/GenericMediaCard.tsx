@@ -1,3 +1,4 @@
+import { RatingBadge } from './RatingBadge'
 import { useState, useRef } from 'react'
 import { QuickViewModal } from '@/components/modals/QuickViewModal'
 import { cn, shouldHandleCardClick, watchPath } from '@/lib/utils'
@@ -152,25 +153,27 @@ export function GenericMediaCard({
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-secondary to-secondary/50">
-            <span className="text-3xl font-bold text-muted-foreground/30">
-              {title.charAt(0).toUpperCase()}
-            </span>
+            <p className="line-clamp-3 px-2 text-center text-sm font-semibold leading-snug text-foreground/90">{title}</p>
           </div>
         )}
 
         {/* A ring that lights up on hover, drawn over the art */}
         <div className="pointer-events-none absolute inset-0 rounded-lg ring-1 ring-inset ring-transparent transition-colors duration-300 md:group-hover:ring-white/25" />
 
+        {/* Fades out on hover, where a top-right button (not interested) takes the corner */}
+        <RatingBadge value={voteAverage} className="transition-opacity duration-200 md:group-hover:opacity-0" />
+
         {overlay}
         {topRightOverlay}
         {bottomLeftOverlay}
       </div>
 
+      {/* The title isn't drawn under the art — the poster carries it. It stays in
+          the page, visually hidden, as a link for crawlers and new tabs; the
+          card is the control */}
       {bottomOverlay ?? (
-        // Title + one meta line under the art, like MediaCard
-        <div className="px-0.5 pt-2" aria-hidden="true">
-          {/* A real link for crawlers and new tabs; the card is the control */}
-          <a href={watchPath(mediaType, id, title)} tabIndex={-1} className="block truncate text-[13px] font-medium leading-tight text-foreground/75 transition-colors md:text-sm md:group-hover:text-foreground">{title}</a>
+        <div className="sr-only" aria-hidden="true">
+          <a href={watchPath(mediaType, id, title)} tabIndex={-1}>{title}</a>
         </div>
       )}
 

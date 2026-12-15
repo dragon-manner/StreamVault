@@ -1,0 +1,15 @@
+{
+  "id": "site.streamvault.webos",
+  "title": "StreamVault",
+  "type": "web",
+  "main": "index.html",
+  "version": "0.1.0",
+  "vendor": "StreamVault",
+  "icon": "assets/icon.png",
+  "largeIcon": "assets/largeIcon.png",
+  "appDescription": "Movies, shows and F1 — browse, search and track what to watch next.",
+  "resolution": "1920x1080",
+  "bgColor": "#0a0a0c",
+  "splashColor": "#0a0a0c",
+  "disableBackHistoryAPI": false
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Calendar, ChevronLeft, ChevronRight } from '@/components/icons'
 import { Media, MediaMode } from '@/lib/config'
 import { fetchRecentlyAdded } from '@/lib/api'
 import { OTT_PROVIDERS } from '@/lib/ottProviders'

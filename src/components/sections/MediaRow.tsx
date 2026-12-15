@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from '@/components/icons'
 import { Media } from '@/lib/config'
 import { cn } from '@/lib/utils'
 import { MediaCard, MediaCardSkeleton } from '@/components/media/MediaCard'

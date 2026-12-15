@@ -1,7 +1,11 @@
-import { Heart, Home, Search } from 'lucide-react'
+import { Heart, Home, Search } from '@/components/icons'
 import { MediaMode } from '@/lib/config'
-import { cn } from '@/lib/utils'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { LazyMotion, MotionConfig } from 'framer-motion'
+import { FloatingNav } from './FloatingNav'
+import { useLocation, useNavigate } from 'react-router-dom'
+
+/** Motion's layout engine, fetched when the bar first shows: the website doesn't carry it in its main bundle. */
+const loadMotionFeatures = () => import('framer-motion').then((mod) => mod.domMax)
 
 interface MobileNavProps {
   onModeChange: (mode: MediaMode) => void
@@ -65,61 +69,21 @@ export function MobileNav({ onModeChange, onSearchOpen, searchOpen = false }: Mo
   ]
 
   return (
-    <nav
-      aria-label="Mobile navigation"
-      className="fixed bottom-0 left-0 right-0 z-50 border-t border-border/40 bg-background/92 backdrop-blur-xl pb-safe md:hidden"
-    >
-      <div className="flex items-stretch justify-around px-1">
-        {tabs.map((tab) => {
-          const className = cn(
-            'group relative flex min-h-[60px] flex-1 flex-col items-center justify-center gap-1 pt-1.5 pb-1',
-            'tap-scale',
-            // A lighter blue on dark: primary itself is under 4.5:1 for 10px text there
-            tab.isActive ? 'text-primary dark:text-[hsl(221_90%_70%)]' : 'text-muted-foreground'
-          )
-
-          const content = (
-            <>
-              {/* Active marker sits on the top edge so it reads as a tab, not a button */}
-              <span
-                className={cn(
-                  'absolute top-0 h-[2.5px] w-10 rounded-full transition-opacity duration-200',
-                  tab.isActive ? 'bg-primary opacity-100' : 'opacity-0'
-                )}
-              />
-              <tab.icon
-                className={cn('h-[22px] w-[22px] transition-transform duration-200', tab.isActive && 'scale-105')}
-                strokeWidth={tab.isActive ? 2.4 : 2}
-                fill={tab.isActive && (tab.id === 'favorites' || tab.id === 'home') ? 'currentColor' : 'none'}
-              />
-              <span className={cn('text-[10.5px] leading-none tracking-wide', tab.isActive ? 'font-semibold' : 'font-medium')}>
-                {tab.label}
-              </span>
-            </>
-          )
-
-          return tab.to ? (
-            <Link
-              key={tab.id}
-              to={tab.to}
-              aria-current={tab.isActive ? 'page' : undefined}
-              className={className}
-            >
-              {content}
-            </Link>
-          ) : (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={tab.action}
-              aria-current={tab.isActive ? 'page' : undefined}
-              className={className}
-            >
-              {content}
-            </button>
-          )
-        })}
-      </div>
-    </nav>
+    <LazyMotion features={loadMotionFeatures}>
+      <MotionConfig reducedMotion="user">
+        <FloatingNav
+          label="Mobile navigation"
+          className="md:hidden"
+          items={tabs.map((tab) => ({
+            id: tab.id,
+            label: tab.label,
+            icon: tab.icon,
+            active: tab.isActive,
+            to: tab.to,
+            onClick: tab.action ? () => tab.action?.() : undefined,
+          }))}
+        />
+      </MotionConfig>
+    </LazyMotion>
   )
 }

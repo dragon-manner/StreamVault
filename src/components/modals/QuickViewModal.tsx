@@ -1,6 +1,6 @@
 import { useEffect, useState, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Play, ThumbsUp, ThumbsDown } from 'lucide-react'
+import { X, Play, ThumbsUp, ThumbsDown } from '@/components/icons'
 import { Media, defaultServer, serverOptions } from '@/lib/config'
 import { fetchMediaDetails, logRecommendationInteraction } from '@/lib/api'
 import { cn, genreIdsOf } from '@/lib/utils'

@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { LayoutDashboard, LogOut, Shield, ShieldCheck } from 'lucide-react'
+import { LayoutDashboard, LogOut, Shield, ShieldCheck } from '@/components/icons'
 import { clearAdminToken } from '@/lib/api'
 import { useIsAdmin } from '@/hooks/useIsAdmin'
 import { cn } from '@/lib/utils'

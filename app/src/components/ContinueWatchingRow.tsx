@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth0 } from '@auth0/auth0-react'
-import { Play, X } from 'lucide-react'
+import { Play, X } from '@/components/icons'
 import {
   fetchAggregatedContinueWatching,
   fetchContinueWatching,

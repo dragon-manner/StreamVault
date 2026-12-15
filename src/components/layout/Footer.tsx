@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
-import { Github, Heart, Shield } from 'lucide-react';
+import { Github, Heart, Shield } from '@/components/icons';
 import { GITHUB_REPO_URL } from '@/lib/config';
+import { CREDITS, TMDB_NOTICE } from '@/lib/credits';
 
 export function Footer() {
   return (
@@ -28,6 +29,22 @@ export function Footer() {
               Star on GitHub
             </a>
           </nav>
+        </div>
+
+        <div className="mb-6 space-y-2 border-t border-border/40 pt-6 text-[11px] leading-relaxed text-muted-foreground/80">
+          <p>{TMDB_NOTICE}</p>
+          <p>
+            Credits:{' '}
+            {CREDITS.map((c, i) => (
+              <span key={c.name}>
+                {i > 0 && ' · '}
+                <a href={c.url} target="_blank" rel="noopener noreferrer" className="underline-offset-2 transition-colors hover:text-foreground hover:underline">
+                  {c.name}
+                </a>
+                <span> — {c.role}{c.license ? ` (${c.license})` : ''}</span>
+              </span>
+            ))}
+          </p>
         </div>
 
         <div className="pt-6 border-t border-border/40 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">

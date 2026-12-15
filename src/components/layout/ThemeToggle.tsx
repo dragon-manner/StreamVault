@@ -1,6 +1,6 @@
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
-import { Sun, Cloud, Moon } from "lucide-react";
+import { Sun, Cloud, Moon } from "@/components/icons";
 
 /** Fixed star field — generated once so re-renders don't make the stars jump. */
 const STARS = Array.from({ length: 6 }, () => ({

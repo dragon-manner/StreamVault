@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { PageMeta } from '@/seo/PageMeta'
-import { ShieldCheck } from 'lucide-react'
+import { ShieldCheck } from '@/components/icons'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Footer } from '@/components/layout/Footer'

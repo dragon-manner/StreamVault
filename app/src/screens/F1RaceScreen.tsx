@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, Download, Flag, Lock, Play, Trophy } from 'lucide-react'
+import { ChevronLeft, Download, Flag, Lock, Play, Trophy } from '@/components/icons'
 import { DownloadSheet, type DownloadTarget } from '@/components/downloads/DownloadSheet'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
 import { useF1ShowResults } from '@/hooks/useF1ShowResults'

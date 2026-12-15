@@ -4,7 +4,7 @@ import {
   ChevronRight,
   Play,
   ThumbsDown,
-} from 'lucide-react'
+} from '@/components/icons'
 import { RecoSection, RecoItem } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useDislikes } from '@/context/DislikesContext'

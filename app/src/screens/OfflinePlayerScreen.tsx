@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, ExternalLink } from 'lucide-react'
+import { ArrowLeft, ExternalLink } from '@/components/icons'
 import { readResumePosition, resumeKey, saveResumePosition } from '@/lib/playbackPosition'
 import { setPlaybackMode } from '@app/native/platform'
 import { getDownloads, openWithOtherApp, playableUrl } from '@app/downloads/store'

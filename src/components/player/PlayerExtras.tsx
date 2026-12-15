@@ -5,7 +5,7 @@
  * "Are you still watching?", and the touch-screen lock.
  */
 
-import { LockOpen, SkipForward, Sun, SunDim } from 'lucide-react'
+import { LockOpen, SkipForward, Sun, SunDim } from '@/components/icons'
 import type { PlayerBrightness } from '@/hooks/usePlayerBrightness'
 import { brightnessPercent } from '@/lib/playerBrightness'
 import { cn } from '@/lib/utils'

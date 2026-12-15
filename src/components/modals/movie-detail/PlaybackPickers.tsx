@@ -1,5 +1,5 @@
 import type { Ref } from 'react'
-import { Download, Lock, Zap } from 'lucide-react'
+import { Download, Lock, Zap } from '@/components/icons'
 import { DEBRID_SERVER_ID, serverOptions, type MediaMode, type ServerOption } from '@/lib/config'
 import type { ReleaseControls } from '@/components/player/DebridPlayerPane'
 import type { PlayerSource } from '@/components/player/PlayerControls'

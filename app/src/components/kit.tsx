@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { m } from 'framer-motion'
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { useScrolled } from '@app/lib/hooks'
 import { spring } from '@app/lib/motion'
@@ -117,7 +117,7 @@ export function ListSection({ header, footer, children, className }: { header?: 
   return (
     <section className={cn('mb-7', className)}>
       {header && <h2 className="mb-2 px-1 text-[13px] font-semibold text-white/50">{header}</h2>}
-      <div className="glass-card overflow-hidden rounded-[14px]">{children}</div>
+      <div className="tv-list glass-card overflow-hidden rounded-[14px]">{children}</div>
       {footer && <p className="t-footnote mt-2 px-1 text-label-2">{footer}</p>}
     </section>
   )
@@ -251,7 +251,50 @@ export function TextField({
 
 // ── Controls ────────────────────────────────────────────────────────────────
 
-/** iOS's segmented control: a gray track, a lighter thumb that slides to the choice. */
+/**
+ * The sections of a page (Episodes, More Like This, Details): words on a
+ * hairline with the current one underlined. Unlike the pills and segments,
+ * which pick a setting, these say which part of the page is below.
+ */
+export function UnderlineTabs<T extends string>({
+  options,
+  value,
+  onChange,
+  layoutId,
+  className,
+}: {
+  options: { id: T; label: ReactNode }[]
+  value: T
+  onChange: (id: T) => void
+  layoutId: string
+  className?: string
+}) {
+  return (
+    <div role="tablist" className={cn('no-scrollbar relative z-0 flex gap-6 overflow-x-auto border-b border-separator px-4 lg:px-0', className)}>
+      {options.map((o) => {
+        const active = o.id === value
+        return (
+          <button
+            key={o.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(o.id)}
+            className={cn('relative h-11 shrink-0 whitespace-nowrap text-[15px] font-semibold transition-colors', active ? 'text-white' : 'text-label-2')}
+          >
+            {o.label}
+            {active && <m.span layoutId={layoutId} layoutDependency={value} transition={spring} className="absolute inset-x-0 bottom-0 h-[3px] rounded-t-full bg-white" />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * Picking one of a few, everywhere in the app: a rounded track with a white
+ * pill that slides to the choice.
+ */
 export function SegmentedControl<T extends string>({
   options,
   value,
@@ -259,6 +302,7 @@ export function SegmentedControl<T extends string>({
   layoutId,
   className,
   size = 'md',
+  floating,
 }: {
   options: { id: T; label: ReactNode }[]
   value: T
@@ -266,9 +310,11 @@ export function SegmentedControl<T extends string>({
   layoutId: string
   className?: string
   size?: 'sm' | 'md'
+  /** Over artwork: frosted glass rather than a flat fill. */
+  floating?: boolean
 }) {
   return (
-    <div role="tablist" className={cn('relative z-0 flex rounded-[9px] bg-fill p-[2px]', className)}>
+    <div role="tablist" className={cn('relative z-0 flex rounded-full p-1', floating ? 'liquid-glass' : 'bg-fill', className)}>
       {options.map((o) => {
         const active = o.id === value
         return (
@@ -279,16 +325,18 @@ export function SegmentedControl<T extends string>({
             aria-selected={active}
             onClick={() => onChange(o.id)}
             className={cn(
-              'relative flex-1 whitespace-nowrap rounded-[7px] font-semibold transition-colors',
-              size === 'sm' ? 'px-2.5 py-[3px] text-[13px]' : 'px-3 py-[6px] text-[13.5px]',
-              active ? 'text-white' : 'text-white/75'
+              'relative flex-1 whitespace-nowrap rounded-full font-semibold transition-colors',
+              size === 'sm' ? 'h-7 px-2 text-[13px]' : 'h-8 px-4 text-[14px]',
+              active ? 'text-black' : 'text-white/75'
             )}
           >
             {active && (
               <m.span
                 layoutId={layoutId}
+                // Slides when the choice changes, not when the page around it moves
+                layoutDependency={value}
                 transition={spring}
-                className="absolute inset-0 -z-10 rounded-[7px] bg-[#636366] shadow-[0_3px_8px_rgb(0_0_0/0.12),0_3px_1px_rgb(0_0_0/0.04)]"
+                className="absolute inset-0 -z-10 rounded-full bg-white"
               />
             )}
             {o.label}

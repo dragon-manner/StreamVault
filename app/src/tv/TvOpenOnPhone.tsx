@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Smartphone } from 'lucide-react'
+import { Smartphone } from '@/components/icons'
 import { Button } from '@app/components/kit'
 
 const OPEN_EVENT = 'sv-tv-open-on-phone'

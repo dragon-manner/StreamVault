@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Ref } from 'react'
-import { Check, Heart, Play, Share2 } from 'lucide-react'
+import { Check, Heart, Play, Share2 } from '@/components/icons'
 import { CONFIG, DEBRID_SERVER_ID, type MediaMode } from '@/lib/config'
 import type { EpisodeSummary } from '@/lib/api'
 import { useSeasonEpisodes } from '@/hooks/useSeasonEpisodes'

@@ -1,7 +1,19 @@
-/* Google Fonts are loaded non-blocking via <link> tags in index.html */
-
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
+
+/* Poppins, bundled (src/assets/fonts, Latin subset, woff2, SIL OFL). The website and the
+   app both build from this file, so both ship the same files — no font host,
+   and the app works offline. Glyphs outside the subset (Devanagari, Tamil, CJK...)
+   fall through to the system font. `swap`: text shows at once in the
+   fallback and switches when the file arrives. Poppins' own metrics (1050 up, 350 down
+   of 1000) already put the middle of its capitals on the middle of the line box. */
+@font-face { font-family: 'Poppins'; font-weight: 300; font-style: normal; font-display: swap; src: url('./assets/fonts/Poppins-Light.woff2') format('woff2'); }
+@font-face { font-family: 'Poppins'; font-weight: 400; font-style: normal; font-display: swap; src: url('./assets/fonts/Poppins-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'Poppins'; font-weight: 500; font-style: normal; font-display: swap; src: url('./assets/fonts/Poppins-Medium.woff2') format('woff2'); }
+@font-face { font-family: 'Poppins'; font-weight: 600; font-style: normal; font-display: swap; src: url('./assets/fonts/Poppins-SemiBold.woff2') format('woff2'); }
+@font-face { font-family: 'Poppins'; font-weight: 700; font-style: normal; font-display: swap; src: url('./assets/fonts/Poppins-Bold.woff2') format('woff2'); }
+@font-face { font-family: 'Poppins'; font-weight: 800; font-style: normal; font-display: swap; src: url('./assets/fonts/Poppins-ExtraBold.woff2') format('woff2'); }
+@font-face { font-family: 'Poppins'; font-weight: 900; font-style: normal; font-display: swap; src: url('./assets/fonts/Poppins-Black.woff2') format('woff2'); }
 
 /* =======================
    TAILWIND THEME CONFIG
@@ -70,8 +82,8 @@
 
   /* Font families. Tailwind v4 reads --font-*; the v3-era --font-family-*
      names left `font-sans` on the system stack and `font-display` undefined. */
-  --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-display: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: Poppins, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: Poppins, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
   /* Keyframes */
   --animate-accordion-down: accordion-down 0.2s ease-out;
@@ -133,7 +145,7 @@
          value only has to be changed in one place per breakpoint. */
       --sv-header-h: 72px;
       /* Height of the mobile bottom tab bar, excluding the safe-area inset. */
-      --sv-tabbar-h: 60px;
+      --sv-tabbar-h: 80px;
       /* Page side gutter — the hero bleeds past it, rows line up on it. */
       --sv-gutter: 0.75rem;
 
@@ -256,8 +268,7 @@
 
     body {
       @apply bg-background text-foreground antialiased;
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      font-feature-settings: 'cv11', 'ss01';
+      font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       /* Fluid base font: scales from 15px @ 320px viewport → 17px @ 1920px viewport */
       font-size: clamp(0.9375rem, 0.875rem + 0.313vw, 1.0625rem);
       letter-spacing: -0.011em;
@@ -345,7 +356,7 @@
     }
 
     h1, h2, h3, h4, h5, h6 {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-family: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       letter-spacing: -0.022em;
     }
 
@@ -1169,4 +1180,67 @@
 }
 ::view-transition-new(root) {
   z-index: 1;
+}
+
+/* "Liquid glass": a translucent body with a lit edge — bright where light
+   catches the top-left and bottom-right of the shape, dim between — a soft
+   sheen across it and the page's colours blurred through it. `liquid-edge`
+   is the edge alone, for something that already has a colour of its own. */
+@layer components {
+  .liquid-glass {
+    position: relative;
+    background:
+      linear-gradient(135deg, rgb(255 255 255 / 0.26) 0%, rgb(255 255 255 / 0.11) 45%, rgb(255 255 255 / 0.17) 100%);
+    /* Frosted: what is behind is blurred past reading and only its colour comes through, lifted a little */
+    /* Unprefixed only: the CSS pipeline (Lightning CSS) keeps one of the pair and Chromium ignores the -webkit- one */
+    backdrop-filter: blur(32px) saturate(190%) brightness(1.12);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.4),
+      inset 0 -1px 0 rgb(255 255 255 / 0.1),
+      inset 0 0 22px rgb(255 255 255 / 0.07),
+      0 10px 28px -10px rgb(0 0 0 / 0.55);
+  }
+  .liquid-glass::before,
+  .liquid-edge::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    background: linear-gradient(
+      135deg,
+      rgb(255 255 255 / 0.7) 0%,
+      rgb(255 255 255 / 0.08) 38%,
+      rgb(255 255 255 / 0.04) 62%,
+      rgb(255 255 255 / 0.4) 100%
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+  .liquid-edge {
+    position: relative;
+  }
+
+  /* A quieter, clearer glass for small controls on black (the category pills):
+     less tint, a dimmer edge, no sheen — what's behind shows through more. */
+  .liquid-glass-clear {
+    background: rgb(255 255 255 / 0.1);
+    backdrop-filter: blur(24px) saturate(160%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.14),
+      0 6px 18px -10px rgb(0 0 0 / 0.5);
+  }
+  .liquid-glass-clear::before {
+    background: linear-gradient(
+      135deg,
+      rgb(255 255 255 / 0.3) 0%,
+      rgb(255 255 255 / 0.1) 45%,
+      rgb(255 255 255 / 0.1) 60%,
+      rgb(255 255 255 / 0.22) 100%
+    );
+  }
 }

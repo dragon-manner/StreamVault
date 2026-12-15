@@ -7,7 +7,7 @@
  */
 
 import type { ReactNode } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from '@/components/icons'
 import { cn } from '@/lib/utils'
 
 /** Full-pane screen over the title's artwork. */

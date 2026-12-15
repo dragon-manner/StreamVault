@@ -3,18 +3,16 @@
  * Premium player's classes, the shared components' utilities) and lays its
  * own look over it, modelled on iOS: true black, grouped gray surfaces,
  * frosted materials only where content slides under them, system blue as the
- * one tint, and Inter with optical sizes (its Display cut at large sizes, the
- * way SF Pro switches between Display and Text).
+ * one tint, and Poppins (the website's bundled font).
  */
 @import "../../src/index.css";
-@import "@fontsource-variable/inter/opsz.css";
 
 @source "../../src";
 @source "./";
 
 @theme inline {
-  --font-display: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: Poppins, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: Poppins, system-ui, -apple-system, "Segoe UI", sans-serif;
 
   /* iOS dark-mode system colours */
   --color-tint: #0a84ff;
@@ -63,7 +61,7 @@
   --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   --sal: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
   --sar: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
-  --tabbar-h: 54px;
+  --tabbar-h: 56px;
   --navbar-h: 52px;
   --topbar-h: 60px;
   /* The narrow desktop window's title strip (WindowControls.tsx) */
@@ -91,7 +89,6 @@ body {
   font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.35;
-  font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -350,17 +347,15 @@ textarea {
     background: #1c1c1e;
   }
 
-  /* The phone hero's poster card: as large as the screen allows, leaving the first row in view */
-  .hero-card {
-    aspect-ratio: 2 / 3;
-    width: min(calc(100vw - 32px), calc((100dvh - var(--sat) - var(--sab) - 250px) * 2 / 3), 460px);
-  }
-
   /* Horizontal rows: swipe or arrow through, no bar */
   .row-scroll {
     display: flex;
     overflow-x: auto;
-    overflow-y: visible;
+    /* Not `visible`: with overflow-x auto it computes to auto anyway, so a card
+       whose text reached below the row (Top 10's big number) made the row
+       scroll vertically — it ate swipes meant for the page and left posters
+       cut at the top. Hidden says what is meant: a row scrolls sideways only. */
+    overflow-y: hidden;
     overscroll-behavior-x: contain;
     /* Proximity, not mandatory: a fling glides as far as it was thrown and settles on a card only when it ends near one — mandatory yanked every swipe back to a card edge */
     scroll-snap-type: x proximity;
@@ -590,6 +585,75 @@ textarea {
 }
 .sv-tv .group\/card:focus > p {
   transform: translateY(12px);
+}
+/* webOS 22's Chromium 87 draws an outline square (it follows the corners only from 94): the ring there is a shadow, which does.
+   A thin dark band inside keeps it readable on a white button. Doubled :focus so the card's own rule below out-ranks it. */
+.sv-webos :where(a[href], button, input, select, textarea, iframe, [tabindex]):focus {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55), 0 0 0 5px #fff;
+}
+.sv-webos .group\/card:focus:focus {
+  box-shadow: none;
+}
+.sv-webos .group\/card:focus > :first-child {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55), 0 0 0 5px #fff;
+}
+/* A scroller clips what spills past its edge, including the focus ring: room for it, taken back from the margin */
+.sv-tv .tv-ring-room {
+  padding: 8px;
+  margin: -8px;
+}
+/* The title page's tabs: focus brings their content into view, not just the tabs */
+.sv-tv main .tv-tab {
+  scroll-margin-block: calc(var(--topbar-h) + 24px) 460px;
+}
+.sv-tv .tv-tab:focus {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+/* Top 10: the big number comes first in the card, the poster second — the poster is what the remote lands on */
+.sv-tv .group\/card.top10 > :nth-child(2) {
+  transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sv-tv .group\/card.top10:focus > :first-child {
+  transform: none;
+  outline: none;
+  box-shadow: none;
+}
+.sv-tv .group\/card.top10:focus > :nth-child(2) {
+  transform: scale(1.08);
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+  z-index: 20;
+}
+.sv-webos .group\/card.top10:focus > :nth-child(2) {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55), 0 0 0 5px #fff;
+}
+/* A text field: the ring is the whole pill's, not the box the input draws inside it */
+.sv-tv .tv-field input:focus {
+  outline: none;
+  box-shadow: none;
+}
+.sv-tv .tv-field:focus-within {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+.sv-webos .tv-field:focus-within {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55), 0 0 0 5px #fff;
+}
+/* webOS 22's aspect-ratio stand-in (vite.config.ts) holds a placeholder's height through a float: overflow hidden contains it */
+.sv-webos .skeleton {
+  overflow: hidden;
+}
+/* A grouped list clips what spills past its rounded edge, the focus ring too: the ring goes inside the row */
+.sv-tv .tv-list :where(a[href], button, [tabindex]):focus {
+  outline-offset: -3px;
+}
+.sv-webos .tv-list :where(a[href], button, [tabindex]):focus {
+  outline: none;
+  box-shadow: inset 0 0 0 3px #fff;
 }
 /* A row has room above and below for the grown card and its ring — not clipped by the row's scroller,
    and clear of the row's title */

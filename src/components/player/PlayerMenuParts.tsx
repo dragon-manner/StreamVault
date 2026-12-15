@@ -1,7 +1,7 @@
 /** Rows of the player's settings menu (PlayerControls, SubtitleMenu). */
 
 import type { ReactNode } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from '@/components/icons'
 
 export function MenuRow({
   label,

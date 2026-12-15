@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react'
-import { ChevronLeft, Download, Share2, Heart, SkipForward, SkipBack, Check } from 'lucide-react'
+import { ChevronLeft, Download, Share2, Heart, SkipForward, SkipBack, Check } from '@/components/icons'
 import { toast } from 'sonner'
 import { Media, MediaMode, CONFIG, DEBRID_SERVER_ID, LEGACY_TORBOX_SERVER_ID, defaultServer, serverOptions } from '@/lib/config'
 import type { ReleaseControls } from '@/components/player/DebridPlayerPane'

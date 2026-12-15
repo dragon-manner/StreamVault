@@ -3,7 +3,7 @@
  * language showing — its versions, a timing nudge and the text size.
  */
 
-import { Check, Minus, Plus } from 'lucide-react'
+import { Check, Minus, Plus } from '@/components/icons'
 import type { PlayerSubtitles } from '@/hooks/useSubtitles'
 import { formatSubtitleDelay, type SubtitleSize, type SubtitleStyle } from '@/lib/subtitles'
 import { cn } from '@/lib/utils'

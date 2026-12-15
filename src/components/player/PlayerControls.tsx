@@ -57,7 +57,7 @@ import {
   Volume2,
   VolumeX,
   X,
-} from 'lucide-react'
+} from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { formatPlayerTime } from '@/lib/playbackPosition'
 import { brightnessPercent } from '@/lib/playerBrightness'

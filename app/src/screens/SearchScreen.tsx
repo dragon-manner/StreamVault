@@ -2,12 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AnimatePresence, m } from 'framer-motion'
-import { ChevronRight, Loader2, Search, X } from 'lucide-react'
+import { ChevronRight, Loader2, Search, X } from '@/components/icons'
 import { fetchTrending, searchMedia, type SearchEntity } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { FadeImg, PosterGrid, PosterGridSkeleton, TitleLink, kindOf, titleOf, tmdbImg, yearOf } from '@app/components/media'
 import { EmptyState, NavBar, SegmentedControl } from '@app/components/kit'
 import { GenreTiles } from '@app/components/GenreTiles'
+import { TvTabs } from '@app/components/TvTabs'
+import { isWebos } from '@app/native/platform'
+import { onSearchFocusRequest } from '@app/lib/searchFocus'
+import { useScreenState } from '@app/lib/screenState'
 
 /** Each one is answered by what it names: a director's films, a studio's, a topic's. */
 const QUICK = ['Christopher Nolan', 'Korean drama', 'Bollywood', 'Studio Ghibli', 'Marvel', 'True crime', 'Shah Rukh Khan', 'Time travel', 'Pixar', 'Star Wars']
@@ -26,15 +30,31 @@ export function SearchScreen() {
     if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus()
   }, [])
 
+  // The tab bar's second tap on Search: cursor in the field, keyboard up
+  useEffect(
+    () =>
+      onSearchFocusRequest(() => {
+        const input = inputRef.current
+        if (!input) return
+        input.focus()
+        input.select()
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      }),
+    []
+  )
+
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebounced(query.trim())
-      setParams(query.trim() ? { q: query.trim() } : {}, { replace: true })
+      // Only when it changed: a rewrite is a new history entry, and coming back
+      // to this one would lose its scroll position to it
+      if ((new URLSearchParams(window.location.search).get('q') ?? '') !== query.trim()) {
+        setParams(query.trim() ? { q: query.trim() } : {}, { replace: true })
+      }
     }, 280)
     return () => clearTimeout(timer)
   }, [query, setParams])
 
-  const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   // Two pages at most — a search is answered, not scrolled forever. The first
   // shows the moment it arrives; the second fills in under it, so a search
   // never waits on two round trips before showing anything.
@@ -58,8 +78,10 @@ export function SearchScreen() {
     return { results: [...first.results, ...second.results.filter((m) => !seen.has(`${m.media_type}:${m.id}`))], entity: first.entity ?? null }
   }, [first, second])
   const results = answer?.results
-  // A new search starts on "All"
-  useEffect(() => setKindFilter('all'), [debounced])
+  // The filter belongs to the search it was picked on: a new one starts on "All"
+  const [filter, setFilter] = useScreenState<{ query: string; kind: KindFilter }>('filter', { query: '', kind: 'all' })
+  const kindFilter = filter.query === debounced ? filter.kind : 'all'
+  const setKindFilter = (kind: KindFilter) => setFilter({ query: debounced, kind })
   const counts = useMemo(() => {
     const movie = (results ?? []).filter((m) => kindOf(m) === 'movie').length
     return { movie, tv: (results ?? []).length - movie }
@@ -76,7 +98,7 @@ export function SearchScreen() {
       <NavBar title="Search" />
       <div className="px-4 lg:max-w-[52rem] lg:px-12">
         <h1 className="t-large mb-3 lg:mb-5 lg:text-[34px] lg:leading-[40px] lg:tracking-[-0.02em]">Search</h1>
-        <div className="flex h-11 items-center gap-2 rounded-full bg-fill px-3.5 lg:h-12 lg:px-5">
+        <div className="tv-field flex h-11 items-center gap-2 rounded-full bg-fill px-3.5 lg:h-12 lg:px-5">
           {isFetching ? <Loader2 className="h-[18px] w-[18px] shrink-0 animate-spin text-label-2" /> : <Search className="h-[18px] w-[18px] shrink-0 text-label-2" strokeWidth={2.2} />}
           <input
             ref={inputRef}
@@ -130,20 +152,32 @@ export function SearchScreen() {
                 <p className="t-footnote text-label-2">
                   {shown.length} result{shown.length === 1 ? '' : 's'} for <span className="text-white">“{debounced}”</span>
                 </p>
-                {counts.movie > 0 && counts.tv > 0 && (
-                  <SegmentedControl<KindFilter>
-                    size="sm"
-                    layoutId="search-kind"
-                    value={kindFilter}
-                    onChange={setKindFilter}
-                    className="w-full sm:w-auto"
-                    options={[
-                      { id: 'all', label: 'All' },
-                      { id: 'movie', label: `Movies · ${counts.movie}` },
-                      { id: 'tv', label: `Shows · ${counts.tv}` },
-                    ]}
-                  />
-                )}
+                {counts.movie > 0 && counts.tv > 0 &&
+                  (isWebos ? (
+                    <TvTabs<KindFilter>
+                      value={kindFilter}
+                      onChange={setKindFilter}
+                      className="mb-0 ml-0 -mr-6"
+                      options={[
+                        { id: 'all', label: 'All' },
+                        { id: 'movie', label: `Movies · ${counts.movie}` },
+                        { id: 'tv', label: `Shows · ${counts.tv}` },
+                      ]}
+                    />
+                  ) : (
+                    <SegmentedControl<KindFilter>
+                      size="sm"
+                      layoutId="search-kind"
+                      value={kindFilter}
+                      onChange={setKindFilter}
+                      className="w-full sm:w-auto"
+                      options={[
+                        { id: 'all', label: 'All' },
+                        { id: 'movie', label: `Movies · ${counts.movie}` },
+                        { id: 'tv', label: `Shows · ${counts.tv}` },
+                      ]}
+                    />
+                  ))}
               </div>
               <PosterGrid key={`${debounced}-${kindFilter}`} items={shown} />
             </>
@@ -167,7 +201,7 @@ export function SearchScreen() {
                       <span className="min-w-0 flex-1">
                         <span className="t-subhead line-clamp-2 font-semibold">{titleOf(m)}</span>
                         <span className="t-footnote block text-label-2">
-                          {kindOf(m) === 'tv' ? 'Series' : 'Film'}
+                          {kindOf(m) === 'tv' ? 'Series' : 'Movie'}
                           {yearOf(m) ? ` · ${yearOf(m)}` : ''}
                         </span>
                       </span>
@@ -184,10 +218,10 @@ export function SearchScreen() {
 }
 
 const ENTITY_LINE: Record<SearchEntity['kind'], (e: SearchEntity) => string> = {
-  person: (e) => (e.role === 'Actor' ? 'Best-known roles' : `Films and shows · ${e.role}`),
-  company: () => 'Studio · its films and shows',
+  person: (e) => (e.role === 'Actor' ? 'Best-known roles' : `Movies and shows · ${e.role}`),
+  company: () => 'Studio · its movies and shows',
   collection: () => 'The whole franchise, in order',
-  keyword: () => 'Films and shows about it',
+  keyword: () => 'Movies and shows about it',
 }
 
 /** Who or what the search named, above that entity's titles. */

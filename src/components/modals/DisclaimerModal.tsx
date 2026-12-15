@@ -1,4 +1,4 @@
-import { AlertTriangle, Shield, Check } from 'lucide-react';
+import { AlertTriangle, Shield, Check } from '@/components/icons';
 
 interface DisclaimerModalProps {
   isOpen: boolean;

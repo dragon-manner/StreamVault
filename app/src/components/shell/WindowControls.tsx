@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Copy, Minus, Square, X } from 'lucide-react'
+import { Copy, Minus, Square, X } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { desktop, type WindowAction } from '@app/native/platform'
 import { useWindowState } from '@app/lib/hooks'

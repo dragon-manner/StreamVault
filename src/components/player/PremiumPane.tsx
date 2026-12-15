@@ -12,7 +12,7 @@
 
 import { Suspense, lazy, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Lock } from 'lucide-react'
+import { Lock } from '@/components/icons'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
 import type { PremiumReason } from '@/lib/api'
 import AdminLoginModal from '@/components/admin/AdminLoginModal'

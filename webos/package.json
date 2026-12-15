@@ -1,0 +1,13 @@
+{
+  "name": "streamvault-webos",
+  "private": true,
+  "version": "0.1.0",
+  "description": "StreamVault for LG webOS TV: a hosted web app (the IPK is a loader for the TV build)",
+  "type": "module",
+  "scripts": {
+    "package": "node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@webos-tools/cli": "3.2.1"
+  }
+}

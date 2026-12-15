@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, Download } from 'lucide-react'
+import { ChevronLeft, Download } from '@/components/icons'
 import { PageMeta } from '@/seo/PageMeta'
 import { Button } from '@/components/ui/button'
 import { PremiumPane } from '@/components/player/PremiumPane'

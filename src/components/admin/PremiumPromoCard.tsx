@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Gift, Loader2 } from 'lucide-react'
+import { Gift, Loader2 } from '@/components/icons'
 import { toast } from 'sonner'
 import { AdminApiError, fetchAdminSettings, setPremiumPromo, type AdminSettings } from '@/lib/api'
 import { daysWord, promoDaysLeft, promoEndDay, promoRunning, PREMIUM_PROMO_QUERY_KEY } from '@/lib/premiumPromo'

@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { Sun } from 'lucide-react'
+import { Sun } from '@/components/icons'
 import type { PlayerBrightness } from '@/hooks/usePlayerBrightness'
 import { brightnessPercent } from '@/lib/playerBrightness'
 import { cn } from '@/lib/utils'

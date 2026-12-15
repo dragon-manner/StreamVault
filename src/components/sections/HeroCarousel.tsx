@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Info, Pause, Play, Star } from 'lucide-react'
+import { Info, Pause, Play, Star } from '@/components/icons'
 import { Media, MediaMode } from '@/lib/config'
 import { fetchMediaDetails, getImageSrcSet, getImageUrl } from '@/lib/api'
 import { pickLogo } from '@/lib/mediaDisplay'

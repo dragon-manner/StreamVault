@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { Download, Play, Star, ThumbsUp, ThumbsDown } from 'lucide-react'
+import { Download, Play, Star, ThumbsUp, ThumbsDown } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import type { MediaDisplay } from '@/lib/mediaDisplay'
 import type { PlaybackControls } from './types'
