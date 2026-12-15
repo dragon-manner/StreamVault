@@ -12,6 +12,8 @@ import { MyListRow } from '@app/components/MyListRow'
 import { TasteSetup } from '@app/components/TasteSetup'
 import { CategoryHeader } from '@app/components/CategoryHeader'
 import { DiscoveryFeed } from '@app/components/DiscoveryFeed'
+import { isTv } from '@app/native/platform'
+import { TvHomePublisher } from '@app/tv/TvHomePublisher'
 
 const ROW_STALE_MS = 30 * 60 * 1000
 
@@ -27,6 +29,8 @@ export function HomeScreen({ mode }: { mode: MediaMode }) {
 
   return (
     <div className="pb-tabbar">
+      {/* A TV: StreamVault's row and Continue watching on the TV's own home screen */}
+      {isTv && mode === 'home' && <TvHomePublisher trending={heroItems} />}
       <CategoryHeader active={mode} />
       <HeroCarousel items={featured} fallbackKind={heroRow.kind} />
 

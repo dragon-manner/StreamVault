@@ -76,6 +76,9 @@ final class RdStreamServer {
     private static final long SOLO_UNTIL = 16 * MB;
     private static final long BEHIND = 24 * MB;
     private static final double AHEAD_S = 240;
+    /** Chunks kept from the file's start and end while it's open (see RelayFile.isPinned). */
+    private static final int HEAD_CHUNKS = 6;
+    private static final int TAIL_CHUNKS = 2;
     private static final long AHEAD_MIN = 32 * MB;
     /**
      * A file opened ahead of Play (src/lib/premiumPreroll.ts: the viewer is on
@@ -471,14 +474,26 @@ final class RdStreamServer {
             if (closed || size <= 0) return;
             int last = chunkCount() - 1;
             int first = Math.max(1, last - 1);
-            if (first <= last && !chunks.containsKey(first) && carrierOf(first) == null) {
-                startRun(first, false, last).tail = true;
+            // A connection per chunk, the last one first: what's read there (Cues, a moov) is usually in its last
+            // few hundred KB, and over one connection it came last (the desktop relay, measured 2026-12-07)
+            for (int i = last; i >= first; i--) {
+                if (!chunks.containsKey(i) && carrierOf(i) == null) startRun(i, false, i).tail = true;
             }
             if (prerolling) schedule();
         }
 
         private int chunkCount() {
             return (int) ((size + CHUNK - 1) / CHUNK);
+        }
+
+        /**
+         * Kept while the file is open, wherever the film is: its start (the header, and what ffmpeg reads to
+         * learn the tracks) and its end (the index). Every restart of the conversion — a jump — reads both
+         * again; let go as the film moved on, they were two more waits on Real-Debrid per jump (the desktop
+         * relay, measured 2026-12-07: 2.3 s of a 3.5 s restart).
+         */
+        private boolean isPinned(int index) {
+            return index < HEAD_CHUNKS || index >= chunkCount() - TAIL_CHUNKS;
         }
 
         private int chunkLength(int i) {
@@ -748,6 +763,7 @@ final class RdStreamServer {
             for (Reader r : readers) busy.add((int) (r.pos / CHUNK));
             List<Integer> order = new ArrayList<>(chunks.keySet());
             order.removeAll(busy);
+            order.removeIf(this::isPinned);
             order.sort((a, b) -> Long.compare(rank(b, keepFrom, keepTo), rank(a, keepFrom, keepTo)));
             for (int i : order) {
                 if (used.get() <= budget) break;

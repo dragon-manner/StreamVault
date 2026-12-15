@@ -3,7 +3,8 @@ import { Auth0Provider, useAuth0 } from '@auth0/auth0-react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { answerTvLink } from '@/lib/api'
-import { desktop, isAndroid, isTv, SITE_URL } from '@app/native/platform'
+import { desktop, isAndroid, isTv, SITE_URL, SvNative } from '@app/native/platform'
+import { playLinkTarget } from '@app/tv/tvHome'
 
 /**
  * Auth0 for the app.
@@ -93,10 +94,14 @@ function AndroidRedirectHandler() {
           toast.error(params.get('error_description') || 'Sign-in was cancelled')
           return
         }
-        // Back from the logout page, or a shared link to the site
+        // Back from the logout page, a shared link to the site, or a card on the TV's home screen (straight to the player)
         await Browser.close().catch(() => {})
-        const watch = /^\/watch\/(movie|tv)\/(\d+)/.exec(parsed.pathname)
-        if (watch) navigate(`/title/${watch[1]}/${watch[2]}`)
+        const target = playLinkTarget(parsed)
+        if (target) {
+          navigate(target)
+          // Opened with it: a page rebuilt later (a renderer ended for memory) mustn't open it again
+          void SvNative.takeLaunchLink?.().catch(() => {})
+        }
       })
       remove = () => void handle.remove()
     })()

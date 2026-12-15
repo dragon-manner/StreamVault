@@ -70,6 +70,8 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer:$media3Version"
     implementation "androidx.media3:media3-exoplayer-hls:$media3Version"
     implementation "androidx.media3:media3-ui:$media3Version"
+    // A TV's home screen: the app's row and Continue watching (TvHome)
+    implementation "androidx.tvprovider:tvprovider:1.1.0"
     // The TV player's "brighter" (a gamma lift on the GPU, only once asked for): PlayerActivity
     implementation "androidx.media3:media3-effect:$media3Version"
     // Media3's FFmpeg audio decoder (Jellyfin's build, all four ABIs): Dolby Digital/Plus, TrueHD and DTS

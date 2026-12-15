@@ -84,6 +84,8 @@ const rdStreams = createRdStreams({
     'ffmpeg',
   ],
   log: (message) => console.warn(message),
+  // SV_RD_DEBUG=1: every connection the relay opens, for timing a start or a jump
+  debug: process.env.SV_RD_DEBUG ? (message) => console.warn(`[rd ${(performance.now() / 1000).toFixed(2)}] ${message}`) : null,
   // Tests point the player at a stand-in server (SV_RD_ALLOW=<its address prefix>); the app only ever relays Real-Debrid.
   allowUrl: (url) => isRealDebridDownload(url) || (!!process.env.SV_RD_ALLOW && url.startsWith(process.env.SV_RD_ALLOW)),
 })

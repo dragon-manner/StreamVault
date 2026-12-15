@@ -22,6 +22,14 @@ export type ReleaseVideoCodec = 'avc' | 'hevc' | 'av1'
 export interface BrowserVideoSupport {
   hevc: boolean
   av1: boolean
+  /**
+   * AV1 is decoded by the device's chip, not in software (MediaCapabilities'
+   * `powerEfficient`; a TV's decoders as it said). Unknown counts as software.
+   * Software AV1 plays, but every jump decodes from the last keyframe on the
+   * CPU: measured 2026-12-07 in the desktop app, AV1 encodes took 2-17 s a
+   * jump where H.264 files took 0.3-2 s.
+   */
+  av1Hardware?: boolean
 }
 
 /** The video codec a release name declares, or null when it doesn't say. */
@@ -97,7 +105,8 @@ const OTHER_LANGUAGE_RE =
  * Real-Debrid's transcode.
  */
 function isMultiAudio(name: string): boolean {
-  if (/\b(Dual|MULTi)([ ._-]?Audio)?\b/i.test(name)) return true
+  // "MULTi4": four languages (dAV1nci's encodes)
+  if (/\b(Dual|MULTi)(\d+|[ ._-]?Audio)?\b/i.test(name)) return true
   return /(\b|\d)(ENG|English)\b/i.test(name) && OTHER_LANGUAGE_RE.test(name.replace(/(\d)x(?=[A-Z])/gi, '$1 '))
 }
 
@@ -135,11 +144,27 @@ export function detectBrowserVideoSupport(): BrowserVideoSupport {
     }
     return false
   }
-  cachedSupport = {
+  const support: BrowserVideoSupport = {
     hevc: canPlay('video/mp4; codecs="hvc1.1.6.L150.B0"') || canPlay('video/mp4; codecs="hev1.1.6.L150.B0"'),
     av1: canPlay('video/mp4; codecs="av01.0.08M.08"'),
   }
-  return cachedSupport
+  cachedSupport = support
+  if (support.av1) void probeAv1Hardware(support)
+  return support
+}
+
+/** Whether the chip decodes 1080p AV1 (`powerEfficient`) — filled in once the browser answers; the ranking reads it as it is then. */
+async function probeAv1Hardware(support: BrowserVideoSupport): Promise<void> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.mediaCapabilities?.decodingInfo) return
+    const info = await navigator.mediaCapabilities.decodingInfo({
+      type: 'file',
+      video: { contentType: 'video/mp4; codecs="av01.0.08M.10"', width: 1920, height: 1080, bitrate: 6_000_000, framerate: 24 },
+    })
+    support.av1Hardware = info.supported && info.powerEfficient
+  } catch {
+    // No answer: software, as assumed
+  }
 }
 
 /**
@@ -242,8 +267,9 @@ function trustsFileSize(release: DebridRelease): boolean {
  *   language (English unless said: lib/audioLanguage) → audio not declared
  *   as Dolby/DTS → 1080p over 4K over 720p → one audio language → not a
  *   remux → not heavy (HEAVY_FILE_KBPS, when the running time is known) →
- *   audio declared browser-safe → IMAX → seeders → smaller file (lower
- *   bitrate, less buffering).
+ *   not AV1 decoded in software → no audio the app would convert (the page's
+ *   player) → audio declared browser-safe → IMAX → seeders → smaller file
+ *   (lower bitrate, less buffering).
  *
  * The language comes before the picture: The Family Man in 4K English is
  * the wrong show to someone who watches it in Hindi.
@@ -253,16 +279,30 @@ function trustsFileSize(release: DebridRelease): boolean {
  * conversion (~7s, see convertedStreamUrl), while a direct link seeks in
  * ~2s at the original quality. So a release whose name already says it
  * needs the transcode is passed over before resolution is even considered.
+ *
+ * The app's own conversion (Dolby/DTS audio to AAC) keeps the picture, but
+ * it isn't free either: measured 2026-12-07 in the desktop app, a jump in a
+ * converted film took 4-20 s where a file that plays as it is took 0.3-2 s,
+ * and a phone converts slower still. So among releases of the same
+ * resolution, one whose audio plays as it is (AAC, Opus — or one language,
+ * nothing to choose) still comes first in the page's player. Android's own
+ * player on a TV decodes Dolby/DTS itself: there it makes no difference.
+ * Before that, AV1 the device decodes in software goes behind H.264/HEVC:
+ * the AV1 encodes that won on size (Joker, Dune: Part Two, Spider-Man) took
+ * 3-17 s a jump and up to 27 s to start, worse than converting the audio.
  */
 export function rankReleasesForPlayback(
   releases: DebridRelease[],
   support: BrowserVideoSupport,
   { durationS, appConvertsAudio = false, audioLang = DEFAULT_AUDIO_LANGUAGE, audioBase = DEFAULT_AUDIO_LANGUAGE }: RankOptions = {}
 ): DebridRelease[] {
+  const pagePlays = !nativePlayer()
   const key = (r: DebridRelease): number[] => {
     const size = parseInt(r.size, 10)
     const converts = appConvertsAudio && appConvertsFor(assumedVideoCodec(r.name))
     const audio = converts ? 0 : audioRank(r.name)
+    // What converting costs every jump, where the page's player plays it: Dolby/DTS for sure, a second language maybe
+    const conversion = converts && pagePlays ? Math.max(audioRank(r.name), isMultiAudio(r.name) ? 1 : 0) : 0
     return [
       isBrowserPlayable(r.name, support) ? 0 : 1,
       r.cached ? 0 : 1,
@@ -273,6 +313,8 @@ export function rankReleasesForPlayback(
       !converts && isMultiAudio(r.name) ? 1 : 0,
       isRemux(r.name) ? 1 : 0,
       isHeavyRelease(r, durationS) ? 1 : 0,
+      assumedVideoCodec(r.name) === 'av1' && !support.av1Hardware ? 1 : 0,
+      conversion,
       audio,
       isImaxRelease(r.name) ? 0 : 1,
       -(parseInt(r.seeders, 10) || 0),

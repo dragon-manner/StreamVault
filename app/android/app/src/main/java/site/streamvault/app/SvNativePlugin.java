@@ -628,6 +628,41 @@ public class SvNativePlugin extends Plugin {
         call.resolve(result);
     }
 
+    /**
+     * A TV: StreamVault's row (`picks`) and Continue watching (`continue`) on
+     * the home screen (TvHome) — cards as src/tv/tvHome.ts makes them. Done in
+     * the background; nothing on a phone.
+     */
+    @PluginMethod
+    public void publishTvHome(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("available", TvHome.available(getContext()));
+        try {
+            TvHome.publishAsync(getContext(), call.getArray("picks", null), call.getArray("continue", null), call.getString("api"));
+        } catch (RuntimeException e) {
+            result.put("available", false);
+        }
+        call.resolve(result);
+    }
+
+    /**
+     * The link the app was opened with (a card on the TV's home screen, a
+     * shared title), once: taken, it's gone, so a page rebuilt later (a
+     * renderer ended for memory) doesn't open it again. Links that come while
+     * the app is open arrive as Capacitor's `appUrlOpen` instead.
+     */
+    @PluginMethod
+    public void takeLaunchLink(PluginCall call) {
+        JSObject result = new JSObject();
+        Activity activity = getActivity();
+        Intent intent = activity != null ? activity.getIntent() : null;
+        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+            result.put("url", intent.getData().toString());
+            activity.setIntent(new Intent(Intent.ACTION_MAIN).setClass(activity, MainActivity.class));
+        }
+        call.resolve(result);
+    }
+
     @Override
     protected void handleOnDestroy() {
         if (fileServer != null) fileServer.stop();

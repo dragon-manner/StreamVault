@@ -47,6 +47,14 @@ interface SvNativePlugin {
   /** What a file opened before its tracks were known holds (src/lib/premiumMedia). */
   rdConfigure?(options: { token: string } & LocalStreamMedia): Promise<void>
   rdClose(options: { token: string }): Promise<void>
+  /** A TV: StreamVault's row (`picks`) and Continue watching on its home screen (TvHome.java). Missing on older builds. */
+  publishTvHome?(options: {
+    picks?: import('@app/tv/tvHome').TvHomeCard[]
+    continue?: import('@app/tv/tvHome').TvHomeCard[]
+    api?: string
+  }): Promise<{ available: boolean }>
+  /** The link the app was opened with, once — taking it clears it (a rebuilt page mustn't open it again). Missing on older builds. */
+  takeLaunchLink?(): Promise<{ url?: string }>
 }
 
 /** A Real-Debrid file the shell relays (and converts): see src/lib/localStream.ts. */
@@ -141,7 +149,7 @@ export let isTv = false
  * what Android's own player can play (src/lib/nativePlayer). Null off Android,
  * or when the device didn't say. Settled by detectTv().
  */
-export let deviceVideo: { hevc: boolean; av1: boolean } | null = null
+export let deviceVideo: { hevc: boolean; av1: boolean; av1Hardware: boolean } | null = null
 
 /** Ask Android once at start. `localStorage['sv-tv'] = '1'` turns TV mode on anywhere (testing on a desktop). */
 export async function detectTv(): Promise<boolean> {
@@ -161,7 +169,8 @@ export async function detectTv(): Promise<boolean> {
       new Promise<{ tv: boolean; hevc?: boolean; av1?: boolean }>((resolve) => setTimeout(() => resolve({ tv: false }), 1500)),
     ])
     isTv = !!answer?.tv
-    if (typeof answer?.hevc === 'boolean') deviceVideo = { hevc: answer.hevc, av1: !!answer.av1 }
+    // The device names only AV1 decoders in its chip (SvNativePlugin.device)
+    if (typeof answer?.hevc === 'boolean') deviceVideo = { hevc: answer.hevc, av1: !!answer.av1, av1Hardware: !!answer.av1 }
   } catch {
     isTv = false
   }
