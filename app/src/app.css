@@ -139,6 +139,24 @@ textarea {
   -webkit-app-region: no-drag;
 }
 
+/*
+ * The safe areas are --sat / --sab here (Capacitor's insets on Android, the
+ * title strip of a narrow desktop window). Unlayered: the site's .pt-safe
+ * (index.css, utilities layer) reads env() only and outranked the app's —
+ * a narrow desktop window drew the phone header under its window buttons.
+ */
+.pt-safe {
+  padding-top: var(--sat);
+}
+.pb-safe {
+  padding-bottom: var(--sab);
+}
+
+/* While the page scrolls under a still mouse, nothing under it hovers (App.tsx useHoverShield) */
+.sv-scrolling main {
+  pointer-events: none;
+}
+
 /* Desktop window: a slim scrollbar that only shows itself when used */
 @media (pointer: fine) {
   ::-webkit-scrollbar {
@@ -386,6 +404,16 @@ textarea {
     scroll-snap-align: start;
   }
 
+  /*
+   * A row off screen skips its style, layout and paint, standing as tall as
+   * it last was (media.tsx Row): Back to Home and the first launch did a
+   * dozen rows' worth of that work at once. Not on a TV: the focused card
+   * grows and its ring reaches past the row, which this would clip.
+   */
+  :root:not(.sv-tv) .cv-row {
+    content-visibility: auto;
+  }
+
   .no-scrollbar {
     scrollbar-width: none;
   }
@@ -393,12 +421,6 @@ textarea {
     display: none;
   }
 
-  .pt-safe {
-    padding-top: var(--sat);
-  }
-  .pb-safe {
-    padding-bottom: var(--sab);
-  }
   .pb-tabbar {
     padding-bottom: calc(var(--tabbar-h) + var(--sab) + 28px);
   }
@@ -488,6 +510,20 @@ textarea {
     .tap:hover {
       background-color: rgb(255 255 255 / 0.04);
     }
+  }
+}
+
+/* The hero's current dot fills until the next title (HeroCarousel) */
+.hero-progress {
+  transform-origin: left;
+  animation: sv-fill linear forwards;
+}
+@keyframes sv-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
   }
 }
 

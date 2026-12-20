@@ -72,6 +72,7 @@ import { estimateConnection, knownThroughput } from '@/lib/connection'
 import { knownEdge, nearestEdge, type EdgeChoice } from '@/lib/debridHost'
 import { findPremiumReleases, type PremiumReleaseSource } from '@/lib/premiumSearch'
 import { CONNECTION_WAIT_MS, MAX_AUTO_RELEASE_ATTEMPTS, planPlayback, preferWarmed, takeWarmPlayback } from '@/lib/premiumWarm'
+import { rememberLastRelease } from '@/lib/lastRelease'
 import { mediaWaitOption } from '@/lib/premiumMedia'
 import { readQualityPreference } from '@/lib/qualityPreference'
 import { settlePendingPlayback } from '@/lib/premiumPreroll'
@@ -368,6 +369,8 @@ export function DebridPlayerPane({
   const [playback, setPlayback] = useState<DebridReadyPlayback | null>(null)
   const [instantReleases, setInstantReleases] = useState<DebridRelease[]>([])
   const [activeRelease, setActiveRelease] = useState<DebridRelease | null>(null)
+  /** The release whose playback is on screen (showPlayback) — activeRelease moves to the next candidate before it plays. */
+  const shownReleaseRef = useRef<DebridRelease | null>(null)
   const [playbackFailed, setPlaybackFailed] = useState(false)
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null)
   /** Where the current file starts, in seconds. */
@@ -495,6 +498,7 @@ export function DebridPlayerPane({
 
   /** `resumeToast: false` when the start position isn't a resume point (an automatic switch has its own notice). */
   const showPlayback = useCallback((release: DebridRelease, ready: DebridReadyPlayback, { resumeToast = true } = {}) => {
+    shownReleaseRef.current = release
     const start = startPositionRef.current
     playingKeyRef.current = storageKeyRef.current
     setActiveRelease(release)
@@ -1343,7 +1347,11 @@ export function DebridPlayerPane({
         subtitles={subtitles}
         segments={segments}
         overview={overview}
-        onStarted={() => setVideoStarted(true)}
+        onStarted={() => {
+          setVideoStarted(true)
+          // A release that really plays is the one the next episode continues from (lib/lastRelease)
+          if (!releaseSourceRef.current && shownReleaseRef.current) rememberLastRelease(imdbId, shownReleaseRef.current)
+        }}
         edge={edge}
         allowDownload={downloadsAllowed}
         loadingScreen={(message) => (

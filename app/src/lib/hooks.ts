@@ -20,6 +20,32 @@ export function useScrolled(threshold = 24): boolean {
   return scrolled
 }
 
+/**
+ * How many of a long list of rows to draw yet: the first `first` at once,
+ * then `step` more after each frame is painted. A screen of a dozen rows
+ * (~200 cards) built in one go held the main thread for 150–500 ms on a
+ * throttled CPU — Back to Home froze a TV box for about that long. Built a
+ * few rows a frame, the top of the screen shows at once and input is
+ * answered between the steps. Rows not drawn yet stand as their placeholders,
+ * which are exactly as tall, so scroll restoration lands where it should.
+ */
+export function useStagedCount(total: number, first = 4, step = 2): number {
+  const [count, setCount] = useState(first)
+  useEffect(() => {
+    if (count >= total) return
+    let timer = 0
+    // After the next paint, not before it: setTimeout from rAF lands in the next task
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => setCount((c) => c + step), 0)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
+  }, [count, total, step])
+  return count
+}
+
 /** One subscriber per query, kept: a new function each render made useSyncExternalStore unsubscribe and subscribe again on every render. */
 const mediaSubscribers = new Map<string, (fn: () => void) => () => void>()
 function subscribeMedia(query: string) {

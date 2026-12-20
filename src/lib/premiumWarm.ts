@@ -29,6 +29,7 @@ import { readResumePosition, resumeKey } from './playbackPosition'
 import { prerollPremium } from './premiumPreroll'
 import { mediaWaitOption } from './premiumMedia'
 import { preferQuality, readQualityPreference, type QualityPreference } from './qualityPreference'
+import { lastReleaseFor, type LastRelease } from './lastRelease'
 
 /**
  * Releases tried automatically before an error is shown — each costs one
@@ -66,15 +67,22 @@ export interface PlanOptions {
   audioBase?: string
   /** The viewer's preferred quality (lib/qualityPreference): its copies go first. Auto when not given. */
   quality?: QualityPreference
+  /**
+   * The release this title last played from (lib/lastRelease) — when not
+   * given, looked up by the releases' IMDb id, so the warm-up and the player
+   * choose alike without either passing it.
+   */
+  continueFrom?: LastRelease | null
 }
 
-/** Which releases the player starts with, in which order. Pure. */
+/** Which releases the player starts with, in which order. Pure, but for the last release played (pass `continueFrom` to keep it so). */
 export function planPlayback(releases: DebridRelease[], opts: PlanOptions): PlayPlan {
   const ranked = rankReleasesForPlayback(releases, opts.support, {
     durationS: opts.knownDurationS,
     appConvertsAudio: opts.appConvertsAudio,
     audioLang: opts.audioLang,
     audioBase: opts.audioBase,
+    continueFrom: opts.continueFrom !== undefined ? opts.continueFrom : lastReleaseFor(releases.find((r) => r.imdb)?.imdb),
   })
   /** Best first, as far as this connection can carry it — and the viewer's chosen quality before that. */
   const fit = (list: DebridRelease[]) =>

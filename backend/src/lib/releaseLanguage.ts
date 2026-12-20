@@ -98,11 +98,15 @@ export function releaseLanguages(name: string, tagged: string[] = []): Set<strin
  * (🇮🇳 for an Indian language, several audio tracks), 2 = doesn't say,
  * 3 = other languages only.
  */
+/** Greek, Cyrillic, Arabic, Indic, CJK… letters — a release titled for another audience (mirrored in src/lib/audioLanguage.ts). */
+const FOREIGN_TITLE_RE = /[\u0370-\u1FFF\u3000-\uFFEF]/u
+
 export function releaseLanguageRank(name: string, tagged: string[] | undefined, want: string, nonEnglish: boolean, base = 'en'): number {
   if (base === 'ja') return animeRank(name, tagged ?? [], want)
   const langs = releaseLanguages(name, tagged)
   if (want === 'en') {
-    if (langs.has('en') || langs.has('multi')) return 0
+    // Named in another script ("Во все тяжкие / Breaking Bad … LostFilm"): the dub is its first, default track
+    if (langs.has('en') || langs.has('multi')) return FOREIGN_TITLE_RE.test(name) ? 1 : 0
     return langs.size > 0 || nonEnglish ? 1 : 0
   }
   if (langs.has(want)) return 0

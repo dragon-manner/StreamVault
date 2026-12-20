@@ -5,6 +5,8 @@
 // Endpoints:
 //   GET  /recommendations              → personalized (auth required)
 //   GET  /recommendations/guest        → cold-start (no auth)
+//   GET  /recommendations/surprise     → one title to watch now, in a mood (auth required)
+//   GET  /recommendations/guest/surprise → the same for a guest
 //   GET  /recommendations/profile      → user taste profile (auth required) [NEW]
 //   POST /recommendations/interaction  → log user event (auth required)
 //   DELETE /recommendations/history   → reset recommendation history [NEW]
@@ -29,6 +31,7 @@ import { supabaseAdmin } from '../lib/supabase'
 import * as cache from '../services/cache'
 import { logger } from '../lib/logger'
 import { logMLInteraction } from '../cinematch/ml/telemetry'
+import { emptyProfile, parseSurpriseQuery, surprise } from '../cinematch/mixer/surprise'
 
 
 const router = Router()
@@ -157,6 +160,59 @@ router.get('/guest', async (_req: Request, res: Response) => {
     return res.json(result)
   } catch (err: unknown) {
     logger.error('CineMatch guest recommendation error', { error: err instanceof Error ? err.message : String(err) })
+    return res.status(500).json({ error: 'Recommendation service error' })
+  }
+})
+
+// ── GET /recommendations/surprise ─────────────────────────
+// "Surprise me": a handful of titles to watch now, best-for-you first but
+// drawn at random, in the mood asked for (?mood=thrill&type=movie). The app
+// shows one and keeps the rest for "another". `exclude` (movie:1,tv:2) is
+// what it already offered this session, so a reroll never repeats.
+// Each request brings eight picks ("Another" takes the next one), so even a
+// keen roller asks a few times a minute. An account has its own count; guests
+// count by IP, which a mobile carrier's NAT shares among many — hence higher.
+const surpriseRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many surprises. Slow down.' },
+  keyGenerator: (req: Request) => getUserId(req) ?? 'anonymous',
+})
+const guestSurpriseRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many surprises. Slow down.' },
+})
+
+router.get('/surprise', requireUser, surpriseRateLimiter, async (req: Request, res: Response) => {
+  const userId = getUserId(req)
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+  try {
+    const { mood, kind, exclude } = parseSurpriseQuery(req.query)
+    const [profile, recs] = await Promise.all([getUserProfile(userId), getRecommendations(userId)])
+    const picks = await surprise({ profile, ranked: recs.items, personal: recs.isPersonalized, mood, kind, exclude })
+    res.setHeader('Cache-Control', 'no-store')
+    return res.json({ picks })
+  } catch (err: unknown) {
+    logger.error('CineMatch surprise error', { error: err instanceof Error ? err.message : String(err) })
+    return res.status(500).json({ error: 'Recommendation service error' })
+  }
+})
+
+// A guest's: from everyone's recommendations; `exclude` also carries what this device watched
+router.get('/guest/surprise', guestSurpriseRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const { mood, kind, exclude } = parseSurpriseQuery(req.query)
+    const recs = await getGuestRecommendations()
+    const picks = await surprise({ profile: emptyProfile(), ranked: recs.items, personal: false, mood, kind, exclude })
+    res.setHeader('Cache-Control', 'no-store')
+    return res.json({ picks })
+  } catch (err: unknown) {
+    logger.error('CineMatch guest surprise error', { error: err instanceof Error ? err.message : String(err) })
     return res.status(500).json({ error: 'Recommendation service error' })
   }
 })

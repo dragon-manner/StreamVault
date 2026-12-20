@@ -123,6 +123,16 @@ describe('ranking releases for the language', () => {
     expect(releaseLanguageRank(release('Movie 2020 1080p ITA'), 'en')).toBe(1)
     expect(releaseLanguageRank(release('Movie 2020 1080p'), 'en')).toBe(0)
   })
+
+  it('plays an English release before one named for another audience that carries English too', () => {
+    // Its first, default track is the dub — and the browser plays the default
+    const russian = release('Очень Странные Дела / Stranger Things / Сезон: 1-2 [2016] WEB-DL 1080p', ['ru', 'en'])
+    const english = release('Stranger Things - Season 1 to 4 - Mp4 x264 AC3 1080p', ['en'])
+    expect(releaseLanguageRank(russian, 'en')).toBe(1)
+    expect(rankReleasesForPlayback([russian, english], support)[0]).toBe(english)
+    // …but it still has English, for the player's language menu
+    expect(releaseHasLanguage(russian, 'en')).toBe(true)
+  })
 })
 
 describe('the audio track that plays', () => {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -20,6 +20,7 @@ import { HoverPreviewLayer } from '@app/components/HoverPreview'
 import { TvOpenOnPhoneLayer } from '@app/tv/TvOpenOnPhone'
 import { focusOn, focusScreen, isNavigable, markFocus, restoreFocus, type FocusMark } from '@app/tv/tvRemote'
 import { finishNativePlayback, progressSaver } from '@app/native/nativePlayer'
+import { isSurpriseOpen, subscribeSurprise } from '@app/lib/surprise'
 
 /** The screens past Home, loaded on first use — and fetched in the background right after start, so none opens blank. */
 /** Motion's engine after the first screen (lib/motionFeatures): components are `m.*` and animate once it's in. */
@@ -42,6 +43,7 @@ const screens = {
   collection: () => import('@app/screens/CollectionScreen').then((m) => ({ default: m.CollectionScreen })),
   browse: () => import('@app/screens/BrowseScreen').then((m) => ({ default: m.BrowseScreen })),
   tvSignIn: () => import('@app/tv/TvSignInScreen').then((m) => ({ default: m.TvSignInScreen })),
+  surprise: () => import('@app/components/SurpriseSheet').then((m) => ({ default: m.SurpriseSheet })),
 }
 const TitleScreen = lazy(screens.title)
 const PlayerScreen = lazy(screens.player)
@@ -59,6 +61,7 @@ const PersonScreen = lazy(screens.person)
 const CollectionScreen = lazy(screens.collection)
 const BrowseScreen = lazy(screens.browse)
 const TvSignInScreen = lazy(screens.tvSignIn)
+const SurpriseSheet = lazy(screens.surprise)
 
 /** Screens that own the whole display — no bars. */
 const FULLSCREEN = /^\/(watch|offline)\//
@@ -86,6 +89,7 @@ export function App() {
   useTvPlaybackRecovery()
   useEscapeBridge()
   useScrollMemory()
+  useHoverShield()
   useFramelessClass()
   usePreloadScreens()
   const motion = useMotionPreference(settings.reduceMotion)
@@ -146,10 +150,26 @@ export function App() {
           {!fullscreen && <TabBar />}
           {!fullscreen && <UpdatePrompt />}
           {!fullscreen && <PromoNotice />}
+          {!fullscreen && <SurpriseLayer />}
         </DislikesProvider>
       </FavoritesProvider>
     </MotionConfig>
       </LazyMotion>
+  )
+}
+
+/** "Surprise me" (openSurprise() from the top bar or the phone's header): mounted from its first opening on, so it can animate away */
+function SurpriseLayer() {
+  const open = useSyncExternalStore(subscribeSurprise, isSurpriseOpen)
+  const [used, setUsed] = useState(false)
+  useEffect(() => {
+    if (open) setUsed(true)
+  }, [open])
+  if (!open && !used) return null
+  return (
+    <Suspense fallback={null}>
+      <SurpriseSheet open={open} />
+    </Suspense>
   )
 }
 
@@ -214,6 +234,35 @@ function useScrollMemory() {
     restore()
     return () => cancelAnimationFrame(frame)
   }, [location.key, location.pathname, type])
+}
+
+/**
+ * With a mouse, the page scrolls under a pointer that stays put: every card
+ * passing beneath it would start its hover (the lift, the preview's timer)
+ * and end it a moment later — a restyle and a repaint for each, mid-scroll.
+ * While the page moves, nothing under the pointer reacts (html.sv-scrolling,
+ * app.css); a moment after it stops, hover is back. The website does the same.
+ */
+function useHoverShield() {
+  useEffect(() => {
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
+    const root = document.documentElement
+    let timer = 0
+    const onScroll = () => {
+      if (!timer) root.classList.add('sv-scrolling')
+      else clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = 0
+        root.classList.remove('sv-scrolling')
+      }, 160)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      clearTimeout(timer)
+      root.classList.remove('sv-scrolling')
+    }
+  }, [])
 }
 
 /**

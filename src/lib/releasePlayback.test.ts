@@ -54,6 +54,7 @@ describe('parseVideoCodec / assumedVideoCodec', () => {
     ['Show.S01E01.1080p.WEBRip.x264.AAC', 'avc'],
     ['Show.S01E01.1080p.WEB-DL.AV1.Opus', 'av1'],
     ['Show.S01E01.1080p.WEB-DL', null],
+    ['The Bear S02e01-10 [1080p Ita Eng Spa 5.1 HEVC10 SubS] byMe7alh [MIRCrew]', 'hevc'],
   ])('%s → %p', (name, expected) => {
     expect(parseVideoCodec(name)).toBe(expected as ReturnType<typeof parseVideoCodec>)
   })

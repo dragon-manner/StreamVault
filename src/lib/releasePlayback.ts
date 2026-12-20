@@ -14,6 +14,7 @@
 
 import { parseTorrentQuality, isImaxRelease, type DebridRelease, type DebridReadyPlayback } from './debridApi'
 import { DEFAULT_AUDIO_LANGUAGE, releaseLanguageRank, type AudioLanguage } from './audioLanguage'
+import { releaseGroup, type LastRelease } from './lastRelease'
 import { canFeedConverted } from './localStream'
 import { nativePlayer } from './nativePlayer'
 
@@ -26,7 +27,8 @@ export interface BrowserVideoSupport {
 
 /** The video codec a release name declares, or null when it doesn't say. */
 export function parseVideoCodec(name: string): ReleaseVideoCodec | null {
-  if (/\b([xh][ .]?265|hevc)\b/i.test(name)) return 'hevc'
+  // "HEVC10", "x265-10bit": the bit depth may be glued on
+  if (/\b([xh][ .]?265|hevc)(?:10)?\b/i.test(name)) return 'hevc'
   if (/\bav1\b/i.test(name)) return 'av1'
   if (/\b([xh][ .]?264|avc)\b/i.test(name)) return 'avc'
   return null
@@ -218,6 +220,28 @@ export interface RankOptions {
   audioLang?: AudioLanguage
   /** The language the title's releases are in when they don't say — Japanese for anime (audioBaseFor). */
   audioBase?: AudioLanguage
+  /** The release this title last played from (lib/lastRelease): the next episode continues from it. */
+  continueFrom?: LastRelease | null
+}
+
+/**
+ * How well a release continues what the title last played from — 0 best:
+ * the same torrent (a season pack: already in the account, instant), then
+ * the same group's copy at the same quality and codec (the same look and
+ * audio, episode to episode), then anything.
+ */
+export function continuityRank(release: Pick<DebridRelease, 'info_hash' | 'name'>, from: LastRelease | null | undefined): number {
+  if (!from) return 2
+  if (release.info_hash.toUpperCase() === from.hash) return 0
+  const group = releaseGroup(release.name)
+  if (
+    group &&
+    group === releaseGroup(from.name) &&
+    parseTorrentQuality(release.name) === parseTorrentQuality(from.name) &&
+    assumedVideoCodec(release.name) === assumedVideoCodec(from.name)
+  )
+    return 1
+  return 2
 }
 
 /** Whether a release's file needs more than HEAVY_FILE_KBPS — false when that can't be told. */
@@ -240,7 +264,8 @@ function trustsFileSize(release: DebridRelease): boolean {
  * Order releases for automatic playback, best first:
  *   decodable by this browser → cached → not a cam/telesync → in the wanted
  *   language (English unless said: lib/audioLanguage) → audio not declared
- *   as Dolby/DTS → 1080p over 4K over 720p → one audio language → not a
+ *   as Dolby/DTS → 1080p over 4K over 720p → what the title last played
+ *   from (the same pack, else the same group's copy: lib/lastRelease) → one audio language → not a
  *   remux → not heavy (HEAVY_FILE_KBPS, when the running time is known) →
  *   audio declared browser-safe → IMAX → seeders → smaller file (lower
  *   bitrate, less buffering).
@@ -257,7 +282,7 @@ function trustsFileSize(release: DebridRelease): boolean {
 export function rankReleasesForPlayback(
   releases: DebridRelease[],
   support: BrowserVideoSupport,
-  { durationS, appConvertsAudio = false, audioLang = DEFAULT_AUDIO_LANGUAGE, audioBase = DEFAULT_AUDIO_LANGUAGE }: RankOptions = {}
+  { durationS, appConvertsAudio = false, audioLang = DEFAULT_AUDIO_LANGUAGE, audioBase = DEFAULT_AUDIO_LANGUAGE, continueFrom = null }: RankOptions = {}
 ): DebridRelease[] {
   const key = (r: DebridRelease): number[] => {
     const size = parseInt(r.size, 10)
@@ -270,6 +295,8 @@ export function rankReleasesForPlayback(
       releaseLanguageRank(r, audioLang, audioBase),
       audio === 2 ? 1 : 0,
       resolutionRank(r.name),
+      // At the same quality: the pack the last episode played from, else its group's copy
+      continuityRank(r, continueFrom),
       !converts && isMultiAudio(r.name) ? 1 : 0,
       isRemux(r.name) ? 1 : 0,
       isHeavyRelease(r, durationS) ? 1 : 0,

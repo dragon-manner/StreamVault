@@ -1140,6 +1140,28 @@ function isImplausibleRelease(name: string, size: number): boolean {
   return size > 0 && size < MIN_4K_RELEASE_BYTES && releaseQualityRank(name) === 4
 }
 
+const EXTRAS_RE = /\b(extras?|featurettes?|bonus[ ._-]?(features?|disc)?|behind[ ._-]the[ ._-]scenes|making[ ._-]of|deleted[ ._-]scenes?|commentar(y|ies)|special[ ._-]features|bloopers|gag[ ._-]reel|trailers?)\b/i
+/** "Complete Season + Extras", "…with Bonus": the episodes are in there too. */
+const WITH_EXTRAS_RE = /(\+|&|\band\b|\bwith\b|\bincl(uding|\.)?)[ ._-]*(the[ ._-]*)?(extras?|bonus|featurettes?|special[ ._-]features)\b/i
+
+/**
+ * A torrent of extras alone ("Breaking Bad Season 3 S03 Extras"), or a
+ * matched file that is one (a commentary, a featurette): never what Play
+ * means. Torrentio matched "S03E05" inside such a pack — it would have
+ * played a making-of. A title that is itself called "Extras" is not one.
+ */
+export function isExtrasRelease(name: string, fileName: string | undefined, title: string): boolean {
+  // The title's own words don't count ("Extras", the 2005 series): taken out, whatever separates them
+  // The player searches with the year after the title ("Extras 2005"), which a file name needn't have
+  const words = normalizeForTitleMatch(title.replace(/\s*\(?\b(19|20)\d{2}\)?\s*$/, '')).split(' ').filter(Boolean)
+  const titleRe = words.length ? new RegExp(words.map((w) => w.replace(/[^a-z0-9]/g, '')).join('[^a-z0-9]+'), 'gi') : null
+  const clean = (s: string) => (titleRe ? s.replace(/['’]/g, '').replace(titleRe, ' ') : s)
+  const file = fileName?.split('/').pop()
+  if (file && EXTRAS_RE.test(clean(file))) return true
+  const rest = clean(name)
+  return EXTRAS_RE.test(rest) && !WITH_EXTRAS_RE.test(rest)
+}
+
 // ---------------------------------------------------------------------------
 // TV releases from free-text indexers (apibay)
 // ---------------------------------------------------------------------------
@@ -1566,10 +1588,11 @@ export async function searchMediaReleases(params: {
     })
   }
 
-  // Drop oversized releases, wrong-sequel matches and implausibly small "4K"
-  // files outright. Unknown sizes (0) are kept.
+  // Drop oversized releases, wrong-sequel matches, extras and implausibly
+  // small "4K" files outright. Unknown sizes (0) are kept.
   const candidates = [...merged.values()].filter((c) => {
     const size = parseInt(c.size, 10) || 0
+    if (isExtrasRelease(c.name, c.file_name, title)) return false
     if (packHashes.has(c.info_hash)) return !isDifferentSequel(c.name, title)
     return (
       (size === 0 || size <= MAX_RELEASE_SIZE_BYTES) &&
@@ -1579,6 +1602,16 @@ export async function searchMediaReleases(params: {
   })
 
   return selectBalancedReleases(candidates, limit, audioLang, audioBase)
+}
+
+/** H.264 1080p encodes (not remuxes) kept in every list, for devices without HEVC. */
+const LIGHT_AVC_KEPT = 3
+
+/** An H.264 encode — not HEVC/AV1, not a disc remux: what every browser plays, at a size a connection carries. */
+export function isLightAvc(name: string): boolean {
+  // The spellings the player reads as HEVC too ("H 265", "HEVC10": src/lib/releasePlayback parseVideoCodec)
+  if (/\b([xh][ .]?265|HEVC(10)?|AV1|REMUX|BDRemux|3D)\b/i.test(name)) return false
+  return /\b([xh][ .]?264|AVC)\b/i.test(name) || /\b(WEB[ ._-]?(DL|Rip)?|BluRay|BRRip|BDRip)\b/i.test(name)
 }
 
 /** Min share of the returned list reserved for each of the 4K and 1080p tiers (when they have that many releases). */
@@ -1610,18 +1643,28 @@ export function selectBalancedReleases(releases: DebridRelease[], limit: number,
     releaseQualityRank(b.name) - releaseQualityRank(a.name) || withinTier(a, b)
 
   const reserved = Math.ceil(limit * RESERVED_TIER_SHARE)
-  const picked = new Set<DebridRelease>()
-  for (const rank of [4, 3]) {
+  // A device that can't decode HEVC (Linux, many Android boxes) needs an
+  // H.264 1080p encode that isn't a 30 GB remux: popular titles' 1080p
+  // tiers were all x265 and remuxes (Dune: Part Two), so it played a remux
+  // or nothing. A few such encodes are kept whatever else the tier has.
+  // Only in the language wanted, and only in a list long enough to spare the room.
+  const bestLang = Math.min(...releases.map((r) => langRank.get(r) ?? 0))
+  const picked = new Set<DebridRelease>(
     releases
-      .filter((r) => releaseQualityRank(r.name) === rank)
+      .filter((r) => releaseQualityRank(r.name) === 3 && isLightAvc(r.name) && (langRank.get(r) ?? 0) === bestLang)
       .sort(withinTier)
-      .slice(0, reserved)
-      .forEach((r) => picked.add(r))
+      .slice(0, Math.min(LIGHT_AVC_KEPT, Math.floor(limit / 6)))
+  )
+  for (const rank of [4, 3]) {
+    for (const r of releases.filter((r) => releaseQualityRank(r.name) === rank).sort(withinTier).slice(0, reserved)) {
+      if (picked.size >= limit) break
+      picked.add(r)
+    }
   }
   for (const r of [...releases].sort(byQuality)) {
     if (picked.size >= limit) break
     picked.add(r)
   }
 
-  return [...picked].sort(byQuality).slice(0, limit)
+  return [...picked].sort(byQuality)
 }

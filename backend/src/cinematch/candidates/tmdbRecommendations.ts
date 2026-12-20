@@ -9,6 +9,13 @@ import { fetchTMDB, mapTMDBItem, toPagedResults } from '../utils/tmdb'
  * titles in the top 20), for two more TMDB calls.
  */
 const SEED_COUNT = 6
+/**
+ * The seeds the viewer is most into also get TMDB's second page. A taste
+ * like crime TV is one cluster that TMDB's first pages barely join up:
+ * across ten such shows, page 1 linked six of them, page 2 the other three
+ * (Mindhunter, Ozark, Peaky Blinders).
+ */
+const DEEP_SEEDS = 3
 
 export async function tmdbRecommendationsSource(profile: UserProfile): Promise<Candidate[]> {
   if (profile.recentlyWatched.length === 0) {
@@ -38,9 +45,11 @@ export async function tmdbRecommendationsSource(profile: UserProfile): Promise<C
   // The six titles the user is most into, a full page each: TMDB's
   // recommendations are its best signal, and a title several seeds agree on
   // gains rank in the fusion step
+  const seeds = profile.recentlyWatched.slice(0, SEED_COUNT)
+  const pages = [...seeds.map((item) => ({ item, page: 1 })), ...seeds.slice(0, DEEP_SEEDS).map((item) => ({ item, page: 2 }))]
   const results = await Promise.allSettled(
-    profile.recentlyWatched.slice(0, SEED_COUNT).map(async (item) => {
-      const data = await fetchTMDB(`/${item.mediaType}/${item.tmdbId}/recommendations`)
+    pages.map(async ({ item, page }) => {
+      const data = await fetchTMDB(`/${item.mediaType}/${item.tmdbId}/recommendations${page > 1 ? `?page=${page}` : ''}`)
       return toPagedResults(data)
         .slice(0, 20)
         .map((r) => {
@@ -55,10 +64,9 @@ export async function tmdbRecommendationsSource(profile: UserProfile): Promise<C
     })
   )
 
-  const perSeed = results
-    .filter((r) => r.status === 'fulfilled')
-    .map((r) => (r as PromiseFulfilledResult<Candidate[]>).value)
-  return interleave(perSeed)
+  const lists = results.map((r) => (r.status === 'fulfilled' ? r.value : []))
+  // Every seed's first page before any second page: fusion ranks by position
+  return [...interleave(lists.slice(0, seeds.length)), ...interleave(lists.slice(seeds.length))]
 }
 
 /**

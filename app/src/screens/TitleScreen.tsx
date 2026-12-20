@@ -22,7 +22,7 @@ import { useIsWide } from '@app/lib/hooks'
 import { EASE_OUT, item, spring, stagger } from '@app/lib/motion'
 import { parseKind, useSeasons, useTitleDetails, type TitleKind } from '@app/lib/useTitle'
 import { useDownloadAction, type DownloadTarget } from '@app/downloads/useDownloadAction'
-import { useContinueWatching } from '@app/components/ContinueWatchingRow'
+import { useContinueWatching, useLastWatched } from '@app/components/ContinueWatchingRow'
 import { FadeImg, PosterGrid, PosterGridSkeleton, backdropSrcSet, tmdbImg } from '@app/components/media'
 import { ServerChips } from '@app/components/ServerSheet'
 import { DownloadOptionsSheet } from '@app/components/DownloadOptionsSheet'
@@ -123,7 +123,14 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
   useLogOpen(media, kind, partial)
   const { data: seasons = [] } = useSeasons(kind, media.id)
   const { data: continueEntries } = useContinueWatching()
-  const progress = continueEntries?.find((e) => e.item.tmdbId === media.id && e.item.mediaType === kind)?.item
+  // Where it was left, finished or not (the Continue Watching list leaves finished ones out)
+  const lastWatched = useLastWatched(kind, media.id) ?? continueEntries?.find((e) => e.item.tmdbId === media.id && e.item.mediaType === kind)?.item
+  // An episode watched to its credits: Play goes on to the next one rather than resuming the credits — once that one is out
+  const nextUp = kind === 'tv' && lastWatched && lastWatched.progress >= UP_NEXT_AT ? nextEpisode(lastWatched, seasons) : null
+  const { data: nextSeasonEpisodes } = useSeasonEpisodes(media.id, nextUp?.season ?? 0, !!nextUp)
+  const nextAirDate = nextSeasonEpisodes?.find((e) => e.episode_number === nextUp?.episode)?.air_date
+  const upNext = nextUp && nextSeasonEpisodes && !(nextAirDate && new Date(`${nextAirDate}T00:00:00`).getTime() > Date.now()) ? nextUp : null
+  const progress = upNext && lastWatched ? { ...lastWatched, season: upNext.season, episode: upNext.episode, progress: 0 } : lastWatched
 
   /** A server picked on this page; until then the start rule decides (and follows Premium access as it loads). */
   const [picked, setPicked] = useState<string | null>(null)
@@ -236,7 +243,13 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
   }
 
   const movieRecord = kind === 'movie' ? downloads.recordFor({ tmdbId: media.id, mediaType: 'movie' }) : undefined
-  const resumeLabel = kind === 'tv' && progress ? `Resume S${progress.season ?? 1}, E${progress.episode ?? 1}` : progress ? 'Resume' : 'Play'
+  const resumeLabel = upNext
+    ? `Play S${upNext.season}, E${upNext.episode}`
+    : kind === 'tv' && progress
+      ? `Resume S${progress.season ?? 1}, E${progress.episode ?? 1}`
+      : progress
+        ? 'Resume'
+        : 'Play'
   const similar = (media.similar?.results ?? []).filter((m) => m.poster_path).slice(0, 18)
   const tabs: { id: Tab; label: string }[] = [
     ...(kind === 'tv' ? [{ id: 'episodes' as const, label: 'Episodes' }] : []),
@@ -339,7 +352,7 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
         <div className="flex w-full flex-col items-center gap-4 lg:w-auto lg:flex-row lg:items-center lg:gap-6">
           <Button size="lg" onClick={() => play()} data-tv-autofocus className="relative w-full max-w-[26rem] overflow-hidden lg:w-auto lg:px-10">
             <Play className="fill-current" /> {resumeLabel}
-            {progress && (
+            {progress && progress.progress > 0 && (
               <span className="absolute inset-x-8 bottom-[7px] h-[3px] overflow-hidden rounded-full bg-black/15">
                 <span className="block h-full rounded-full bg-black/70" style={{ width: `${Math.round(progress.progress * 100)}%` }} />
               </span>
@@ -364,7 +377,9 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
               </ActionButton>
             )}
             <ActionButton label={liked ? 'Liked' : 'Like'} onClick={() => void like()}>
-              <ThumbsUp className={cn('h-5 w-5', liked && 'fill-current')} strokeWidth={2} />
+              <m.span key={String(liked)} initial={liked ? { scale: 0.6, rotate: -18 } : false} animate={{ scale: 1, rotate: 0 }} transition={spring} className="flex">
+                <ThumbsUp className={cn('h-5 w-5', liked && 'fill-current')} strokeWidth={2} />
+              </m.span>
             </ActionButton>
             {kind === 'movie' && (
               <ActionButton
@@ -521,9 +536,12 @@ function Episodes({
                 key={s.season_number}
                 type="button"
                 onClick={() => onSeason(s.season_number)}
-                className={cn('t-headline shrink-0 transition-colors', s.season_number === season ? 'text-white' : 'text-label-3 hover:text-label-2')}
+                aria-current={s.season_number === season || undefined}
+                className={cn('t-headline relative shrink-0 pb-1.5 transition-colors', s.season_number === season ? 'text-white' : 'text-label-3 hover:text-label-2')}
               >
                 Season {s.season_number}
+                {/* The underline glides to the season picked */}
+                {s.season_number === season && <m.span layoutId={`season-line-${media.id}`} transition={spring} className="absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-white" />}
               </button>
             ))}
           </div>
@@ -534,16 +552,38 @@ function Episodes({
         ))}
 
       {isLoading ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="skeleton aspect-video max-md:h-[74px] max-md:w-[132px] rounded-[8px]" />
           ))}
         </div>
       ) : (
-        <m.ul key={season} variants={stagger(0.015)} initial="hidden" animate="show" className="grid gap-x-4 gap-y-4 md:grid-cols-2 md:gap-y-7 xl:grid-cols-3">
+        <m.ul key={season} variants={stagger(0.015)} initial="hidden" animate="show" className="grid gap-x-4 gap-y-4 md:grid-cols-2 md:gap-y-7 xl:grid-cols-3 2xl:grid-cols-4">
           {episodes?.map((ep) => {
             const record = downloads.recordFor({ tmdbId: media.id, mediaType: 'tv', season, episode: ep.episode_number })
             const isCurrent = progress?.season === season && progress?.episode === ep.episode_number
+            // Not out yet: nothing to play (every server would come back empty), so it says when it airs
+            const airs = ep.air_date ? new Date(`${ep.air_date}T00:00:00`) : null
+            const upcoming = !!airs && airs.getTime() > Date.now()
+            if (upcoming)
+              return (
+                <m.li key={ep.episode_number} variants={item} className="flex items-center gap-3 md:flex-col md:items-stretch md:gap-0" aria-label={`Episode ${ep.episode_number}, airs ${airs.toDateString()}`}>
+                  <span className="relative w-[132px] shrink-0 overflow-hidden rounded-[8px] md:w-full">
+                    <span className="skeleton block aspect-video w-full">
+                      <FadeImg src={tmdbImg(ep.still_path || media.backdrop_path, 'w500')} loading="lazy" className="h-full w-full object-cover opacity-40 grayscale-[0.5]" />
+                    </span>
+                    <span className="t-caption absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 font-semibold text-white">
+                      {airs.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                    </span>
+                  </span>
+                  <div className="min-w-0 flex-1 md:mt-2.5">
+                    <p className="t-subhead line-clamp-2 font-semibold text-white/60">
+                      <span className="text-label-3">{ep.episode_number}.</span> {ep.name}
+                    </p>
+                    <p className="t-footnote mt-0.5 text-label-2">Coming {airs.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+                  </div>
+                </m.li>
+              )
             return (
               <m.li key={ep.episode_number} variants={item} className="group/ep flex items-center gap-3 md:flex-col md:items-stretch md:gap-0">
                 <button
@@ -560,7 +600,7 @@ function Episodes({
                       <Play className="ml-0.5 h-5 w-5 fill-white text-white" />
                     </span>
                   </span>
-                  {isCurrent && progress && (
+                  {isCurrent && progress && progress.progress > 0 && (
                     <span className="absolute inset-x-2 bottom-2 h-[3px] overflow-hidden rounded-full bg-white/30">
                       <span className="block h-full rounded-full bg-white" style={{ width: `${Math.round(progress.progress * 100)}%` }} />
                     </span>
@@ -573,7 +613,7 @@ function Episodes({
                     </p>
                     <p className="t-footnote mt-0.5 text-label-2">
                       {ep.runtime ? `${ep.runtime} min` : ''}
-                      {isCurrent ? <span className="text-tint">{ep.runtime ? ' · ' : ''}Watching</span> : null}
+                      {isCurrent ? <span className="text-tint">{ep.runtime ? ' · ' : ''}{progress && progress.progress > 0 ? 'Watching' : 'Up next'}</span> : null}
                     </p>
                     {ep.overview && <p className="t-footnote mt-1 line-clamp-2 text-label-2 max-md:hidden">{ep.overview}</p>}
                   </button>
@@ -699,4 +739,20 @@ function LanguageChips({
       })}
     </div>
   )
+}
+
+/** Watched this far, an episode is done: the credits are rolling (a series' "next episode" countdown starts in its last quarter). */
+const UP_NEXT_AT = 0.9
+
+/** The episode after `last` — the next season's first after a season's last; null after the series' last. */
+function nextEpisode(
+  last: { season?: number; episode?: number },
+  seasons: { season_number: number; episode_count: number }[]
+): { season: number; episode: number } | null {
+  const season = last.season ?? 1
+  const episode = last.episode ?? 1
+  const current = seasons.find((s) => s.season_number === season)
+  if (current && episode < current.episode_count) return { season, episode: episode + 1 }
+  const later = seasons.filter((s) => s.season_number > season).sort((a, b) => a.season_number - b.season_number)[0]
+  return later ? { season: later.season_number, episode: 1 } : null
 }
