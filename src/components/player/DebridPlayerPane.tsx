@@ -72,6 +72,7 @@ import { estimateConnection, knownThroughput } from '@/lib/connection'
 import { knownEdge, nearestEdge, type EdgeChoice } from '@/lib/debridHost'
 import { findPremiumReleases, type PremiumReleaseSource } from '@/lib/premiumSearch'
 import { CONNECTION_WAIT_MS, MAX_AUTO_RELEASE_ATTEMPTS, planPlayback, preferWarmed, takeWarmPlayback } from '@/lib/premiumWarm'
+import { rememberLastRelease } from '@/lib/lastRelease'
 import { mediaWaitOption } from '@/lib/premiumMedia'
 import { readQualityPreference } from '@/lib/qualityPreference'
 import { settlePendingPlayback } from '@/lib/premiumPreroll'
@@ -509,6 +510,11 @@ export function DebridPlayerPane({
     setDownloadProgress(null)
     setStatus('ready')
   }, [])
+
+  // A release that really plays is the one the next episode continues from (lib/lastRelease)
+  useEffect(() => {
+    if (videoStarted && activeRelease && !releaseSource) rememberLastRelease(imdbId, activeRelease)
+  }, [videoStarted, activeRelease, imdbId, releaseSource])
 
   // Counted from the first frame: the toast isn't on screen before that.
   useEffect(() => {

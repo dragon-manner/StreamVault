@@ -346,6 +346,23 @@ removes the media-info wait (~2 s), the apibay wait (0.5–2.5 s) and
 ffmpeg's jump to the index (~1.2 s). Production adds Render's round trips
 (0.25–0.8 s each, from India). The user had seen 7–8 s there.
 
+### Premium for series: the episode's copy
+What a series' episode plays from (2026-12-20, measured on live searches):
+the backend drops packs of extras and matched files that are extras
+(`isExtrasRelease` — "Breaking Bad Season 3 S03 Extras" matched S03E05 and
+would have played a featurette), and keeps up to three H.264 1080p encodes
+in every list (`isLightAvc`, `selectBalancedReleases`: a popular title's
+1080p tier was all x265 and 30 GB remuxes, so a device without HEVC played a
+remux). For an English viewer, a release named in another script
+("Во все тяжкие / Breaking Bad … LostFilm") ranks after the English ones even
+when Torrentio tags English too — its default track is the dub
+(`FOREIGN_TITLE_RE`, backend and client). And the next episode continues
+from the release the last one really played from (`lib/lastRelease`, by
+IMDb id, remembered on the first frame): at the same quality the same season
+pack goes first (already in the account: instant, same picture and audio),
+then the same group's copy (`continuityRank` in `rankReleasesForPlayback`,
+used by the warm-up and the player alike through `planPlayback`).
+
 ### Premium on Android: StreamVault's player, Android's on a TV
 Phones, tablets and computers play Premium in StreamVault's own player
 (`DebridVideo`, with its settings, subtitles and release picker). **The user

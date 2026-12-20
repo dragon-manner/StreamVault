@@ -139,9 +139,19 @@ export function releaseLanguages(release: Pick<DebridRelease, 'name' | 'language
 }
 
 /**
+ * A release named in another script ("Во все тяжкие / Breaking Bad [S01-05]
+ * … LostFilm") was made for that audience: Torrentio tags it English too
+ * when the original track rides along, but its first — default — track is
+ * the dub, and a browser plays the default. Mirrored in backend lib/releaseLanguage.ts.
+ */
+const FOREIGN_TITLE_RE = /[\u0370-\u1FFF\u3000-\uFFEF]/u
+
+/**
  * How well a release fits the wanted language — 0 best. `base` is the
  * language its releases are in when they don't say (audioBaseFor).
- *   The base language: 0 = has it or doesn't say (the usual case), 1 = other languages only.
+ *   The base language: 0 = has it or doesn't say (the usual case), 1 = other
+ *   languages only — or a name in another script (FOREIGN_TITLE_RE) even
+ *   when it has English too.
  *   Others: 0 = has it, 1 = may have it (Torrentio's 🇮🇳 for an Indian
  *   language, or several audio tracks), 2 = doesn't say (so likely the
  *   base language), 3 = other languages only.
@@ -154,7 +164,7 @@ export function releaseLanguageRank(
   if (base === JAPANESE) return animeRank(release, want)
   const langs = releaseLanguages(release)
   if (want === DEFAULT_AUDIO_LANGUAGE) {
-    if (langs.has('en') || langs.has('multi')) return 0
+    if (langs.has('en') || langs.has('multi')) return FOREIGN_TITLE_RE.test(release.name) ? 1 : 0
     const others = [...langs].length > 0
     return others || isLikelyNonEnglishRelease(release.name) ? 1 : 0
   }
