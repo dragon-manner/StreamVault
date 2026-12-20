@@ -116,8 +116,10 @@ The desktop shell animates whatever the system's animation setting says
 (`force-prefers-no-reduced-motion` in `electron/main.cjs`): Windows turns
 "Animation effects" off in many setups (best performance, virtual machines,
 Remote Desktop), and the site's reduced-motion CSS then stopped every
-transition in the app. My Space → Reduce motion is the app's own switch
-(`html.sv-reduce-motion`, and framer-motion's `reducedMotion="always"`).
+transition in the app. My Space → Reduce motion is the app's own switch:
+CSS transitions and animations stop (`html.sv-reduce-motion`) and
+framer-motion drops movement (`reducedMotion="always"`, which keeps its
+fades; elements already on screen follow once they're drawn again).
 
 ## Release signing (Android)
 

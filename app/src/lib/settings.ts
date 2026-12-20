@@ -15,9 +15,12 @@ export interface AppSettings {
   /** Desktop: the player takes the whole screen as it opens (otherwise it plays in the window). */
   playerFullscreen: boolean
   /**
-   * Desktop: still screens — no slides, fades or springs (html.sv-reduce-motion,
-   * App.tsx). The desktop shell no longer follows the system's animation
-   * setting (electron/main.cjs), so this is where motion is turned off.
+   * Desktop: no slides or springs — CSS transitions and animations stop
+   * (html.sv-reduce-motion) and Motion drops movement, keeping its short
+   * fades, which move nothing (reducedMotion="always", App.tsx). Motion
+   * elements already on screen pick it up when they're next drawn. The
+   * desktop shell no longer follows the system's animation setting
+   * (electron/main.cjs), so this is where motion is turned down.
    */
   reduceMotion: boolean
   /** Shown once, on first launch. */

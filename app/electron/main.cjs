@@ -301,13 +301,19 @@ function isAllowedInWindow(url) {
   }
 }
 
-/** A navigation started by a frame inside the page (an embed's), not by the app's own. */
-function fromSubframe(initiator) {
+/**
+ * Who started a navigation of the window: the app's own page ('app'), a
+ * frame inside it ('embed'), or nobody it can name ('unknown': Electron
+ * gives no initiator once the starting frame has been deleted, which an
+ * embed's ad frame can be by then).
+ */
+function navigationSource(initiator) {
   try {
-    return !!(initiator && initiator.parent)
+    if (!initiator) return 'unknown'
+    return initiator.parent ? 'embed' : 'app'
   } catch {
-    // The frame is gone already and can't say where it sat: keep the window where it is
-    return true
+    // WebFrameMain of a frame that's gone
+    return 'unknown'
   }
 }
 
@@ -359,15 +365,17 @@ function createWindow() {
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (event, url) => {
+    const source = navigationSource(event.initiator)
     // An embedded player's frame sending the window somewhere (an ad, on a
     // click) goes nowhere: the app stays, and nothing opens in the browser
-    if (fromSubframe(event.initiator)) {
+    if (source === 'embed') {
       event.preventDefault()
       return
     }
     if (isAllowedInWindow(url)) return
     event.preventDefault()
-    if (/^(https?|magnet):/i.test(url)) shell.openExternal(url)
+    // Only the app's own links (magnet:, the releases page) open outside
+    if (source === 'app' && /^(https?|magnet):/i.test(url)) shell.openExternal(url)
   })
   win.webContents.on('before-input-event', (_event, input) => {
     if (input.type === 'keyDown' && input.key === 'F11') win.setFullScreen(!win.isFullScreen())
