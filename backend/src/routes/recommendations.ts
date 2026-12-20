@@ -169,9 +169,20 @@ router.get('/guest', async (_req: Request, res: Response) => {
 // drawn at random, in the mood asked for (?mood=thrill&type=movie). The app
 // shows one and keeps the rest for "another". `exclude` (movie:1,tv:2) is
 // what it already offered this session, so a reroll never repeats.
+// Each request brings eight picks ("Another" takes the next one), so even a
+// keen roller asks a few times a minute. An account has its own count; guests
+// count by IP, which a mobile carrier's NAT shares among many — hence higher.
 const surpriseRateLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many surprises. Slow down.' },
+  keyGenerator: (req: Request) => getUserId(req) ?? 'anonymous',
+})
+const guestSurpriseRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many surprises. Slow down.' },
@@ -193,7 +204,7 @@ router.get('/surprise', requireUser, surpriseRateLimiter, async (req: Request, r
 })
 
 // A guest's: from everyone's recommendations; `exclude` also carries what this device watched
-router.get('/guest/surprise', surpriseRateLimiter, async (req: Request, res: Response) => {
+router.get('/guest/surprise', guestSurpriseRateLimiter, async (req: Request, res: Response) => {
   try {
     const { mood, kind, exclude } = parseSurpriseQuery(req.query)
     const recs = await getGuestRecommendations()

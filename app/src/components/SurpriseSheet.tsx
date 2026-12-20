@@ -144,7 +144,7 @@ function SurpriseBody() {
         onChange={(kind) => kind !== prefs.kind && choose({ ...prefs, kind })}
       />
 
-      <div className="relative min-h-[300px]">
+      <div className="relative min-h-[260px]">
         <AnimatePresence mode="popLayout" initial={false}>
           {pick ? (
             <PickCard key={pickKey(pick)} pick={pick} />
@@ -156,7 +156,7 @@ function SurpriseBody() {
               <div className="skeleton mt-2 h-2.5 w-4/5 rounded-full" />
             </m.div>
           ) : (
-            <m.div key={state.status} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex min-h-[300px] flex-col items-center justify-center px-6 text-center">
+            <m.div key={state.status} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex min-h-[260px] flex-col items-center justify-center px-6 text-center">
               <Dice5 className="mb-3 h-10 w-10 text-label-2" strokeWidth={1.6} />
               <p className="t-headline">{state.status === 'empty' ? 'Nothing new in this mood' : 'Couldn’t get a pick'}</p>
               <p className="t-subhead mt-1 text-label-2">
@@ -170,7 +170,8 @@ function SurpriseBody() {
         </AnimatePresence>
       </div>
 
-      <div className="flex gap-2.5">
+      {/* Held at the sheet's foot: on a short screen (a TV's 720) the card scrolls, the buttons don't */}
+      <div className="sticky -bottom-6 z-10 -mx-4 -mb-6 flex gap-2.5 bg-[#1b1b1f] px-4 pb-6 pt-3 shadow-[0_-12px_16px_-8px_#1b1b1f]">
         {pick ? (
           <PlayButton pick={pick} onPlay={() => {
             closeSurprise()

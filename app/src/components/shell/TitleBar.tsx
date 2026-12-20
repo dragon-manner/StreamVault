@@ -13,12 +13,12 @@ import { Logo } from '@app/components/Logo'
 import { WindowButtons } from '@app/components/shell/WindowControls'
 import { BarBackdrop } from '@app/components/shell/BarBackdrop'
 
-const LINKS = [
+const LINKS: { to: string; label: string; short?: string }[] = [
   { to: '/', label: 'Home' },
   { to: '/movies', label: 'Movies' },
   { to: '/tv', label: 'TV Shows' },
   { to: '/anime', label: 'Anime' },
-  { to: '/documentaries', label: 'Documentaries' },
+  { to: '/documentaries', label: 'Documentaries', short: 'Docs' },
   { to: '/f1', label: 'F1' },
   { to: '/my-list', label: 'My List' },
 ]
@@ -87,12 +87,19 @@ export function TitleBar() {
               key={link.to}
               to={link.to}
               className={cn(
-                'relative shrink-0 whitespace-nowrap rounded-full px-2.5 py-[7px] text-[13.5px] font-medium transition-colors xl:px-3.5 xl:text-[14px]',
+                'relative shrink-0 whitespace-nowrap rounded-full px-2 py-[7px] text-[13.5px] font-medium transition-colors xl:px-3.5 xl:text-[14px]',
                 isActive ? 'text-white' : 'text-white/65 hover:text-white'
               )}
             >
               {isActive && <m.span layoutId="topbar-pill" transition={spring} className="absolute inset-0 -z-10 rounded-full bg-white/[0.13]" />}
-              {link.label}
+              {link.short ? (
+                <>
+                  <span className="xl:hidden">{link.short}</span>
+                  <span className="hidden xl:inline">{link.label}</span>
+                </>
+              ) : (
+                link.label
+              )}
             </NavLink>
           )
         })}
@@ -104,10 +111,11 @@ export function TitleBar() {
         onClick={openSurprise}
         aria-label="Surprise me"
         title="Surprise me — something to watch now"
-        className="group mr-1 flex h-9 shrink-0 items-center justify-center gap-2 rounded-full px-2.5 text-[14px] font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white xl:pr-3.5"
+        className="group mr-1 flex h-9 shrink-0 items-center justify-center gap-2 rounded-full px-2.5 text-[14px] font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white 2xl:pr-3.5"
       >
         <Dice5 className="h-[18px] w-[18px] transition-transform duration-500 ease-[cubic-bezier(0.25,1,0.5,1)] group-hover:rotate-[24deg]" strokeWidth={2.1} />
-        <span className="hidden xl:inline">Surprise me</span>
+        {/* Named only where the bar has room: at 1280 (a TV's layout) the links would run under it */}
+        <span className="hidden 2xl:inline">Surprise me</span>
       </button>
 
       <button
@@ -115,14 +123,15 @@ export function TitleBar() {
         aria-label="Search"
         title={isAndroid ? 'Search' : 'Search (Ctrl K)'}
         className={cn(
-          'group flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-full bg-fill text-[14px] text-label-2 transition-colors hover:bg-[rgb(118_118_128/0.32)] xl:w-[240px] xl:justify-start xl:px-3.5 2xl:w-[300px]',
+          // A field from 1536 px: at 1280 (a TV's layout, a laptop) the full field ran over the links
+          'group flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-full bg-fill text-[14px] text-label-2 transition-colors hover:bg-[rgb(118_118_128/0.32)] 2xl:w-[280px] 2xl:justify-start 2xl:px-3.5',
           pathname === '/search' && 'text-white/80'
         )}
       >
         <Search className="h-4 w-4 shrink-0" strokeWidth={2.2} />
-        <span className="hidden flex-1 text-left xl:inline">Search</span>
+        <span className="hidden flex-1 text-left 2xl:inline">Search</span>
         {/* A tablet has no keyboard to press it on */}
-        {!isAndroid && <kbd className="hidden font-sans text-[12px] text-label-3 xl:inline">Ctrl K</kbd>}
+        {!isAndroid && <kbd className="hidden font-sans text-[12px] text-label-3 2xl:inline">Ctrl K</kbd>}
       </button>
 
       <IconLink to="/downloads" label="Downloads" active={pathname === '/downloads'}>
