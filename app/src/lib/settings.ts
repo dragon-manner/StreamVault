@@ -14,12 +14,18 @@ export interface AppSettings {
   wifiOnly: boolean
   /** Desktop: the player takes the whole screen as it opens (otherwise it plays in the window). */
   playerFullscreen: boolean
+  /**
+   * Desktop: still screens — no slides, fades or springs (html.sv-reduce-motion,
+   * App.tsx). The desktop shell no longer follows the system's animation
+   * setting (electron/main.cjs), so this is where motion is turned off.
+   */
+  reduceMotion: boolean
   /** Shown once, on first launch. */
   acceptedTerms: boolean
 }
 
 const KEY = 'sv-app:settings'
-const DEFAULTS: AppSettings = { defaultServer: '', premiumDefault: true, downloadQuality: '1080p', wifiOnly: false, playerFullscreen: false, acceptedTerms: false }
+const DEFAULTS: AppSettings = { defaultServer: '', premiumDefault: true, downloadQuality: '1080p', wifiOnly: false, playerFullscreen: false, reduceMotion: false, acceptedTerms: false }
 
 function read(): AppSettings {
   try {

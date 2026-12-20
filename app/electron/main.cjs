@@ -64,6 +64,12 @@ if (
 
 app.commandLine.appendSwitch('host-resolver-rules', `MAP ${SITE_HOST} 127.0.0.1:${PORT}`)
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+// The app moves (sheets, cards, the player's bars) whatever the system's
+// animation setting: Windows turns "Animation effects" off in many setups
+// (best performance, a virtual machine, Remote Desktop), and following it
+// stopped every transition in the app. Reduced motion is the app's own
+// setting instead (My Space → Reduce motion, html.sv-reduce-motion).
+app.commandLine.appendSwitch('force-prefers-no-reduced-motion')
 app.userAgentFallback = CHROME_UA
 app.setName('StreamVault')
 // The installer's shortcuts carry the appId; the window must too, or Windows shows it as a separate taskbar item
@@ -295,6 +301,16 @@ function isAllowedInWindow(url) {
   }
 }
 
+/** A navigation started by a frame inside the page (an embed's), not by the app's own. */
+function fromSubframe(initiator) {
+  try {
+    return !!(initiator && initiator.parent)
+  } catch {
+    // The frame is gone already and can't say where it sat: keep the window where it is
+    return true
+  }
+}
+
 function windowState() {
   return { maximized: win.isMaximized(), fullscreen: win.isFullScreen(), pinned: win.isAlwaysOnTop() }
 }
@@ -343,6 +359,12 @@ function createWindow() {
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (event, url) => {
+    // An embedded player's frame sending the window somewhere (an ad, on a
+    // click) goes nowhere: the app stays, and nothing opens in the browser
+    if (fromSubframe(event.initiator)) {
+      event.preventDefault()
+      return
+    }
     if (isAllowedInWindow(url)) return
     event.preventDefault()
     if (/^(https?|magnet):/i.test(url)) shell.openExternal(url)

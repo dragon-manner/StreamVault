@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { FavoritesProvider } from '@/context/FavoritesContext'
 import { DislikesProvider } from '@/context/DislikesContext'
 import { AccountSync } from '@/components/layout/AccountSync'
-import { desktop, isAndroid, isTv, SvNative } from '@app/native/platform'
+import { desktop, isAndroid, isDesktop, isTv, SvNative } from '@app/native/platform'
 import { useSettings } from '@app/lib/settings'
 import { TitleBar } from '@app/components/shell/TitleBar'
 import { TabBar } from '@app/components/shell/TabBar'
@@ -63,6 +63,20 @@ const TvSignInScreen = lazy(screens.tvSignIn)
 /** Screens that own the whole display — no bars. */
 const FULLSCREEN = /^\/(watch|offline)\//
 
+/**
+ * How much the app moves. A TV never animates for show; on a computer the
+ * app's own Reduce motion setting decides (the desktop shell no longer
+ * follows the system's — electron/main.cjs), its CSS half as
+ * html.sv-reduce-motion (app.css); elsewhere the device's setting.
+ */
+function useMotionPreference(reduceMotion: boolean): 'always' | 'user' {
+  const reduce = isDesktop && reduceMotion
+  useEffect(() => {
+    document.documentElement.classList.toggle('sv-reduce-motion', reduce)
+  }, [reduce])
+  return isTv || reduce ? 'always' : 'user'
+}
+
 export function App() {
   const settings = useSettings()
   const location = useLocation()
@@ -74,11 +88,12 @@ export function App() {
   useScrollMemory()
   useFramelessClass()
   usePreloadScreens()
+  const motion = useMotionPreference(settings.reduceMotion)
 
   if (!settings.acceptedTerms) {
     return (
       <LazyMotion features={loadMotionFeatures}>
-      <MotionConfig reducedMotion={isTv ? 'always' : 'user'}>
+      <MotionConfig reducedMotion={motion}>
         <Welcome />
       </MotionConfig>
       </LazyMotion>
@@ -88,7 +103,7 @@ export function App() {
   const fullscreen = FULLSCREEN.test(location.pathname)
   return (
     <LazyMotion features={loadMotionFeatures}>
-      <MotionConfig reducedMotion={isTv ? 'always' : 'user'}>
+      <MotionConfig reducedMotion={motion}>
       <FavoritesProvider>
         <DislikesProvider>
           <AccountSync />
