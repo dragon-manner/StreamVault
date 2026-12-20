@@ -513,6 +513,20 @@ textarea {
   }
 }
 
+/* The hero's current dot fills until the next title (HeroCarousel) */
+.hero-progress {
+  transform-origin: left;
+  animation: sv-fill linear forwards;
+}
+@keyframes sv-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
 @keyframes sv-breathe {
   0%,
   100% {
