@@ -86,6 +86,7 @@ export function App() {
   useTvPlaybackRecovery()
   useEscapeBridge()
   useScrollMemory()
+  useHoverShield()
   useFramelessClass()
   usePreloadScreens()
   const motion = useMotionPreference(settings.reduceMotion)
@@ -214,6 +215,35 @@ function useScrollMemory() {
     restore()
     return () => cancelAnimationFrame(frame)
   }, [location.key, location.pathname, type])
+}
+
+/**
+ * With a mouse, the page scrolls under a pointer that stays put: every card
+ * passing beneath it would start its hover (the lift, the preview's timer)
+ * and end it a moment later — a restyle and a repaint for each, mid-scroll.
+ * While the page moves, nothing under the pointer reacts (html.sv-scrolling,
+ * app.css); a moment after it stops, hover is back. The website does the same.
+ */
+function useHoverShield() {
+  useEffect(() => {
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
+    const root = document.documentElement
+    let timer = 0
+    const onScroll = () => {
+      if (!timer) root.classList.add('sv-scrolling')
+      else clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = 0
+        root.classList.remove('sv-scrolling')
+      }, 160)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      clearTimeout(timer)
+      root.classList.remove('sv-scrolling')
+    }
+  }, [])
 }
 
 /**

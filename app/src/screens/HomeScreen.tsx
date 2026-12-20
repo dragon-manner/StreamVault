@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react'
+import { memo, useMemo, useRef, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth0 } from '@auth0/auth0-react'
 import type { Media, MediaMode } from '@/lib/config'
@@ -10,6 +10,7 @@ import { HeroCarousel } from '@app/components/HeroCarousel'
 import { ContinueWatchingRow } from '@app/components/ContinueWatchingRow'
 import { MyListRow } from '@app/components/MyListRow'
 import { TasteSetup } from '@app/components/TasteSetup'
+import { useStagedCount } from '@app/lib/hooks'
 import { CategoryHeader } from '@app/components/CategoryHeader'
 import { DiscoveryFeed } from '@app/components/DiscoveryFeed'
 
@@ -22,8 +23,11 @@ export function HomeScreen({ mode }: { mode: MediaMode }) {
     queryKey: ['app-row', mode, heroRow.key],
     queryFn: heroRow.load,
     staleTime: ROW_STALE_MS,
+    // Rows kept from the last launch (lib/rowCache) are stale: refresh them as they show
+    refetchOnMount: true,
   })
-  const featured = useMemo(() => rotateDaily(heroItems ?? []), [heroItems])
+  const featured = useHeldTitles(mode, useMemo(() => rotateDaily(heroItems ?? []), [heroItems]))
+  const shown = useStagedCount(rows.length)
 
   return (
     <div className="pb-tabbar">
@@ -36,7 +40,7 @@ export function HomeScreen({ mode }: { mode: MediaMode }) {
         {mode === 'home' ? (
           <HomeRows mode={mode} rows={rows} />
         ) : (
-          rows.map((row) => <CatalogRow key={`${mode}-${row.key}`} mode={mode} spec={row} />)
+          rows.map((row, i) => <CatalogRow key={`${mode}-${row.key}`} mode={mode} spec={row} deferred={i >= shown} />)
         )}
       </div>
     </div>
@@ -51,17 +55,34 @@ function rotateDaily<T>(items: T[]): T[] {
   return [...items.slice(head), ...items.slice(0, head)]
 }
 
-function CatalogRow({ mode, spec }: { mode: MediaMode; spec: RowSpec }) {
-  const { data, isLoading } = useQuery({
+/**
+ * The hero's titles, held once shown on this screen: a refresh of rows kept
+ * from the last launch (lib/rowCache) mustn't swap the title under the viewer.
+ */
+function useHeldTitles(mode: MediaMode, items: Media[]): Media[] {
+  const held = useRef<{ mode: MediaMode; items: Media[] }>({ mode, items })
+  if (held.current.mode !== mode || (held.current.items.length === 0 && items.length > 0)) held.current = { mode, items }
+  return held.current.items
+}
+
+/**
+ * A catalog row. `deferred`: not drawn yet (useStagedCount) — its placeholder
+ * stands in, as tall as the row. A row known to be empty stays empty.
+ */
+const CatalogRow = memo(function CatalogRow({ mode, spec, deferred = false }: { mode: MediaMode; spec: RowSpec; deferred?: boolean }) {
+  const query = useQuery({
     queryKey: ['app-row', mode, spec.key],
     queryFn: spec.load,
     staleTime: ROW_STALE_MS,
+    refetchOnMount: true,
   })
+  const data = deferred && query.data?.length ? undefined : query.data
+  const isLoading = query.isLoading || (deferred && !!query.data?.length)
   if (spec.style === 'top10') return <TopTenRow title={spec.title} items={data} loading={isLoading} kind={spec.kind} />
   if (spec.style === 'wide') return <WideRow title={spec.title} items={data} loading={isLoading} kind={spec.kind} />
   if (spec.style === 'soon') return <ComingSoonRow title={spec.title} items={data} loading={isLoading} />
   return <PosterRow title={spec.title} items={data} loading={isLoading} kind={spec.kind} />
-}
+})
 
 // ---------------------------------------------------------------------------
 // Home: the personal rows among the rest, then a feed that keeps going
@@ -135,23 +156,28 @@ function HomeRows({ mode, rows }: { mode: MediaMode; rows: RowSpec[] }) {
   const shownPersonal = useMemo(() => new Set(personal.flatMap((r) => r.items.map(itemKey))), [personal])
   const personalTitles = useMemo(() => new Set(personal.map((r) => r.title)), [personal])
 
-  // Top Picks, then the catalog and the personal rows taking turns
-  const slots: ReactNode[] = []
+  // Top Picks, then the catalog and the personal rows taking turns. Each
+  // slot is drawn in full once useStagedCount reaches it — before that, its placeholder
+  type Slot = (deferred: boolean) => ReactNode
+  const slots: Slot[] = []
   // Guests get no personal row (theirs are all generic), so no placeholder that would vanish
-  if (isAuthenticated && isLoading && personal.length === 0) slots.push(<PosterRow key="reco-loading" title="Recommended for You" items={[]} loading />)
-  const catalog = rows.map((row) => <CatalogRow key={`${mode}-${row.key}`} mode={mode} spec={row} />)
-  const mine = personal.map((r) => <PosterRow key={`reco-${r.title}`} title={r.title} items={r.items} />)
+  if (isAuthenticated && isLoading && personal.length === 0) slots.push(() => <PosterRow key="reco-loading" title="Recommended for You" items={[]} loading />)
+  const catalog: Slot[] = rows.map((row) => (deferred) => <CatalogRow key={`${mode}-${row.key}`} mode={mode} spec={row} deferred={deferred} />)
+  const mine: Slot[] = personal.map((r) => (deferred) => (
+    <PosterRow key={`reco-${r.title}`} title={r.title} items={deferred ? undefined : r.items} loading={deferred} />
+  ))
   if (mine[0]) slots.push(mine[0])
   for (let i = 0; i < Math.max(catalog.length, mine.length - 1); i++) {
     if (catalog[i]) slots.push(catalog[i])
     if (mine[i + 1]) slots.push(mine[i + 1])
   }
-  slots.splice(Math.min(MY_LIST_AFTER, slots.length), 0, <MyListRow key="my-list" />)
+  slots.splice(Math.min(MY_LIST_AFTER, slots.length), 0, () => <MyListRow key="my-list" />)
+  const shown = useStagedCount(slots.length)
 
   return (
     <>
       <TasteSetup />
-      {slots}
+      {slots.map((slot, i) => slot(i >= shown))}
       <DiscoveryFeed exclude={shownPersonal} excludeTitles={personalTitles} />
     </>
   )

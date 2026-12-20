@@ -192,8 +192,20 @@ export function RowHeader({ title, action }: { title: string; action?: ReactNode
   )
 }
 
+/**
+ * How tall each row last stood, by title and window width. A row off screen
+ * skips its style, layout and paint (`.cv-row`, content-visibility in
+ * app.css) and stands at this height meanwhile — so a screen you come back
+ * to is as tall as when you left it, and the scroll lands where it was.
+ * Rows never drawn yet guess; they're below anywhere the viewer has been.
+ */
+const rowHeights = new Map<string, number>()
+const ROW_HEIGHT_GUESS = 300
+const rowHeightKey = (title: string) => `${title}|${Math.round(window.innerWidth / 50)}`
+
 /** A horizontal row. With a mouse, arrows at its ends page through it. */
 export function Row({ title, action, children, className, gap = 'gap-2.5 lg:gap-4' }: { title: string; action?: ReactNode; children: ReactNode; className?: string; gap?: string }) {
+  const section = useRef<HTMLElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ start: true, end: false })
 
@@ -206,14 +218,18 @@ export function Row({ title, action, children, className, gap = 'gap-2.5 lg:gap-
     setEdges((prev) => (prev.start === start && prev.end === end ? prev : { start, end }))
   }, [])
 
-  // The row's own size: watched once (it reports straight away, too)
+  // The row's own size: watched once (it reports straight away, too). The
+  // scroller only reports while the row is drawn, so its height then is real
   useEffect(() => {
     const el = scroller.current
     if (!el) return
-    const observer = new ResizeObserver(measure)
+    const observer = new ResizeObserver(() => {
+      measure()
+      if (section.current) rowHeights.set(rowHeightKey(title), section.current.offsetHeight)
+    })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [measure])
+  }, [measure, title])
   // Cards arrived or changed: does the row still reach past its end? Asked on
   // the next frame, after the page's own layout, rather than forcing one now
   // (once per row on every render of the page added up)
@@ -228,7 +244,12 @@ export function Row({ title, action, children, className, gap = 'gap-2.5 lg:gap-
   }
 
   return (
-    <section className={cn('group/row relative mb-8 lg:mb-10', className)}>
+    <section
+      ref={section}
+      // The bottom padding holds what reaches below the scroller (a card grown under the mouse): content-visibility clips at the row's edge
+      className={cn('cv-row group/row relative mb-8 lg:mb-[26px] lg:pb-[14px]', className)}
+      style={{ containIntrinsicSize: `auto ${rowHeights.get(rowHeightKey(title)) ?? ROW_HEIGHT_GUESS}px` }}
+    >
       <RowHeader title={title} action={action} />
       <div className="relative">
         <div ref={scroller} onScroll={measure} className={cn('row-scroll px-4 lg:px-12', gap)}>

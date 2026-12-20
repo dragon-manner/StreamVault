@@ -14,9 +14,13 @@ import { startTvMode } from '@app/tv/tvRemote'
 import { registerNativePlayer } from '@app/native/nativePlayer'
 import { registerScreenBrightness } from '@app/native/brightness'
 import { fitTabletLayout } from '@app/native/tabletLayout'
+import { persistRowCache, restoreRowCache } from '@app/lib/rowCache'
 import './app.css'
 
 markAppRequests()
+// Home opens on last launch's catalog rows while fresh ones load (lib/rowCache)
+restoreRowCache(queryClient)
+persistRowCache(queryClient)
 // Premium free for everyone (the admin's free period) is the app's: shared code asks isRunningInApp
 markRunningInApp()
 // Per-platform styling hooks: Android's WebView gets solid bars instead of live blur (app.css)
