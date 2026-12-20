@@ -139,6 +139,19 @@ textarea {
   -webkit-app-region: no-drag;
 }
 
+/*
+ * The safe areas are --sat / --sab here (Capacitor's insets on Android, the
+ * title strip of a narrow desktop window). Unlayered: the site's .pt-safe
+ * (index.css, utilities layer) reads env() only and outranked the app's —
+ * a narrow desktop window drew the phone header under its window buttons.
+ */
+.pt-safe {
+  padding-top: var(--sat);
+}
+.pb-safe {
+  padding-bottom: var(--sab);
+}
+
 /* While the page scrolls under a still mouse, nothing under it hovers (App.tsx useHoverShield) */
 .sv-scrolling main {
   pointer-events: none;
@@ -408,12 +421,6 @@ textarea {
     display: none;
   }
 
-  .pt-safe {
-    padding-top: var(--sat);
-  }
-  .pb-safe {
-    padding-bottom: var(--sab);
-  }
   .pb-tabbar {
     padding-bottom: calc(var(--tabbar-h) + var(--sab) + 28px);
   }

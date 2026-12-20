@@ -2,12 +2,13 @@ import { useEffect } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import { m } from 'framer-motion'
-import { ChevronLeft, Download, Search, Zap } from 'lucide-react'
+import { ChevronLeft, Dice5, Download, Search, Zap } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { desktop, isAndroid } from '@app/native/platform'
 import { useDownloads } from '@app/downloads/store'
 import { useScrolled } from '@app/lib/hooks'
 import { spring } from '@app/lib/motion'
+import { openSurprise } from '@app/lib/surprise'
 import { Logo } from '@app/components/Logo'
 import { WindowButtons } from '@app/components/shell/WindowControls'
 import { BarBackdrop } from '@app/components/shell/BarBackdrop'
@@ -98,6 +99,16 @@ export function TitleBar() {
       </nav>
 
       <div className="drag h-full min-w-6 flex-1" />
+
+      <button
+        onClick={openSurprise}
+        aria-label="Surprise me"
+        title="Surprise me — something to watch now"
+        className="group mr-1 flex h-9 shrink-0 items-center justify-center gap-2 rounded-full px-2.5 text-[14px] font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white xl:pr-3.5"
+      >
+        <Dice5 className="h-[18px] w-[18px] transition-transform duration-500 ease-[cubic-bezier(0.25,1,0.5,1)] group-hover:rotate-[24deg]" strokeWidth={2.1} />
+        <span className="hidden xl:inline">Surprise me</span>
+      </button>
 
       <button
         onClick={() => navigate('/search')}

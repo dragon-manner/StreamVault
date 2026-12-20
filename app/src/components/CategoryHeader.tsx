@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { m } from 'framer-motion'
+import { Dice5 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useScrolled } from '@app/lib/hooks'
 import { spring } from '@app/lib/motion'
+import { openSurprise } from '@app/lib/surprise'
 import { Logo } from './Logo'
 import { BarBackdrop } from './shell/BarBackdrop'
 
@@ -40,6 +42,14 @@ export function CategoryHeader({ active, overHero = true }: { active: Category; 
       <BarBackdrop solid={scrolled || !overHero} clear="bg-gradient-to-b from-black/50 to-transparent" />
       <div className="flex h-12 items-center px-4">
         <Logo compact />
+        <button
+          type="button"
+          onClick={openSurprise}
+          className="press ml-auto flex h-8 items-center gap-1.5 rounded-full bg-white/[0.14] pl-2.5 pr-3 text-[13px] font-semibold text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]"
+        >
+          <Dice5 className="h-4 w-4" strokeWidth={2.2} />
+          Surprise me
+        </button>
       </div>
       <nav ref={nav} className="no-scrollbar relative flex gap-2 overflow-x-auto px-4 pb-3 pt-0.5" aria-label="Categories">
         {CATEGORIES.map((c) => {
