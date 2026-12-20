@@ -26,6 +26,7 @@ import { spring } from '@app/lib/motion'
 import { parseKind, useSeasons, useTitleDetails, type TitleKind } from '@app/lib/useTitle'
 import { ServerList, serverName, useServerOptions } from '@app/components/ServerSheet'
 import { Sheet } from '@app/components/Sheet'
+import { WindowButtons } from '@app/components/shell/WindowControls'
 import { SegmentedControl } from '@app/components/kit'
 import { CONTINUE_WATCHING_KEY } from '@app/components/ContinueWatchingRow'
 import { titlePath, tmdbImg } from '@app/components/media'
@@ -112,6 +113,14 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set())
   const startedRef = useRef(false)
   const windowState = useWindowState()
+  /**
+   * Desktop, in a window (not full screen): an embed plays under a title bar
+   * of its own, never over it. The embed's frame keeps every mouse move to
+   * itself, so a bar laid over it that hid itself never came back, and the
+   * window had nothing left to drag, restore, minimize or close it by (on
+   * Windows, nothing at all). The Premium player draws its own controls.
+   */
+  const windowed = !isPremium && !!desktop?.frameless && !windowState.fullscreen
 
   const episodeCount = seasons.find((s) => s.season_number === season)?.episode_count ?? 99
   const next = kind === 'tv' ? nextEpisode({ season, episode }, seasons, episodeCount) : null
@@ -272,10 +281,14 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
 
   // The overlay fades after a few seconds of nothing; the handle at the top always brings it back
   useEffect(() => {
-    if (!chromeVisible || panel || showStall || brightnessOpen) return
+    if (windowed || !chromeVisible || panel || showStall || brightnessOpen) return
     const timer = setTimeout(() => setChromeVisible(false), CHROME_HIDE_MS)
     return () => clearTimeout(timer)
-  }, [chromeVisible, panel, showStall, brightnessOpen, season, episode, server])
+  }, [windowed, chromeVisible, panel, showStall, brightnessOpen, season, episode, server])
+  // Full screen starts with the overlay showing, so the way back out is in sight
+  useEffect(() => {
+    if (!windowed) setChromeVisible(true)
+  }, [windowed])
 
   // Escape (a key, or the Linux shell forwarding it out of the embed's frame): close the panel, else show the controls
   useEffect(() => {
@@ -308,25 +321,69 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
       />
     ) : undefined
 
-  const serverButton = (
+  const serverButton = (compact = false) => (
     <m.button
       whileTap={{ scale: 0.94 }}
       onClick={() => openPanel('servers')}
       className={cn(
-        'glass-button flex h-10 items-center gap-2 rounded-full pl-1.5 pr-3 text-[14px] font-semibold text-white transition-colors hover:bg-white/25'
+        'glass-button flex shrink-0 items-center gap-2 rounded-full font-semibold text-white transition-colors hover:bg-white/25',
+        compact ? 'h-8 pl-1 pr-2.5 text-[13px]' : 'h-10 pl-1.5 pr-3 text-[14px]'
       )}
     >
-      <span className={cn('flex h-7 w-7 items-center justify-center rounded-full', isPremium ? 'bg-ios-yellow text-black' : 'bg-white/20')}>
+      <span className={cn('flex items-center justify-center rounded-full', compact ? 'h-6 w-6' : 'h-7 w-7', isPremium ? 'bg-ios-yellow text-black' : 'bg-white/20')}>
         {isPremium ? <Zap className="h-3.5 w-3.5 fill-current" /> : <Server className="h-3.5 w-3.5" />}
       </span>
       <span className="hidden sm:inline">Server:</span> {serverName(server)}
-      <ChevronDown className="h-4 w-4 opacity-60" strokeWidth={2.4} />
+      <ChevronDown className={cn('h-4 w-4 opacity-60', compact && 'hidden sm:block')} strokeWidth={2.4} />
     </m.button>
   )
 
   return (
     <>
-      <div data-own-controls={isPremium || undefined} className="player-shell relative overflow-hidden bg-black">
+      {/* Desktop, in a window: the embed's title bar — drags the window, double-click maximizes, the window's buttons on the right */}
+      {windowed && (
+        <header
+          className="drag absolute inset-x-0 top-0 z-[310] flex h-[var(--pbar-h)] items-center gap-1 border-b border-white/[0.06] bg-[#0b0b0e] pl-2 sm:gap-1.5"
+          onDoubleClick={(e) => {
+            if (e.target === e.currentTarget) void desktop?.windowControl?.('maximize')
+          }}
+        >
+          <button onClick={close} aria-label="Back" title="Back" className="glass-button press flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white">
+            <ChevronLeft className="-ml-0.5 h-5 w-5" strokeWidth={2.4} />
+          </button>
+          {/* Part of the drag area: it lets the mouse through to the bar */}
+          <p className="pointer-events-none min-w-0 flex-1 truncate px-1.5 text-[13px] font-semibold text-white/80">
+            {display.title}
+            {subtitle && <span className="font-medium text-white/45"> · {subtitle}</span>}
+          </p>
+          {serverButton(true)}
+          {kind === 'tv' && (
+            <BarButton compact onClick={() => openPanel('episodes')} label={subtitle ?? 'Episodes'}>
+              <ListVideo className="h-4 w-4" />
+            </BarButton>
+          )}
+          {next && (
+            <BarButton compact className="hidden sm:flex" onClick={() => goTo(next.season, next.episode)} label="Next">
+              <SkipForward className="h-4 w-4" />
+            </BarButton>
+          )}
+          <div className="hidden sm:block">
+            <EmbedBrightness
+              brightness={embedBrightness}
+              onOpenChange={setBrightnessOpen}
+              align="end"
+              buttonClassName="glass-button flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white transition-colors hover:bg-white/25"
+            />
+          </div>
+          <BarButton compact iconOnly onClick={() => void desktop?.setFullscreen(true)} label="Full screen (F11)">
+            <Maximize className="h-4 w-4" />
+          </BarButton>
+          <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-white/10" />
+          <WindowButtons className="mr-1 shrink-0" />
+        </header>
+      )}
+
+      <div data-own-controls={isPremium || undefined} data-windowed={windowed || undefined} className="player-shell relative overflow-hidden bg-black">
         <div className="player-frame">
           {isPremium ? (
             <PremiumPane
@@ -352,9 +409,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                   : undefined
               }
               onPickEpisode={goTo}
-              topActions={
-                serverButton
-              }
+              topActions={serverButton()}
               runtimeMinutes={kind === 'tv' ? media.episode_run_time?.[0] : media.runtime}
               audioLanguage={audioLanguage}
               audioBase={audioBase}
@@ -393,11 +448,11 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
         </div>
       </div>
 
-      {/* Our overlay — embeds only; the Premium player draws its own and carries our server button */}
+      {/* Our overlay — embeds only, and in a desktop window the title bar above stands in for it; the Premium player draws its own and carries our server button */}
       {!isPremium && (
         <>
           <AnimatePresence>
-            {chromeVisible && (
+            {chromeVisible && !windowed && (
               <m.div
                 key="bar"
                 initial={{ opacity: 0, y: -24 }}
@@ -414,7 +469,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                 </button>
                 {/* No title here — the embeds print their own just below, and two overlapped */}
                 <div className="flex shrink-0 items-center gap-1.5">
-                  {serverButton}
+                  {serverButton()}
                   {kind === 'tv' && (
                     <BarButton onClick={() => openPanel('episodes')} label={subtitle ?? 'Episodes'}>
                       <ListVideo className="h-[18px] w-[18px]" />
@@ -436,23 +491,12 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                     </BarButton>
                   )}
                 </div>
-                {/* Desktop, in a window: the empty middle drags it, the window's buttons sit on the right */}
-                {desktop?.frameless && !windowState.fullscreen && (
-                  <>
-                    <div
-                      className="drag pointer-events-auto h-10 min-w-6 flex-1"
-                      onDoubleClick={(e) => {
-                        if (e.target === e.currentTarget) void desktop?.windowControl?.('maximize')
-                      }}
-                    />
-                  </>
-                )}
               </m.div>
             )}
           </AnimatePresence>
 
           {/* While the bar is away: a handle at the top that always brings it back (a mouse only has to touch the strip) */}
-          {!chromeVisible && (
+          {!chromeVisible && !windowed && (
             <div className="absolute left-1/2 top-0 z-[311] flex h-11 w-[min(36%,420px)] -translate-x-1/2 justify-center" onMouseEnter={() => setChromeVisible(true)} onClick={() => setChromeVisible(true)}>
               <m.button
                 initial={{ opacity: 0, y: -10 }}
@@ -480,7 +524,10 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -16, scale: 0.95 }}
                 transition={spring}
-                className="absolute inset-x-0 top-[calc(max(var(--sat),10px)+64px)] z-[312] mx-auto w-[min(460px,calc(100%-2rem))]"
+                className={cn(
+                  'absolute inset-x-0 z-[312] mx-auto w-[min(460px,calc(100%-2rem))]',
+                  windowed ? 'top-[calc(var(--pbar-h)+12px)]' : 'top-[calc(max(var(--sat),10px)+64px)]'
+                )}
               >
                 <div className="material-float flex items-center gap-3 rounded-[22px] p-2.5 pl-4">
                   <div className="min-w-0 flex-1">
@@ -534,14 +581,34 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   )
 }
 
-function BarButton({ onClick, label, children, iconOnly }: { onClick: () => void; label: string; children: React.ReactNode; iconOnly?: boolean }) {
+function BarButton({
+  onClick,
+  label,
+  children,
+  iconOnly,
+  compact,
+  className,
+}: {
+  onClick: () => void
+  label: string
+  children: React.ReactNode
+  iconOnly?: boolean
+  /** The desktop window's title bar: a size smaller. */
+  compact?: boolean
+  className?: string
+}) {
   return (
     <m.button
       whileTap={{ scale: 0.92 }}
       onClick={onClick}
       aria-label={label}
       title={label}
-      className={cn('glass-button flex h-10 shrink-0 items-center gap-1.5 rounded-full text-[14px] font-semibold text-white transition-colors hover:bg-white/25', iconOnly ? 'w-10 justify-center' : 'px-3')}
+      className={cn(
+        'glass-button flex shrink-0 items-center gap-1.5 rounded-full font-semibold text-white transition-colors hover:bg-white/25',
+        compact ? 'h-8 text-[13px]' : 'h-10 text-[14px]',
+        iconOnly ? (compact ? 'w-8 justify-center' : 'w-10 justify-center') : compact ? 'px-2.5' : 'px-3',
+        className
+      )}
     >
       {children}
       {!iconOnly && <span className="hidden md:inline">{label}</span>}

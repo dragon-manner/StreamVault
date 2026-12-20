@@ -68,6 +68,8 @@
   --topbar-h: 60px;
   /* The narrow desktop window's title strip (WindowControls.tsx) */
   --wbar-h: 32px;
+  /* The embed player's title bar in a desktop window (PlayerScreen.tsx) */
+  --pbar-h: 44px;
 }
 
 @media (max-resolution: 1.5dppx) {
@@ -518,6 +520,11 @@ textarea {
   height: 100% !important;
   aspect-ratio: auto !important;
 }
+/* In a desktop window an embed plays below its title bar, not under it */
+.app-player .player-shell[data-windowed] {
+  top: var(--pbar-h) !important;
+  height: auto !important;
+}
 /* The Premium player's own back button — the app has no page behind it */
 .app-player .player-back {
   display: flex !important;
@@ -530,6 +537,22 @@ textarea {
   .skeleton {
     animation: none;
   }
+}
+/*
+ * Desktop: the app's own Reduce motion (My Space). The shell reports "no
+ * preference" to the page whatever the system says (electron/main.cjs), so
+ * this stands in for the site's prefers-reduced-motion rules (index.css).
+ */
+.sv-reduce-motion *,
+.sv-reduce-motion *::before,
+.sv-reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+.sv-reduce-motion .skeleton {
+  animation: none;
 }
 
 /*

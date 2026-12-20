@@ -100,9 +100,26 @@ and the players carry the window's buttons too (`WindowControls.tsx`): a film
 plays in the window — move it, resize it, minimize it, or pin it on top of
 other windows — and goes full screen only from its button, F11 or the
 "Open the player in full screen" setting (Escape leaves it). On embed
-servers the player's bar fades, but a handle at the top always opens the
-server drawer, and Escape (forwarded by the shell even while the embed's
-frame has focus) brings the controls back.
+servers, in a window, the film plays *below* a title bar of its own
+(`PlayerScreen.tsx`: Back, the title, server, episodes, brightness, full
+screen, then minimize / maximize / close; it drags the window and a
+double-click maximizes). An embed's frame keeps every mouse move to itself,
+so a bar laid over it that faded never came back, and on Windows the window
+was left with nothing to move, restore, minimize or close it by. In full
+screen the bar is an overlay that fades; a handle at the top always opens
+the server drawer, and Escape (forwarded by the shell even while the embed's
+frame has focus) brings the controls back. An embed that tries to send the
+window to another page (an ad, on a click) goes nowhere — the shell drops
+navigations a subframe starts.
+
+The desktop shell animates whatever the system's animation setting says
+(`force-prefers-no-reduced-motion` in `electron/main.cjs`): Windows turns
+"Animation effects" off in many setups (best performance, virtual machines,
+Remote Desktop), and the site's reduced-motion CSS then stopped every
+transition in the app. My Space → Reduce motion is the app's own switch:
+CSS transitions and animations stop (`html.sv-reduce-motion`) and
+framer-motion drops movement (`reducedMotion="always"`, which keeps its
+fades; elements already on screen follow once they're drawn again).
 
 ## Release signing (Android)
 

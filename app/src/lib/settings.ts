@@ -14,12 +14,21 @@ export interface AppSettings {
   wifiOnly: boolean
   /** Desktop: the player takes the whole screen as it opens (otherwise it plays in the window). */
   playerFullscreen: boolean
+  /**
+   * Desktop: no slides or springs — CSS transitions and animations stop
+   * (html.sv-reduce-motion) and Motion drops movement, keeping its short
+   * fades, which move nothing (reducedMotion="always", App.tsx). Motion
+   * elements already on screen pick it up when they're next drawn. The
+   * desktop shell no longer follows the system's animation setting
+   * (electron/main.cjs), so this is where motion is turned down.
+   */
+  reduceMotion: boolean
   /** Shown once, on first launch. */
   acceptedTerms: boolean
 }
 
 const KEY = 'sv-app:settings'
-const DEFAULTS: AppSettings = { defaultServer: '', premiumDefault: true, downloadQuality: '1080p', wifiOnly: false, playerFullscreen: false, acceptedTerms: false }
+const DEFAULTS: AppSettings = { defaultServer: '', premiumDefault: true, downloadQuality: '1080p', wifiOnly: false, playerFullscreen: false, reduceMotion: false, acceptedTerms: false }
 
 function read(): AppSettings {
   try {

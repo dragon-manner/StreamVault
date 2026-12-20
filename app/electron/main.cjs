@@ -64,6 +64,12 @@ if (
 
 app.commandLine.appendSwitch('host-resolver-rules', `MAP ${SITE_HOST} 127.0.0.1:${PORT}`)
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+// The app moves (sheets, cards, the player's bars) whatever the system's
+// animation setting: Windows turns "Animation effects" off in many setups
+// (best performance, a virtual machine, Remote Desktop), and following it
+// stopped every transition in the app. Reduced motion is the app's own
+// setting instead (My Space → Reduce motion, html.sv-reduce-motion).
+app.commandLine.appendSwitch('force-prefers-no-reduced-motion')
 app.userAgentFallback = CHROME_UA
 app.setName('StreamVault')
 // The installer's shortcuts carry the appId; the window must too, or Windows shows it as a separate taskbar item
@@ -295,6 +301,22 @@ function isAllowedInWindow(url) {
   }
 }
 
+/**
+ * Who started a navigation of the window: the app's own page ('app'), a
+ * frame inside it ('embed'), or nobody it can name ('unknown': Electron
+ * gives no initiator once the starting frame has been deleted, which an
+ * embed's ad frame can be by then).
+ */
+function navigationSource(initiator) {
+  try {
+    if (!initiator) return 'unknown'
+    return initiator.parent ? 'embed' : 'app'
+  } catch {
+    // WebFrameMain of a frame that's gone
+    return 'unknown'
+  }
+}
+
 function windowState() {
   return { maximized: win.isMaximized(), fullscreen: win.isFullScreen(), pinned: win.isAlwaysOnTop() }
 }
@@ -343,9 +365,17 @@ function createWindow() {
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (event, url) => {
+    const source = navigationSource(event.initiator)
+    // An embedded player's frame sending the window somewhere (an ad, on a
+    // click) goes nowhere: the app stays, and nothing opens in the browser
+    if (source === 'embed') {
+      event.preventDefault()
+      return
+    }
     if (isAllowedInWindow(url)) return
     event.preventDefault()
-    if (/^(https?|magnet):/i.test(url)) shell.openExternal(url)
+    // Only the app's own links (magnet:, the releases page) open outside
+    if (source === 'app' && /^(https?|magnet):/i.test(url)) shell.openExternal(url)
   })
   win.webContents.on('before-input-event', (_event, input) => {
     if (input.type === 'keyDown' && input.key === 'F11') win.setFullScreen(!win.isFullScreen())

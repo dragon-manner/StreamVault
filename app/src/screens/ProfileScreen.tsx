@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bookmark, Check, ChevronRight, Gauge, Info, Loader2, LogOut, Maximize, MonitorPlay, RefreshCw, Server, ShieldCheck, UserRound, Wifi, Zap } from 'lucide-react'
+import { Bookmark, Check, ChevronRight, Gauge, Info, Loader2, LogOut, Maximize, MonitorPlay, RefreshCw, Server, ShieldCheck, Sparkles, UserRound, Wifi, Zap } from 'lucide-react'
 import { CONFIG, DEBRID_SERVER_ID } from '@/lib/config'
 import { startServer } from '@app/lib/startServer'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
@@ -206,6 +206,17 @@ export function ProfileScreen() {
 
             <ListSection header="App" className="mb-0">
               {isNativeApp && <UpdateRow />}
+              {isDesktop && (
+                <ListRow
+                  icon={
+                    <IconTile color="teal">
+                      <Sparkles />
+                    </IconTile>
+                  }
+                  label="Reduce motion"
+                  trailing={<Switch label="Reduce motion" checked={settings.reduceMotion} onChange={(v) => updateSettings({ reduceMotion: v })} />}
+                />
+              )}
               <ListRow
                 onClick={() => setAboutOpen(true)}
                 icon={
