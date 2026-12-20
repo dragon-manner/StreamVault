@@ -550,7 +550,16 @@ const media = await fetchMediaDetails('movie', tmdbId)
   the two discovery picks sit at #16/#20 and stay next to the taste, `mediaTypePenalty` beside
   `languagePenalty`, a smaller vote prior for non-English titles, genre lists read in the viewer's own
   language (`discoveryLanguages`), and "Because you watched" rows keep to the seed's language and
-  format (`fitsSeedRow`).
+  format (`fitsSeedRow`). 2026-12-20: hit@20 36 → 38/80, hit@50 44 → 45/80 (repeated) from TMDB's second
+  page of recommendations for the three strongest seeds (`DEEP_SEEDS`): one taste cluster, like crime
+  TV, is joined up on page 2 (Mindhunter, Ozark). The "mixed household" viewer stays at 0/10 — what
+  it went on to watch is from a different taste than the rest of its history.
+- **Surprise me** (app: 🎲 in the top bar / phone header → `SurpriseSheet`; backend
+  `cinematch/mixer/surprise.ts`, `GET /recommendations/surprise` and `/guest/surprise`): a mood
+  (`SURPRISE_MOODS`) and films/series narrow the viewer's own CineMatch ranking; when that leaves
+  fewer than 14, TMDB lists for the mood in the viewer's languages are ranked for the same profile.
+  Eight picks are drawn from the best 30, weighted to the top; the app shows one and keeps the rest
+  for "Another".
 - **Search**: Trie-based autocomplete for fast search
 - **PWA**: Configured with vite-plugin-pwa
 - **Security**: Regular security audits with npm audit
