@@ -53,6 +53,31 @@ export function useContinueWatching() {
   })
 }
 
+/**
+ * Where this title was left, finished or not: the title page goes on to the
+ * next episode after one watched to its end, which the row above leaves out
+ * (it lists the unfinished only).
+ */
+export function useLastWatched(kind: 'movie' | 'tv', id: number): ContinueWatchingItem | undefined {
+  const { isAuthenticated, isLoading: authLoading, user, getAccessTokenSilently } = useAuth0()
+  const accountKey = isAuthenticated ? (user?.sub ?? 'user') : 'guest'
+  const { data } = useQuery<ContinueWatchingItem[]>({
+    queryKey: [CONTINUE_WATCHING_KEY, accountKey, 'all'],
+    queryFn: async () => {
+      if (!isAuthenticated) return getGuestProgress()
+      try {
+        return await fetchContinueWatching(await getAccessTokenSilently())
+      } catch {
+        return getGuestProgress()
+      }
+    },
+    enabled: !authLoading,
+    staleTime: 60_000,
+    refetchOnMount: true,
+  })
+  return data?.find((i) => i.tmdbId === id && i.mediaType === kind)
+}
+
 export function ContinueWatchingRow() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()

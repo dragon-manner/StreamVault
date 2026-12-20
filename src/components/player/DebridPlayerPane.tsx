@@ -369,6 +369,8 @@ export function DebridPlayerPane({
   const [playback, setPlayback] = useState<DebridReadyPlayback | null>(null)
   const [instantReleases, setInstantReleases] = useState<DebridRelease[]>([])
   const [activeRelease, setActiveRelease] = useState<DebridRelease | null>(null)
+  /** The release whose playback is on screen (showPlayback) — activeRelease moves to the next candidate before it plays. */
+  const shownReleaseRef = useRef<DebridRelease | null>(null)
   const [playbackFailed, setPlaybackFailed] = useState(false)
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null)
   /** Where the current file starts, in seconds. */
@@ -496,6 +498,7 @@ export function DebridPlayerPane({
 
   /** `resumeToast: false` when the start position isn't a resume point (an automatic switch has its own notice). */
   const showPlayback = useCallback((release: DebridRelease, ready: DebridReadyPlayback, { resumeToast = true } = {}) => {
+    shownReleaseRef.current = release
     const start = startPositionRef.current
     playingKeyRef.current = storageKeyRef.current
     setActiveRelease(release)
@@ -510,11 +513,6 @@ export function DebridPlayerPane({
     setDownloadProgress(null)
     setStatus('ready')
   }, [])
-
-  // A release that really plays is the one the next episode continues from (lib/lastRelease)
-  useEffect(() => {
-    if (videoStarted && activeRelease && !releaseSource) rememberLastRelease(imdbId, activeRelease)
-  }, [videoStarted, activeRelease, imdbId, releaseSource])
 
   // Counted from the first frame: the toast isn't on screen before that.
   useEffect(() => {
@@ -1349,7 +1347,11 @@ export function DebridPlayerPane({
         subtitles={subtitles}
         segments={segments}
         overview={overview}
-        onStarted={() => setVideoStarted(true)}
+        onStarted={() => {
+          setVideoStarted(true)
+          // A release that really plays is the one the next episode continues from (lib/lastRelease)
+          if (!releaseSourceRef.current && shownReleaseRef.current) rememberLastRelease(imdbId, shownReleaseRef.current)
+        }}
         edge={edge}
         allowDownload={downloadsAllowed}
         loadingScreen={(message) => (

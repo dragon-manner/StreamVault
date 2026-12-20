@@ -210,10 +210,11 @@ export function reasonFor(c: ScoredCandidate, profile: UserProfile, personal: bo
       case 'tmdb_similar':
       case 'tmdb_recommendations':
         return `Because you watched ${c.seedTitle}`
+      // These sources' seeds are labels, not titles: a theme ("Heist"), a person ("Starring Aamir Khan")
       case 'keyword_discovery':
-        return `Because you liked ${c.seedTitle}`
+        return `Themes you enjoy: ${c.seedTitle.toLowerCase()}`
       case 'cast_discovery':
-        return `From the cast of ${c.seedTitle}`
+        return c.seedTitle.startsWith('Starring ') ? c.seedTitle : `With ${c.seedTitle}`
       case 'genre_discovery':
         return `For your love of ${c.seedTitle}`
     }

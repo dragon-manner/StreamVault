@@ -109,7 +109,8 @@ export function HeroCarousel({ items, fallbackKind }: { items: Media[]; fallback
           {/* The time to the next title fills the current dot (the compositor runs it: a transform) */}
           {i === index && (
             <span
-              key={index}
+              // Restarted whenever the advance timer is (a new title, or a swipe let go of without changing it)
+              key={`${index}:${paused}`}
               className="hero-progress absolute inset-0 rounded-full bg-white"
               style={{ animationDuration: `${ADVANCE_MS}ms`, animationPlayState: paused || slides.length < 2 ? 'paused' : 'running' }}
             />

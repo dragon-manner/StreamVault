@@ -201,7 +201,8 @@ export function RowHeader({ title, action }: { title: string; action?: ReactNode
  */
 const rowHeights = new Map<string, number>()
 const ROW_HEIGHT_GUESS = 300
-const rowHeightKey = (title: string) => `${title}|${Math.round(window.innerWidth / 50)}`
+/** By screen too: Home's "New Releases" are posters, the Movies screen's are landscape cards. */
+const rowHeightKey = (title: string) => `${window.location.pathname}|${title}|${Math.round(window.innerWidth / 50)}`
 
 /** A horizontal row. With a mouse, arrows at its ends page through it. */
 export function Row({ title, action, children, className, gap = 'gap-2.5 lg:gap-4' }: { title: string; action?: ReactNode; children: ReactNode; className?: string; gap?: string }) {
@@ -225,7 +226,11 @@ export function Row({ title, action, children, className, gap = 'gap-2.5 lg:gap-
     if (!el) return
     const observer = new ResizeObserver(() => {
       measure()
-      if (section.current) rowHeights.set(rowHeightKey(title), section.current.offsetHeight)
+      const el = section.current
+      if (!el) return
+      // The content box: contain-intrinsic-size stands for it, and the padding is added again round it
+      const style = getComputedStyle(el)
+      rowHeights.set(rowHeightKey(title), el.offsetHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom))
     })
     observer.observe(el)
     return () => observer.disconnect()

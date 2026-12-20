@@ -130,6 +130,8 @@ describe('ranking releases for the language', () => {
     const english = release('Stranger Things - Season 1 to 4 - Mp4 x264 AC3 1080p', ['en'])
     expect(releaseLanguageRank(russian, 'en')).toBe(1)
     expect(rankReleasesForPlayback([russian, english], support)[0]).toBe(english)
+    // …but it still has English, for the player's language menu
+    expect(releaseHasLanguage(russian, 'en')).toBe(true)
   })
 })
 

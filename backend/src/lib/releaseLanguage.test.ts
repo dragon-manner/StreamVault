@@ -78,6 +78,8 @@ describe('TV releases: what Play should never pick', () => {
     expect(isExtrasRelease('Fargo S02 1080p WEB with Bonus Features', 'Fargo.S02E01.mkv', 'Fargo')).toBe(false)
     // A show called Extras is not its own bonus disc
     expect(isExtrasRelease('Extras S02E03 1080p BluRay x264', 'Extras.S02E03.mkv', 'Extras')).toBe(false)
+    // …searched with its year, as the player does
+    expect(isExtrasRelease('Extras S02E03 1080p BluRay x264', 'Extras.S02E03.1080p.BluRay.x264.mkv', 'Extras 2005')).toBe(false)
   })
 
   it('keeps a few H.264 1080p encodes for devices without HEVC', () => {
@@ -85,6 +87,8 @@ describe('TV releases: what Play should never pick', () => {
     expect(isLightAvc('The Bear S02E03 1080p WEB h264-EDITH')).toBe(true)
     expect(isLightAvc('Dune.Part.Two.2024.BluRay.1080p.TrueHD.Atmos.7.1.AVC.REMUX-FraMeSToR')).toBe(false)
     expect(isLightAvc('The.Boys.S04.1080p.x265-ELiTE')).toBe(false)
+    expect(isLightAvc('Movie.2024.1080p.WEB-DL.HEVC10')).toBe(false)
+    expect(isLightAvc('Movie 2024 1080p WEB-DL DDP5 1 H 265-GRP')).toBe(false)
     // A popular film's 1080p releases, all HEVC or remuxes but one H.264 encode with fewer seeders
     const heavy = Array.from({ length: 24 }, (_, i) => ({ ...row(`Dune Part Two 2024 1080p ${i % 2 ? 'BluRay REMUX AVC' : 'BluRay x265 HEVC'} ${i}`), seeders: String(100 + i) }))
     const light = row('Dune Part Two 2024 1080p WEB-DL H264 AAC')

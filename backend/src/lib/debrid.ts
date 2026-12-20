@@ -1152,7 +1152,8 @@ const WITH_EXTRAS_RE = /(\+|&|\band\b|\bwith\b|\bincl(uding|\.)?)[ ._-]*(the[ ._
  */
 export function isExtrasRelease(name: string, fileName: string | undefined, title: string): boolean {
   // The title's own words don't count ("Extras", the 2005 series): taken out, whatever separates them
-  const words = normalizeForTitleMatch(title).split(' ').filter(Boolean)
+  // The player searches with the year after the title ("Extras 2005"), which a file name needn't have
+  const words = normalizeForTitleMatch(title.replace(/\s*\(?\b(19|20)\d{2}\)?\s*$/, '')).split(' ').filter(Boolean)
   const titleRe = words.length ? new RegExp(words.map((w) => w.replace(/[^a-z0-9]/g, '')).join('[^a-z0-9]+'), 'gi') : null
   const clean = (s: string) => (titleRe ? s.replace(/['’]/g, '').replace(titleRe, ' ') : s)
   const file = fileName?.split('/').pop()
@@ -1608,8 +1609,9 @@ const LIGHT_AVC_KEPT = 3
 
 /** An H.264 encode — not HEVC/AV1, not a disc remux: what every browser plays, at a size a connection carries. */
 export function isLightAvc(name: string): boolean {
-  if (/\b(x265|h\.?265|HEVC|AV1|REMUX|BDRemux|3D)\b/i.test(name)) return false
-  return /\b(x264|h\.?264|AVC)\b/i.test(name) || /\b(WEB[ ._-]?(DL|Rip)?|BluRay|BRRip|BDRip)\b/i.test(name)
+  // The spellings the player reads as HEVC too ("H 265", "HEVC10": src/lib/releasePlayback parseVideoCodec)
+  if (/\b([xh][ .]?265|HEVC(10)?|AV1|REMUX|BDRemux|3D)\b/i.test(name)) return false
+  return /\b([xh][ .]?264|AVC)\b/i.test(name) || /\b(WEB[ ._-]?(DL|Rip)?|BluRay|BRRip|BDRip)\b/i.test(name)
 }
 
 /** Min share of the returned list reserved for each of the 4K and 1080p tiers (when they have that many releases). */

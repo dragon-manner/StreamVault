@@ -130,7 +130,9 @@ describe('Surprise me: picks', () => {
   it('says why in the viewer’s own terms', () => {
     const profile = { ...S.emptyProfile(), genreVector: { 80: 0.9, 18: 0.3 } }
     expect(S.reasonFor(title(1, [18, 80], { source: 'genre_discovery' }), profile, false)).toBe('Picked for your taste in Crime')
-    expect(S.reasonFor(title(2, [18], { source: 'cast_discovery', seedTitle: 'Heat' }), profile, true)).toBe('From the cast of Heat')
+    // These sources' seeds are labels, not titles
+    expect(S.reasonFor(title(2, [18], { source: 'cast_discovery', seedTitle: 'Starring Al Pacino' }), profile, true)).toBe('Starring Al Pacino')
+    expect(S.reasonFor(title(4, [18], { source: 'keyword_discovery', seedTitle: 'Heist' }), profile, true)).toBe('Themes you enjoy: heist')
     expect(S.reasonFor(title(3, [99], { voteAverage: 8.4, voteCount: 25_000 }), S.emptyProfile(), false)).toBe('Rated 8.4 by 25k viewers')
   })
 })

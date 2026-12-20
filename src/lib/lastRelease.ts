@@ -50,6 +50,8 @@ export function lastReleaseFor(imdbId: string | null | undefined): LastRelease |
   return { hash: entry.hash, name: entry.name }
 }
 
+const TECHNICAL_RE = /^(DL|Rip|DLRip|WEBRip|x26[45]|h26[45]|HEVC|AVC|AV1|AAC\d*|AC3|EAC3|DTS|DDP?\d*|Atmos|\d{3,4}p|10bit|HDR\d*|SDR|DV|WEB|BluRay|REPACK|PROPER|MULTi|DUAL)$/i
+
 /**
  * The group that made a release: "…WEB.h264-EDITH[TGx]" → EDITH, "(1080p
  * BluRay x265 HEVC 10bit AAC 5.1 Silence)" → SILENCE. Null when it can't
@@ -58,7 +60,9 @@ export function lastReleaseFor(imdbId: string | null | undefined): LastRelease |
 export function releaseGroup(name: string): string | null {
   const base = name.replace(/\.(mkv|mp4|avi|m4v)$/i, '').replace(/\s*\[[^\]]*\]\s*$/, '').trim()
   const dashed = base.match(/-([A-Za-z0-9]{2,20})$/)
-  if (dashed) return dashed[1].toUpperCase()
+  // "WEB-DL", "x264-10bit": a format, not who made it
+  if (dashed && !TECHNICAL_RE.test(dashed[1])) return dashed[1].toUpperCase()
+  if (dashed) return null
   const paren = base.match(/\(([^()]*)\)\s*$/)
   const last = paren?.[1].trim().split(/\s+/).pop()
   return last && /^[A-Za-z][A-Za-z0-9]{1,19}$/.test(last) && !/^(AAC|DDP?|AC3|EAC3|DTS|HEVC|x26[45]|10bit|Atmos|HDR|SDR|WEB|BluRay)$/i.test(last) ? last.toUpperCase() : null

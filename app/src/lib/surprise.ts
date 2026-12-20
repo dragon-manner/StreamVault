@@ -57,7 +57,8 @@ export async function fetchSurprise({ mood, kind, token }: { mood: SurpriseMood;
   }
   if (!res.ok) throw new SurpriseError(res.status)
   const data = (await res.json()) as { picks?: SurprisePick[] }
-  return (data.picks ?? []).filter((p) => p.backdropPath && p.posterPath)
+  // The URL carries the newest exclusions only: an older one that comes back is still left out
+  return (data.picks ?? []).filter((p) => p.backdropPath && p.posterPath && !offered.has(pickKey(p)))
 }
 
 const PREFS_KEY = 'sv-app:surprise'

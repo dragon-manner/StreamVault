@@ -188,8 +188,9 @@ export function releaseHasLanguage(
     if (lang === JAPANESE) return anime.japanese
     if (lang === DEFAULT_AUDIO_LANGUAGE) return anime.englishDub || anime.multi
   }
-  if (lang === base) return releaseLanguageRank(release, lang, base) === 0
   const langs = releaseLanguages(release)
+  // Tagged with it, it has it — whatever its rank for playing first (a foreign-titled pack with the original track)
+  if (lang === base) return langs.has(lang) || langs.has('multi') || releaseLanguageRank(release, lang, base) === 0
   return langs.has(lang) || (INDIAN_LANGUAGES.has(lang) && langs.has('in'))
 }
 

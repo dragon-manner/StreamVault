@@ -24,6 +24,8 @@ describe('the release a series continues from', () => {
     expect(releaseGroup('Breaking Bad (2008) Season 1-5 S01-S05 (1080p BluRay x265 HEVC 10bit AAC 5 1 Silence)')).toBe('SILENCE')
     expect(releaseGroup('Stranger Things - Season 1 to 4 - Mp4 x264 AC3 1080p')).toBeNull()
     expect(releaseGroup('Show (2020) (1080p WEB x264 AAC)')).toBeNull()
+    // A format after the last dash isn't a group
+    expect(releaseGroup('Show.S01E01.1080p.WEB-DL')).toBeNull()
   })
 
   it('prefers the same pack, then the same group at the same quality', () => {

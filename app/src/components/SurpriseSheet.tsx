@@ -87,10 +87,12 @@ function SurpriseBody() {
     [isAuthenticated, getAccessTokenSilently]
   )
 
-  // Once on opening (the body mounts with the sheet); later changes load from their own handlers
-  const first = useRef(prefs)
+  // On opening (the body mounts with the sheet), and again if sign-in settles meanwhile — for
+  // what's picked then; changes the viewer makes load from their own handlers
+  const current = useRef(prefs)
+  current.current = prefs
   useEffect(() => {
-    void load(first.current.mood, first.current.kind)
+    void load(current.current.mood, current.current.kind)
   }, [load])
 
   const choose = (next: { mood: SurpriseMood; kind: SurpriseKind }) => {

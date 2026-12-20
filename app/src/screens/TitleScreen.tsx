@@ -22,7 +22,7 @@ import { useIsWide } from '@app/lib/hooks'
 import { EASE_OUT, item, spring, stagger } from '@app/lib/motion'
 import { parseKind, useSeasons, useTitleDetails, type TitleKind } from '@app/lib/useTitle'
 import { useDownloadAction, type DownloadTarget } from '@app/downloads/useDownloadAction'
-import { useContinueWatching } from '@app/components/ContinueWatchingRow'
+import { useContinueWatching, useLastWatched } from '@app/components/ContinueWatchingRow'
 import { FadeImg, PosterGrid, PosterGridSkeleton, backdropSrcSet, tmdbImg } from '@app/components/media'
 import { ServerChips } from '@app/components/ServerSheet'
 import { DownloadOptionsSheet } from '@app/components/DownloadOptionsSheet'
@@ -123,9 +123,13 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
   useLogOpen(media, kind, partial)
   const { data: seasons = [] } = useSeasons(kind, media.id)
   const { data: continueEntries } = useContinueWatching()
-  const lastWatched = continueEntries?.find((e) => e.item.tmdbId === media.id && e.item.mediaType === kind)?.item
-  // An episode watched to its credits: Play goes on to the next one rather than resuming the credits
-  const upNext = kind === 'tv' && lastWatched && lastWatched.progress >= UP_NEXT_AT ? nextEpisode(lastWatched, seasons) : null
+  // Where it was left, finished or not (the Continue Watching list leaves finished ones out)
+  const lastWatched = useLastWatched(kind, media.id) ?? continueEntries?.find((e) => e.item.tmdbId === media.id && e.item.mediaType === kind)?.item
+  // An episode watched to its credits: Play goes on to the next one rather than resuming the credits — once that one is out
+  const nextUp = kind === 'tv' && lastWatched && lastWatched.progress >= UP_NEXT_AT ? nextEpisode(lastWatched, seasons) : null
+  const { data: nextSeasonEpisodes } = useSeasonEpisodes(media.id, nextUp?.season ?? 0, !!nextUp)
+  const nextAirDate = nextSeasonEpisodes?.find((e) => e.episode_number === nextUp?.episode)?.air_date
+  const upNext = nextUp && nextSeasonEpisodes && !(nextAirDate && new Date(`${nextAirDate}T00:00:00`).getTime() > Date.now()) ? nextUp : null
   const progress = upNext && lastWatched ? { ...lastWatched, season: upNext.season, episode: upNext.episode, progress: 0 } : lastWatched
 
   /** A server picked on this page; until then the start rule decides (and follows Premium access as it loads). */
