@@ -118,12 +118,14 @@ test.describe('Premium server', () => {
     // Ranked in this order: seeders break the tie between the two 1080p AAC releases.
     const first = release({ name: 'Inception.2010.1080p.BluRay.x264.AAC-FIRST', seeders: '900' })
     const second = release({ name: 'Inception.2010.1080p.WEBRip.x264.AAC-SECOND', seeders: '50' })
-    const third = release({ name: 'Inception.2010.720p.WEBRip.x264.AAC-THIRD', seeders: '40' })
+    const third = release({ name: 'Inception.2010.1080p.HDTV.x264.AAC-THIRD', seeders: '40' })
+    // Better shared than two of them, and still never asked: a 1080p pick doesn't give way to 720p
+    const small = release({ name: 'Inception.2010.720p.WEBRip.x264.AAC-SMALL', seeders: '500' })
     const dolby = release({ name: 'Inception.2010.1080p.WEB-DL.DDP5.1.x264-DOLBY', seeders: '30' })
     const hashesPlayed = (calls: { body: unknown }[]) => calls.map((c) => (c.body as { hash: string }).hash)
 
     test('asks about the next releases that could play directly together, and plays one', async ({ watch, mockApi }) => {
-      mockApi.on('GET', '/debrid/media-search', { json: { data: [dolby, third, second, first] } })
+      mockApi.on('GET', '/debrid/media-search', { json: { data: [dolby, third, small, second, first] } })
       let thirdAsked!: () => void
       const thirdAskedYet = new Promise<void>((resolve) => (thirdAsked = resolve))
       mockApi.on('POST', '/debrid/play', async ({ body }) => {
@@ -140,7 +142,7 @@ test.describe('Premium server', () => {
 
       await watch.expectPremiumPlaying()
       await expect(watch.premiumVideo, 'the file itself, not the converted stream').toHaveAttribute('src', SAMPLE_VIDEO_URL)
-      expect(hashesPlayed(mockApi.calls('POST', '/debrid/play')), 'never the Dolby one').toEqual([
+      expect(hashesPlayed(mockApi.calls('POST', '/debrid/play')), 'never the Dolby one, nor the 720p one').toEqual([
         first.info_hash,
         second.info_hash,
         third.info_hash,
