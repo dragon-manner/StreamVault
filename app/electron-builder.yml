@@ -32,6 +32,9 @@ extraResources:
       - ffmpeg.exe
       - ffmpeg.LICENSE
       - ffmpeg.README
+      # ffmpeg-static names them after the binary on Windows
+      - ffmpeg.exe.LICENSE
+      - ffmpeg.exe.README
 linux:
   target:
     - AppImage

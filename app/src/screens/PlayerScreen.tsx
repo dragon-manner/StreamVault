@@ -26,7 +26,7 @@ import { spring } from '@app/lib/motion'
 import { parseKind, useSeasons, useTitleDetails, type TitleKind } from '@app/lib/useTitle'
 import { ServerList, serverName, useServerOptions } from '@app/components/ServerSheet'
 import { Sheet } from '@app/components/Sheet'
-import { WindowButtons } from '@app/components/shell/WindowControls'
+import { PlayerTitleBar, useWindowedDesktop } from '@app/components/shell/PlayerTitleBar'
 import { SegmentedControl } from '@app/components/kit'
 import { CONTINUE_WATCHING_KEY } from '@app/components/ContinueWatchingRow'
 import { titlePath, tmdbImg } from '@app/components/media'
@@ -51,6 +51,9 @@ export function PlayerScreen() {
   const { loading: accessLoading } = usePremiumAccess()
   // No server picked: the start server depends on Premium access, so wait for it rather than open the wrong one
   const deciding = !search.get('server') && (authLoading || accessLoading)
+  const navigate = useNavigate()
+  const windowed = useWindowedDesktop()
+  const leave = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate(kind ? `/title/${kind}/${id}` : '/', { replace: true }))
 
   // The whole screen, sideways, for as long as the player is open
   useEffect(() => {
@@ -63,9 +66,12 @@ export function PlayerScreen() {
       {media && kind && !deciding ? (
         <Player media={media} kind={kind} />
       ) : (
-        <div className="flex h-full items-center justify-center">
-          <span className="player-spinner" />
-        </div>
+        <>
+          {windowed && <PlayerTitleBar title="Loading…" onBack={leave} />}
+          <div className="flex h-full items-center justify-center">
+            <span className="player-spinner" />
+          </div>
+        </>
       )}
     </div>
   )
@@ -114,13 +120,13 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   const startedRef = useRef(false)
   const windowState = useWindowState()
   /**
-   * Desktop, in a window (not full screen): an embed plays under a title bar
-   * of its own, never over it. The embed's frame keeps every mouse move to
-   * itself, so a bar laid over it that hid itself never came back, and the
-   * window had nothing left to drag, restore, minimize or close it by (on
-   * Windows, nothing at all). The Premium player draws its own controls.
+   * Desktop, in a window (not full screen): the player sits under a title bar
+   * of its own, never under one laid over it. An embed's frame keeps every
+   * mouse move to itself, and Premium's controls aren't there while it looks
+   * for a file or has none — either way the window was left with nothing to
+   * drag, minimize or close it by (on Windows, nothing at all).
    */
-  const windowed = !isPremium && !!desktop?.frameless && !windowState.fullscreen
+  const windowed = useWindowedDesktop()
 
   const episodeCount = seasons.find((s) => s.season_number === season)?.episode_count ?? 99
   const next = kind === 'tv' ? nextEpisode({ season, episode }, seasons, episodeCount) : null
@@ -340,47 +346,34 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
 
   return (
     <>
-      {/* Desktop, in a window: the embed's title bar — drags the window, double-click maximizes, the window's buttons on the right */}
+      {/* Desktop, in a window: the title bar, on either server — Premium's own controls hide their back and title under it (app.css) */}
       {windowed && (
-        <header
-          className="drag absolute inset-x-0 top-0 z-[310] flex h-[var(--pbar-h)] items-center gap-1 border-b border-white/[0.06] bg-[#0b0b0e] pl-2 sm:gap-1.5"
-          onDoubleClick={(e) => {
-            if (e.target === e.currentTarget) void desktop?.windowControl?.('maximize')
-          }}
-        >
-          <button onClick={close} aria-label="Back" title="Back" className="glass-button press flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white">
-            <ChevronLeft className="-ml-0.5 h-5 w-5" strokeWidth={2.4} />
-          </button>
-          {/* Part of the drag area: it lets the mouse through to the bar */}
-          <p className="pointer-events-none min-w-0 flex-1 truncate px-1.5 text-[13px] font-semibold text-white/80">
-            {display.title}
-            {subtitle && <span className="font-medium text-white/45"> · {subtitle}</span>}
-          </p>
+        <PlayerTitleBar title={display.title} subtitle={subtitle} onBack={close}>
           {serverButton(true)}
-          {kind === 'tv' && (
-            <BarButton compact onClick={() => openPanel('episodes')} label={subtitle ?? 'Episodes'}>
-              <ListVideo className="h-4 w-4" />
-            </BarButton>
+          {/* Premium's controls carry their own episodes, next and brightness */}
+          {!isPremium && (
+            <>
+              {kind === 'tv' && (
+                <BarButton compact onClick={() => openPanel('episodes')} label={subtitle ?? 'Episodes'}>
+                  <ListVideo className="h-4 w-4" />
+                </BarButton>
+              )}
+              {next && (
+                <BarButton compact className="hidden sm:flex" onClick={() => goTo(next.season, next.episode)} label="Next">
+                  <SkipForward className="h-4 w-4" />
+                </BarButton>
+              )}
+              <div className="hidden sm:block">
+                <EmbedBrightness
+                  brightness={embedBrightness}
+                  onOpenChange={setBrightnessOpen}
+                  align="end"
+                  buttonClassName="glass-button flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white transition-colors hover:bg-white/25"
+                />
+              </div>
+            </>
           )}
-          {next && (
-            <BarButton compact className="hidden sm:flex" onClick={() => goTo(next.season, next.episode)} label="Next">
-              <SkipForward className="h-4 w-4" />
-            </BarButton>
-          )}
-          <div className="hidden sm:block">
-            <EmbedBrightness
-              brightness={embedBrightness}
-              onOpenChange={setBrightnessOpen}
-              align="end"
-              buttonClassName="glass-button flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white transition-colors hover:bg-white/25"
-            />
-          </div>
-          <BarButton compact iconOnly onClick={() => void desktop?.setFullscreen(true)} label="Full screen (F11)">
-            <Maximize className="h-4 w-4" />
-          </BarButton>
-          <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-white/10" />
-          <WindowButtons className="mr-1 shrink-0" />
-        </header>
+        </PlayerTitleBar>
       )}
 
       <div data-own-controls={isPremium || undefined} data-windowed={windowed || undefined} className="player-shell relative overflow-hidden bg-black">
@@ -397,6 +390,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
               season={kind === 'tv' ? season : undefined}
               episode={kind === 'tv' ? episode : undefined}
               onSwitchServer={() => openPanel('servers')}
+              otherServer={nextServer ? { name: nextServer.name, onSelect: () => switchServer(nextServer.id, true) } : undefined}
               onBack={close}
               backdropUrl={tmdbImg(media.backdrop_path, 'w1280')}
               onProgress={onPremiumProgress}
@@ -409,7 +403,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                   : undefined
               }
               onPickEpisode={goTo}
-              topActions={serverButton()}
+              topActions={windowed ? undefined : serverButton()}
               runtimeMinutes={kind === 'tv' ? media.episode_run_time?.[0] : media.runtime}
               audioLanguage={audioLanguage}
               audioBase={audioBase}

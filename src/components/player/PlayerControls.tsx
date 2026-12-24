@@ -61,6 +61,7 @@ import {
 import { cn } from '@/lib/utils'
 import { formatPlayerTime } from '@/lib/playbackPosition'
 import { brightnessPercent } from '@/lib/playerBrightness'
+import { shellWindow } from '@/lib/shellWindow'
 import { QUALITY_CHOICES, readQualityPreference, storeQualityPreference, type QualityPreference } from '@/lib/qualityPreference'
 import { SKIP_LABEL, creditsStart, skipOffer, type SkipSegments } from '@/lib/skipSegments'
 import { useFrameGrabber } from '@/hooks/useFrameGrabber'
@@ -516,6 +517,11 @@ export function PlayerControls({
   }, [video])
 
   useEffect(() => {
+    const shell = shellWindow()
+    if (shell) {
+      void shell.windowControl?.('state').then((s) => s && setFullscreen(s.fullscreen), () => {})
+      return shell.onWindowState?.((s) => setFullscreen(s.fullscreen))
+    }
     // Any element: on a phone the whole page goes fullscreen when playback starts
     const onChange = () => setFullscreen(!!document.fullscreenElement)
     document.addEventListener('fullscreenchange', onChange)
@@ -748,6 +754,12 @@ export function PlayerControls({
   }, [video])
 
   const toggleFullscreen = useCallback(() => {
+    // The desktop app: the whole window, which outlives this player (lib/shellWindow)
+    const shell = shellWindow()
+    if (shell) {
+      void shell.setFullscreen(!fullscreen)
+      return
+    }
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {})
       return
@@ -766,7 +778,7 @@ export function PlayerControls({
     // iOS Safari has no element fullscreen — only the video's own player.
     const legacy = video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
     legacy?.webkitEnterFullscreen?.()
-  }, [container, video])
+  }, [container, video, fullscreen])
 
   const togglePip = useCallback(() => {
     if (!video) return

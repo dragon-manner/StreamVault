@@ -20,6 +20,7 @@ import type { DebridPlayerPaneProps } from './DebridPlayerPane'
 import { ActionRow, PaneBackdrop, PremiumLoading, StatusMessage, primaryAction, secondaryAction } from './PremiumLoading'
 import { loadDebridPlayer } from './loadDebridPlayer'
 import { promoEndDay } from '@/lib/premiumPromo'
+import { useLeaveFullscreenWhen } from '@/lib/shellWindow'
 
 const DebridPlayerPane = lazy(() => loadDebridPlayer().then((module) => ({ default: module.DebridPlayerPane })))
 
@@ -77,6 +78,8 @@ export function PremiumPane({ elsewhere, ...props }: PremiumPaneProps) {
   // The admin token lands a moment before the sign-in animation ends; stay on
   // the notice until the modal says it's done, so the animation isn't cut off.
   const [signingIn, setSigningIn] = useState(false)
+  // The desktop app: a notice instead of the film is no place to be stuck full screen
+  useLeaveFullscreenWhen(!access.loading && !access.premium)
 
   if (access.loading) {
     return (

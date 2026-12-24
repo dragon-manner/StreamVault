@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, ExternalLink } from 'lucide-react'
 import { readResumePosition, resumeKey, saveResumePosition } from '@/lib/playbackPosition'
-import { setPlaybackMode } from '@app/native/platform'
+import { desktop, setPlaybackMode } from '@app/native/platform'
+import { PlayerTitleBar, useWindowedDesktop } from '@app/components/shell/PlayerTitleBar'
 import { getDownloads, openWithOtherApp, playableUrl } from '@app/downloads/store'
 
 /**
@@ -18,6 +19,7 @@ export function OfflinePlayerScreen() {
   const [src, setSrc] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [chrome, setChrome] = useState(true)
+  const windowed = useWindowedDesktop()
   const key = record ? resumeKey(`offline:${record.tmdbId}:${record.mediaType}`, record.season, record.episode) : ''
 
   useEffect(() => {
@@ -40,8 +42,9 @@ export function OfflinePlayerScreen() {
 
   if (!record) {
     return (
-      <div className="fixed inset-0 z-[300] flex flex-col items-center justify-center gap-3 bg-black text-center">
-        <p className="text-white/70">This download is no longer on the device.</p>
+      <div className="app-player fixed inset-0 z-[300] flex flex-col items-center justify-center gap-3 bg-black">
+        {windowed && <PlayerTitleBar title="Downloads" onBack={back} />}
+        <p className="px-8 text-center text-white/70">This download is no longer on the device.</p>
         <button onClick={back} className="rounded-md bg-white px-4 py-2 text-[13px] font-semibold text-black">
           Back
         </button>
@@ -55,11 +58,12 @@ export function OfflinePlayerScreen() {
         <video
           ref={videoRef}
           src={src}
-          className="h-full w-full"
+          className={windowed ? 'absolute inset-x-0 bottom-0 top-[var(--pbar-h)] h-[calc(100%-var(--pbar-h))] w-full' : 'h-full w-full'}
           controls
           autoPlay
           playsInline
-          controlsList="nodownload"
+          // Desktop: full screen is the window's (the title bar's button, F11)
+          controlsList={desktop ? 'nodownload nofullscreen' : 'nodownload'}
           // TV: the remote plays/pauses and seeks it (app/src/tv/tvRemote.ts)
           tabIndex={0}
           data-tv-video
@@ -76,14 +80,26 @@ export function OfflinePlayerScreen() {
           onError={() => setError("This file's format doesn't play in the app.")}
         />
       )}
+      {windowed && (
+        <PlayerTitleBar title={record.title} subtitle={`${record.mediaType === 'tv' ? `S${record.season} · E${record.episode} · ` : ''}Offline · ${record.quality}`} onBack={back}>
+          <button
+            onClick={() => void openWithOtherApp(record)}
+            aria-label="Open with…"
+            title="Open with…"
+            className="glass-button press flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
+          >
+            <ExternalLink className="h-4 w-4" />
+          </button>
+        </PlayerTitleBar>
+      )}
+      {!windowed && (
       <div
         className={`absolute inset-x-0 top-0 flex items-center gap-2 bg-gradient-to-b from-black/80 to-transparent pb-8 pl-[max(var(--sal),8px)] pr-[max(var(--sar),8px)] pt-[max(var(--sat),6px)] transition-opacity ${chrome || error ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
       >
         <button onClick={back} aria-label="Back" className="flex h-10 w-10 items-center justify-center rounded-full text-white active:bg-white/10">
           <ArrowLeft className="h-5 w-5" />
         </button>
-        {/* The title drags a desktop window (while the bar shows) */}
-        <div className={`min-w-0 flex-1 ${chrome || error ? 'drag' : ''}`}>
+        <div className="min-w-0 flex-1">
           <p className="t-subhead truncate font-semibold text-white">{record.title}</p>
           <p className="text-[11.5px] text-white/55">
             {record.mediaType === 'tv' ? `S${record.season} · E${record.episode} · ` : ''}Offline · {record.quality}
@@ -96,6 +112,7 @@ export function OfflinePlayerScreen() {
           <ExternalLink className="h-4 w-4" /> Open with…
         </button>
       </div>
+      )}
       {error && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
           <p className="text-[14px] text-white/80">{error}</p>

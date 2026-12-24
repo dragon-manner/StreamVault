@@ -99,6 +99,8 @@ export function App() {
       <LazyMotion features={loadMotionFeatures}>
       <MotionConfig reducedMotion={motion}>
         <Welcome />
+        {/* First launch has no top bar at any width: the window still has to move and close */}
+        <WindowStrip always />
       </MotionConfig>
       </LazyMotion>
     )

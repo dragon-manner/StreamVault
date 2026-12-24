@@ -556,7 +556,7 @@ textarea {
   height: 100% !important;
   aspect-ratio: auto !important;
 }
-/* In a desktop window an embed plays below its title bar, not under it */
+/* In a desktop window a player sits below its title bar, not under it */
 .app-player .player-shell[data-windowed] {
   top: var(--pbar-h) !important;
   height: auto !important;
@@ -567,6 +567,13 @@ textarea {
 }
 .app-player .player-overlay-title {
   padding-left: 0 !important;
+}
+/* …whose Back and title the window's title bar already shows */
+.app-player .player-shell[data-windowed] .player-back {
+  display: none !important;
+}
+.app-player .player-shell[data-windowed] .player-overlay-title {
+  visibility: hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -605,9 +612,13 @@ textarea {
 .app-player {
   --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
 }
-/* The Premium player's title drags the window while its controls show (not in full screen) */
-.sv-frameless .app-player .player-top[data-shown="true"] .player-overlay-title {
-  -webkit-app-region: drag;
+/*
+ * On Windows a drag area takes the mouse even where something is drawn over
+ * it: a sheet or dialog over a title bar has to say it isn't one.
+ */
+.material-sheet,
+[role="dialog"] :is(button, a, input, select, textarea, iframe, video) {
+  -webkit-app-region: no-drag;
 }
 
 /*

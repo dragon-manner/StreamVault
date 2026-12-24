@@ -49,6 +49,7 @@ import {
 import {
   declaresBrowserAudio,
   detectBrowserVideoSupport,
+  isHdRelease,
   isLikelyDirectPlayable,
   playsWithoutRdTranscode,
   replacementReleases,
@@ -84,6 +85,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { clearAdminToken } from '@/lib/api'
 import { MY_ACCESS_QUERY_KEY, usePremiumAccess } from '@/hooks/usePremiumAccess'
 import { PREMIUM_PROMO_QUERY_KEY } from '@/lib/premiumPromo'
+import { useLeaveFullscreenWhen } from '@/lib/shellWindow'
 import { DebridVideo, type Struggle } from './DebridVideo'
 import { ActionRow, PaneBackdrop, PremiumLoading, StatusMessage, primaryAction, secondaryAction } from './PremiumLoading'
 import type { PlayerAudio, PlayerAudioOption, PlayerSource } from './PlayerControls'
@@ -98,6 +100,8 @@ export interface DebridPlayerPaneProps {
   season?: number
   episode?: number
   onSwitchServer: () => void
+  /** A server to go straight to when Premium can't play this — offered beside the full list. */
+  otherServer?: { name: string; onSelect: () => void }
   /** Leave playback for the title's details — the player's own back button, where the page's isn't visible. */
   onBack?: () => void
   /** Artwork behind the loading screens. */
@@ -321,6 +325,7 @@ export function DebridPlayerPane({
   season,
   episode,
   onSwitchServer,
+  otherServer,
   onBack,
   backdropUrl,
   onProgress,
@@ -709,6 +714,8 @@ export function DebridPlayerPane({
       let speculated = !opts.preferDirect
       while (current) {
         const playing: DebridRelease = current
+        /** Another copy may stand in for this one only without stepping under 1080p. */
+        const keepsHd = (r: DebridRelease) => !isHdRelease(playing.name) || isHdRelease(r.name)
         setStatus('loading-stream')
         setStatusMessage(
           autoAttemptsRef.current > 0
@@ -734,7 +741,7 @@ export function DebridPlayerPane({
           // converts the audio itself.)
           if (!appConvertsAudio() && !(declaresBrowserAudio(playing.name) && isLikelyDirectPlayable(playing.name, support))) {
             releaseQueueRef.current
-              .filter((r) => r.info_hash !== playing.info_hash && open(r) && isLikelyDirectPlayable(r.name, support))
+              .filter((r) => r.info_hash !== playing.info_hash && open(r) && keepsHd(r) && isLikelyDirectPlayable(r.name, support))
               .slice(0, Math.max(0, Math.min(SPECULATIVE_DIRECT_PLAY_PROBES, MAX_AUTO_RELEASE_ATTEMPTS - autoAttemptsRef.current)))
               .forEach((r) => void ask(r))
           }
@@ -759,7 +766,7 @@ export function DebridPlayerPane({
           const candidates: DebridRelease[] = []
           for (const r of releaseQueueRef.current) {
             if (candidates.length >= MAX_DIRECT_PLAY_PROBES) break
-            if (r.info_hash === playing.info_hash || !open(r) || !isLikelyDirectPlayable(r.name, support)) continue
+            if (r.info_hash === playing.info_hash || !open(r) || !keepsHd(r) || !isLikelyDirectPlayable(r.name, support)) continue
             if (answers.has(r.info_hash)) candidates.push(r)
             else if (fresh > 0) {
               fresh--
@@ -902,21 +909,26 @@ export function DebridPlayerPane({
   const handleStruggle = useCallback(
     (struggle: Struggle) => {
       if (!activeRelease) return
-      const candidates = replacementReleases(instantReleases, activeRelease, {
+      const options = {
         cause: struggle.cause,
         converted: struggle.converted,
         kbps: struggle.kbps,
         durationS: playback?.media?.duration || expectedDurationS,
         support: detectBrowserVideoSupport(),
         exclude: notInstantRef.current,
-      })
+      }
+      const candidates = replacementReleases(instantReleases, activeRelease, options)
       if (candidates.length === 0) return
-      if (autoSwitchOffRef.current || autoSwitchesRef.current >= MAX_AUTO_SWITCHES) {
-        setLighterOffer({ release: candidates[0], cause: struggle.cause })
+      // By itself the player never steps under 1080p: a lower copy is only offered
+      const automatic = isHdRelease(activeRelease.name)
+        ? replacementReleases(instantReleases.filter((r) => isHdRelease(r.name)), activeRelease, options)
+        : candidates
+      if (automatic.length === 0 || autoSwitchOffRef.current || autoSwitchesRef.current >= MAX_AUTO_SWITCHES) {
+        setLighterOffer({ release: automatic[0] ?? candidates[0], cause: struggle.cause })
         return
       }
       autoSwitchesRef.current++
-      void switchInBackground(activeRelease, candidates, struggle)
+      void switchInBackground(activeRelease, automatic, struggle)
     },
     [activeRelease, instantReleases, playback, expectedDurationS, switchInBackground]
   )
@@ -1161,8 +1173,23 @@ export function DebridPlayerPane({
   }, [onReleaseControls, releaseControls])
   useEffect(() => () => onReleaseControls?.(null), [onReleaseControls])
 
+  // The desktop app leaves full screen on any of the screens below that say the film isn't playing
+  useLeaveFullscreenWhen(status === 'not-found' || status === 'error' || status === 'access-refused' || lostAt !== null || playbackFailed)
+
   const episodeLine =
     mediaType === 'tv' && season !== undefined && episode !== undefined ? `Season ${season} · Episode ${episode}` : subtitle
+
+  /** The way to another server from a film that won't play: straight to one, or the list. */
+  const serverActions = otherServer ? (
+    <>
+      <button onClick={otherServer.onSelect} className={primaryAction}>
+        Watch on {otherServer.name}
+      </button>
+      <button onClick={onSwitchServer} className={secondaryAction}>
+        All servers
+      </button>
+    </>
+  ) : null
 
   // --- Finding a release / resolving it / waiting on a download ---
   if (status === 'searching' || status === 'loading-stream' || status === 'downloading') {
@@ -1213,9 +1240,11 @@ export function DebridPlayerPane({
           body={statusMessage}
         />
         <ActionRow>
-          <button onClick={onSwitchServer} className={primaryAction}>
-            {exitLabel}
-          </button>
+          {serverActions ?? (
+            <button onClick={onSwitchServer} className={primaryAction}>
+              {exitLabel}
+            </button>
+          )}
           <button onClick={() => void searchAndPlay({ fresh: true })} className={secondaryAction}>
             <RefreshCw className="h-4 w-4" />
             Try again
@@ -1242,9 +1271,11 @@ export function DebridPlayerPane({
             <RefreshCw className="h-4 w-4" />
             {lostAt > 0 ? 'Resume' : 'Try again'}
           </button>
-          <button onClick={onSwitchServer} className={secondaryAction}>
-            {exitLabel}
-          </button>
+          {serverActions ?? (
+            <button onClick={onSwitchServer} className={secondaryAction}>
+              {exitLabel}
+            </button>
+          )}
         </ActionRow>
       </PaneBackdrop>
     )
@@ -1275,9 +1306,11 @@ export function DebridPlayerPane({
               Open in VLC
             </a>
           )}
-          <button onClick={onSwitchServer} className={secondaryAction}>
-            {exitLabel}
-          </button>
+          {serverActions ?? (
+            <button onClick={onSwitchServer} className={secondaryAction}>
+              {exitLabel}
+            </button>
+          )}
         </ActionRow>
       </PaneBackdrop>
     )

@@ -96,7 +96,7 @@ export function ProfileScreen() {
                   <Button onClick={() => !isLoading && void signIn()} className="flex-1 sm:flex-none">
                     Sign In
                   </Button>
-                  <Button variant="gray" onClick={() => !isLoading && void signIn({ signup: true })} className="flex-1 sm:flex-none">
+                  <Button variant="gray" onClick={() => !isLoading && void signIn({ signup: true })} className="flex-1 whitespace-nowrap sm:flex-none">
                     Create Account
                   </Button>
                 </div>

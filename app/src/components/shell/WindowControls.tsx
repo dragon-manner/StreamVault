@@ -36,15 +36,16 @@ export function WindowButtons({ className }: { className?: string }) {
  * A narrow window has the phone layout and no top bar, so a slim strip
  * stands in for the title bar: it drags the window and carries its buttons.
  * The page makes room for it the way a phone's layout makes room for the
- * status bar (--sat, see app.css).
+ * status bar (--sat, see app.css). `always` keeps it in a wide window too, for
+ * a screen that has no top bar at all.
  */
-export function WindowStrip() {
+export function WindowStrip({ always = false }: { always?: boolean }) {
   const { maximized, fullscreen } = useWindowState()
   if (!desktop?.frameless || fullscreen) return null
   const base = 'flex h-full w-11 items-center justify-center text-white/70 transition-colors hover:text-white'
   return (
     <div
-      className="drag fixed inset-x-0 top-0 z-[250] flex h-[var(--wbar-h)] items-center justify-end bg-gradient-to-b from-black/45 to-transparent lg:hidden"
+      className={cn('drag fixed inset-x-0 top-0 z-[250] flex h-[var(--wbar-h)] items-center justify-end bg-gradient-to-b from-black/45 to-transparent', !always && 'lg:hidden')}
       onDoubleClick={(e) => {
         if (e.target === e.currentTarget) control('maximize')
       }}

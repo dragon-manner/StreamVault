@@ -5,7 +5,9 @@ import { m } from 'framer-motion'
 import { ChevronDown, ListVideo } from 'lucide-react'
 import { PremiumPane } from '@/components/player/PremiumPane'
 import { F1_ELSEWHERE, SESSION_MINUTES, f1ReleaseSource, f1SeasonQuery, isF1Session, isUpcoming, sessionLabel } from '@/lib/f1'
+import { cn } from '@/lib/utils'
 import { setPlaybackMode } from '@app/native/platform'
+import { PlayerTitleBar, useWindowedDesktop } from '@app/components/shell/PlayerTitleBar'
 import { Sheet } from '@app/components/Sheet'
 import { ListRow, ListSection } from '@app/components/kit'
 
@@ -21,6 +23,7 @@ export function F1PlayerScreen() {
   const round = Number(params.round)
   const session = isF1Session(params.session) ? params.session : null
   const [picking, setPicking] = useState(false)
+  const windowed = useWindowedDesktop()
 
   const { data: season, isError } = useQuery(f1SeasonQuery(year))
   const race = season?.races.find((r) => r.round === round)
@@ -41,7 +44,7 @@ export function F1PlayerScreen() {
       <m.button
         whileTap={{ scale: 0.94 }}
         onClick={() => setPicking(true)}
-        className="glass-button flex h-10 items-center gap-2 rounded-full pl-3 pr-3 text-[14px] font-semibold text-white transition-colors hover:bg-white/25"
+        className={cn('glass-button flex shrink-0 items-center gap-2 rounded-full px-3 font-semibold text-white transition-colors hover:bg-white/25', windowed ? 'h-8 text-[13px]' : 'h-10 text-[14px]')}
       >
         <ListVideo className="h-4 w-4" />
         {label}
@@ -52,7 +55,13 @@ export function F1PlayerScreen() {
   return (
     <div className="app-player fixed inset-0 z-[300] bg-black">
       {race && source && session ? (
-        <div data-own-controls className="player-shell relative overflow-hidden bg-black">
+        <>
+        {windowed && (
+          <PlayerTitleBar title={race.name} subtitle={`${year} · ${label}`} onBack={close}>
+            {sessionButton}
+          </PlayerTitleBar>
+        )}
+        <div data-own-controls data-windowed={windowed || undefined} className="player-shell relative overflow-hidden bg-black">
           <div className="player-frame">
             <PremiumPane
               key={source.key}
@@ -66,13 +75,14 @@ export function F1PlayerScreen() {
               onBack={close}
               exitLabel="Back to the race"
               elsewhere={F1_ELSEWHERE}
-              topActions={
-                sessionButton
-              }
+              topActions={windowed ? undefined : sessionButton}
             />
           </div>
         </div>
+        </>
       ) : (
+        <>
+        {windowed && <PlayerTitleBar title="Formula 1" subtitle={`${year}`} onBack={close} />}
         <div className="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
           {isError || !session || (season && !race) ? (
             <>
@@ -85,6 +95,7 @@ export function F1PlayerScreen() {
             <span className="player-spinner" aria-label="Loading" />
           )}
         </div>
+        </>
       )}
 
       <Sheet side="right" open={picking} onOpenChange={setPicking} title="Sessions" description={race ? `${race.name} ${year}` : undefined}>
