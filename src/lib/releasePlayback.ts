@@ -244,6 +244,32 @@ export function continuityRank(release: Pick<DebridRelease, 'info_hash' | 'name'
   return 2
 }
 
+/** 1080p or 4K. */
+export function isHdRelease(name: string): boolean {
+  const quality = parseTorrentQuality(name)
+  return quality === '1080p' || quality === '4K'
+}
+
+/**
+ * The 1080p floor: which of `releases` playback may put ahead of everything
+ * else by itself — HD copies that play here, aren't cinema recordings, and are
+ * in the wanted language as well as any copy is. While there's one, nothing
+ * under 1080p starts first, whatever the connection measured or the names say
+ * about the audio. A lower copy is the viewer's to pick from the Quality menu,
+ * or what plays when no HD one starts.
+ */
+export function hdFloor(
+  releases: DebridRelease[],
+  support: BrowserVideoSupport,
+  audioLang: AudioLanguage = DEFAULT_AUDIO_LANGUAGE,
+  audioBase: AudioLanguage = DEFAULT_AUDIO_LANGUAGE
+): (release: DebridRelease) => boolean {
+  const usable = (r: DebridRelease) => isBrowserPlayable(r.name, support) && !isTheatricalRip(r.name)
+  const language = (r: DebridRelease) => releaseLanguageRank(r, audioLang, audioBase)
+  const best = Math.min(...releases.filter(usable).map(language))
+  return (r) => isHdRelease(r.name) && usable(r) && language(r) <= best
+}
+
 /** Whether a release's file needs more than HEAVY_FILE_KBPS — false when that can't be told. */
 export function isHeavyRelease(release: DebridRelease, durationS: number | undefined): boolean {
   if (!durationS || !trustsFileSize(release)) return false

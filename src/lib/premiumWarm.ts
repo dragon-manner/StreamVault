@@ -20,7 +20,7 @@
  */
 
 import { parseTorrentQuality, playDebridRelease, type DebridPlayback, type DebridRelease } from './debridApi'
-import { detectBrowserVideoSupport, fitReleasesToConnection, rankReleasesForPlayback, type BrowserVideoSupport } from './releasePlayback'
+import { detectBrowserVideoSupport, fitReleasesToConnection, hdFloor, isHdRelease, rankReleasesForPlayback, type BrowserVideoSupport } from './releasePlayback'
 import { appConvertsAudio } from './localStream'
 import { estimateConnection, knownThroughput } from './connection'
 import { findPremiumReleases, type PremiumSearchTarget } from './premiumSearch'
@@ -38,6 +38,9 @@ import { lastReleaseFor, type LastRelease } from './lastRelease'
  * packs at the top.
  */
 export const MAX_AUTO_RELEASE_ATTEMPTS = 8
+
+/** HD copies not tagged as cached that are asked "instant?" ahead of the cached ones, when those are all under 1080p. */
+const HD_PROBES = 2
 
 export interface PlayPlan {
   /** Releases tagged as in Real-Debrid's cache, best first — the Quality menu's list. */
@@ -84,11 +87,21 @@ export function planPlayback(releases: DebridRelease[], opts: PlanOptions): Play
     audioBase: opts.audioBase,
     continueFrom: opts.continueFrom !== undefined ? opts.continueFrom : lastReleaseFor(releases.find((r) => r.imdb)?.imdb),
   })
-  /** Best first, as far as this connection can carry it — and the viewer's chosen quality before that. */
-  const fit = (list: DebridRelease[]) =>
-    preferQuality(fitReleasesToConnection(list, opts.kbps, opts.durationS, opts.support), opts.quality ?? 'auto', (r) =>
-      parseTorrentQuality(r.name)
-    )
+  const holdsFloor = hdFloor(ranked, opts.support, opts.audioLang, opts.audioBase)
+  /**
+   * Best first, as far as this connection can carry it — and the viewer's
+   * chosen quality before that. The copies at 1080p or better are ordered among
+   * themselves and go first: a slow line gets the lightest 1080p, not a 720p.
+   */
+  const quality = opts.quality ?? 'auto'
+  const resolutionOf = (r: DebridRelease) => parseTorrentQuality(r.name)
+  const order = (list: DebridRelease[]) =>
+    preferQuality(fitReleasesToConnection(list, opts.kbps, opts.durationS, opts.support), quality, resolutionOf)
+  const fit = (list: DebridRelease[]) => {
+    const ordered = [...order(list.filter(holdsFloor)), ...order(list.filter((r) => !holdsFloor(r)))]
+    // A viewer who asked for 4K gets a 4K copy, even one this device needs converted
+    return quality === '4K' ? preferQuality(ordered, quality, resolutionOf) : ordered
+  }
   // An uncached release needs live seeders, or it just sits in Real-Debrid's download queue forever
   const seeded = (r: DebridRelease) => parseInt(r.seeders, 10) > 0
   const uncached = fit(ranked.filter((r) => !r.cached && seeded(r)))
@@ -96,7 +109,13 @@ export function planPlayback(releases: DebridRelease[], opts: PlanOptions): Play
   const uncachedFallback = uncached.find((r) => !(r as { pack?: boolean }).pack) ?? null
 
   const instant = ranked.filter((r) => r.cached)
-  if (instant.length > 0) return { instant, queue: fit(instant), probing: false, uncachedFallback }
+  if (instant.length > 0) {
+    const queue = fit(instant)
+    // Every cached copy is under 1080p: the cache tags don't list all Real-Debrid
+    // has, so ask it about the best shared HD copies before settling for one
+    const hd = queue.some(holdsFloor) ? [] : uncached.filter(holdsFloor).slice(0, HD_PROBES)
+    return { instant, queue: [...hd, ...queue], probing: hd.length > 0, uncachedFallback }
+  }
 
   // Nothing says what's cached, but popular releases usually are: ask
   // Real-Debrid about the best few before downloading anything — and, for
@@ -258,6 +277,8 @@ export function hasWarmPlayback(release: Pick<DebridRelease, 'info_hash'>, file:
 export function preferWarmed(queue: DebridRelease[], file: WarmFileOptions): DebridRelease[] {
   const index = queue.slice(0, WARM_PREFERENCE_DEPTH).findIndex((r) => hasWarmPlayback(r, file))
   if (index <= 0) return queue
+  // Never at the price of the 1080p floor
+  if (isHdRelease(queue[0].name) && !isHdRelease(queue[index].name)) return queue
   return [queue[index], ...queue.slice(0, index), ...queue.slice(index + 1)]
 }
 

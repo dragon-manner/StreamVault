@@ -1,20 +1,20 @@
 /**
- * The viewer's preferred quality for Premium — 4K, 1080p, 720p, 480p, or
- * Auto (the best this connection and device carry, as before). Every player
+ * The viewer's preferred quality for Premium — 4K, 1080p, or Auto (the best
+ * this connection and device carry, 1080p or better: lib/releasePlayback's
+ * hdFloor). Nothing lower is offered as a standing choice; a lower copy of one
+ * film can still be picked in the Quality menu. Every player
  * starts a film in it when there's a copy (DebridPlayerPane, the TV's
  * player through it, and the title page's head start, which must pick
  * alike: lib/premiumWarm), and the Quality menu still switches the one
  * playing. Kept on the device: a TV may want 1080p where the laptop wants 4K.
  */
 
-export type QualityPreference = 'auto' | '4K' | '1080p' | '720p' | '480p'
+export type QualityPreference = 'auto' | '4K' | '1080p'
 
 export const QUALITY_CHOICES: { value: QualityPreference; label: string; detail: string }[] = [
-  { value: 'auto', label: 'Auto', detail: 'The best your connection and device play smoothly' },
+  { value: 'auto', label: 'Auto', detail: 'The best your connection and device play smoothly — 1080p or better' },
   { value: '4K', label: '4K', detail: 'Ultra HD, when there’s a copy — needs a fast connection' },
   { value: '1080p', label: '1080p', detail: 'Full HD' },
-  { value: '720p', label: '720p', detail: 'HD — less data' },
-  { value: '480p', label: '480p', detail: 'Least data' },
 ]
 
 /** Resolutions, best first, as parseTorrentQuality labels them. */

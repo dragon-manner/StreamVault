@@ -54,11 +54,52 @@ describe('planPlayback', () => {
     const hd = release('Film.2020.1080p.WEB-DL.x264.AAC', { cached: true })
     const small = release('Film.2020.720p.WEB-DL.x264.AAC', { cached: true })
     const auto = planPlayback([uhd, hd, small], opts)
-    const plan = planPlayback([uhd, hd, small], { ...opts, quality: '720p' })
-    expect(plan.queue[0].name).toBe(small.name)
+    const plan = planPlayback([uhd, hd, small], { ...opts, quality: '4K' })
+    expect(auto.queue[0].name).toBe(hd.name)
+    expect(plan.queue[0].name).toBe(uhd.name)
     expect(plan.instant.map((r) => r.name)).toEqual(auto.instant.map((r) => r.name))
-    // No copy in it: the nearest below
-    expect(planPlayback([uhd, hd], { ...opts, quality: '720p' }).queue[0].name).toBe(hd.name)
+    // No 1080p copy: 4K, never the 720p below it
+    const hevc = { ...opts, support: { hevc: true, av1: false }, quality: '1080p' as const }
+    expect(planPlayback([small, uhd], hevc).queue[0].name).toBe(uhd.name)
+  })
+})
+
+describe('the 1080p floor', () => {
+  const names = (releases: DebridRelease[]) => releases.map((r) => r.name)
+  const cached = (name: string, gb: number) => release(name, { cached: true, size: String(gb * GB) })
+  const heavy = cached('Film.2020.1080p.BluRay.x264.AAC', 8)
+  const light = cached('Film.2020.1080p.WEB-DL.x264.AAC', 4)
+  const small = cached('Film.2020.720p.WEB-DL.x264.AAC', 1)
+
+  it('gives a slow line the lightest 1080p, not a 720p', () => {
+    // 3 Mbit/s carries neither 1080p copy of a two-hour film (~4.8 and ~9.5 Mbit/s)
+    expect(names(planPlayback([heavy, small, light], { ...opts, kbps: 3000 }).queue)).toEqual(names([light, heavy, small]))
+  })
+
+  it('takes a 1080p that needs converting over a 720p that plays as it is', () => {
+    const dolby = cached('Film.2020.1080p.WEB-DL.DDP5.1.x264', 4)
+    expect(planPlayback([small, dolby], opts).queue[0].name).toBe(dolby.name)
+  })
+
+  it('asks about shared 1080p copies before settling for a cached 720p', () => {
+    const uncached = [1, 2, 3].map((n) => release(`Film.2020.1080p.WEB-DL.x264.AAC.v${n}`))
+    const plan = planPlayback([small, ...uncached], opts)
+    expect(plan.probing).toBe(true)
+    expect(names(plan.queue)).toEqual(names([uncached[0], uncached[1], small]))
+    expect(names(plan.instant)).toEqual([small.name])
+  })
+
+  it('plays what there is when there is no 1080p copy at all', () => {
+    const plan = planPlayback([small], opts)
+    expect(plan.probing).toBe(false)
+    expect(names(plan.queue)).toEqual([small.name])
+  })
+
+  it('keeps the wanted language ahead of the floor, and a cinema recording behind it', () => {
+    const hindi = cached('Film.2020.1080p.WEB-DL.Hindi.x264.AAC', 4)
+    expect(planPlayback([hindi, small], opts).queue[0].name).toBe(small.name)
+    const cam = cached('Film.2020.1080p.HDCAM.x264.AAC', 2)
+    expect(planPlayback([cam, small], opts).queue[0].name).toBe(small.name)
   })
 })
 
