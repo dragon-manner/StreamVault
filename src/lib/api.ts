@@ -507,7 +507,29 @@ export type ContinueWatchingItem = {
   server?: string
 }
 
+/** Progress saves still on their way: a list read before they land would be the old one. */
+let progressSaves: Promise<unknown> = Promise.resolve()
+/** The longest a read of the list waits for them (a server waking up can take a while). */
+const SAVE_WAIT_MS = 10_000
+
+/**
+ * Have later reads of Continue Watching wait for `save`. Give it the whole save,
+ * the token lookup included, as soon as it starts: the screen it leaves for
+ * reads the list at once.
+ */
+export function trackProgressSave<T>(save: Promise<T>): Promise<T> {
+  progressSaves = Promise.allSettled([progressSaves, save])
+  return save
+}
+
+async function progressSaved(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([progressSaves, new Promise((resolve) => (timer = setTimeout(resolve, SAVE_WAIT_MS)))])
+  clearTimeout(timer)
+}
+
 export async function fetchContinueWatching(token: string): Promise<ContinueWatchingItem[]> {
+  await progressSaved()
   const res = await fetch(`${API_BASE}/continue-watching`, {
     headers: { Authorization: `Bearer ${token}` },
   })

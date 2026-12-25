@@ -6,7 +6,7 @@ import type { ReleaseControls } from '@/components/player/DebridPlayerPane'
 import { PremiumPane } from '@/components/player/PremiumPane'
 import { EmbedBrightness } from '@/components/player/EmbedBrightness'
 import { usePlayerBrightness } from '@/hooks/usePlayerBrightness'
-import { fetchTVSeasons, buildEmbedUrl, logRecommendationInteraction, updateContinueWatching, saveGuestProgress, isAdminAuthenticated } from '@/lib/api'
+import { fetchTVSeasons, buildEmbedUrl, logRecommendationInteraction, updateContinueWatching, saveGuestProgress, trackProgressSave, isAdminAuthenticated } from '@/lib/api'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useFavorites } from '@/context/FavoritesContext'
@@ -205,8 +205,7 @@ export function MovieDetailModal({
           // Do NOT pass authorizationParams: { audience } here — that forces a
           // silent-auth iframe round-trip which can fail in restricted browsers,
           // resulting in progress never being saved. Auth0 serves a cached token.
-          const token = await getAccessTokenSilently()
-          await updateContinueWatching(token, item)
+          await trackProgressSave(getAccessTokenSilently().then((token) => updateContinueWatching(token, item)))
         } else {
           saveGuestProgress(item)
         }

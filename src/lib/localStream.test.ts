@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { ConvertedPrefetch } from './localStream'
+import { ConvertedFeed, ConvertedPrefetch } from './localStream'
 
 /** A response body the test feeds chunk by chunk, counting how often it's read. */
 function controlledBody() {
@@ -117,5 +117,80 @@ describe('ConvertedPrefetch', () => {
     const taken = await pre.take()
     expect(await taken?.read()).toEqual({ done: false, value: new Uint8Array([1]) })
     expect(taken!.read()).rejects.toThrow('gone')
+  })
+})
+
+/**
+ * Enough of a video element and MediaSource for a converted stream. As in the
+ * browser, with the film's length unknown a jump made before any of it is
+ * loaded goes nowhere.
+ */
+function fakePlayer() {
+  const ranges: Array<[number, number]> = []
+  let time = 0
+  const video = Object.assign(new EventTarget(), {
+    src: '',
+    buffered: {
+      get length() {
+        return ranges.length
+      },
+      start: (i: number) => ranges[i][0],
+      end: (i: number) => ranges[i][1],
+    },
+  }) as unknown as HTMLVideoElement
+  Object.defineProperty(video, 'currentTime', {
+    get: () => time,
+    set: (to: number) => {
+      if (ranges.length) time = to
+    },
+  })
+  const sourceBuffer = {
+    updating: false,
+    timestampOffset: 0,
+    abort: () => {},
+    remove: () => {},
+    addEventListener: () => {},
+    appendBuffer: () => {
+      ranges[0] = [sourceBuffer.timestampOffset, sourceBuffer.timestampOffset + 30]
+    },
+  }
+  class FakeMediaSource {
+    readyState = 'open'
+    duration = NaN
+    addEventListener(_type: string, listener: () => void) {
+      queueMicrotask(listener)
+    }
+    addSourceBuffer() {
+      return sourceBuffer
+    }
+    endOfStream() {
+      this.readyState = 'ended'
+    }
+  }
+  return { video, FakeMediaSource }
+}
+
+describe('ConvertedFeed', () => {
+  const real = { fetch: globalThis.fetch, ms: globalThis.MediaSource, create: URL.createObjectURL, revoke: URL.revokeObjectURL }
+  afterEach(() => {
+    globalThis.fetch = real.fetch
+    globalThis.MediaSource = real.ms
+    URL.createObjectURL = real.create
+    URL.revokeObjectURL = real.revoke
+  })
+
+  it('resumes where the viewer stopped when the film’s length is unknown', async () => {
+    const { video, FakeMediaSource } = fakePlayer()
+    globalThis.MediaSource = FakeMediaSource as unknown as typeof MediaSource
+    URL.createObjectURL = () => 'blob:test'
+    URL.revokeObjectURL = () => {}
+    // The app starts at the keyframe just before what was asked for
+    globalThis.fetch = (async () =>
+      new Response(new Uint8Array([1, 2, 3]), { headers: { 'X-Start-Time': '1798.5' } })) as unknown as typeof fetch
+
+    const feed = new ConvertedFeed(video, { url: 'https://stream-vault.site/sv/rd/abc', duration: 0, videoCodec: 'h264', onFatal: () => {} })
+    await feed.start(1800)
+    expect(video.currentTime).toBe(1800)
+    feed.destroy()
   })
 })

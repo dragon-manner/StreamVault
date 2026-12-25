@@ -468,6 +468,8 @@ export class ConvertedFeed {
       sb.timestampOffset = startTime !== null && Number.isFinite(startTime) && startTime >= 0 ? startTime : at
       this.runBytes = 0
       this.runFrom = sb.timestampOffset
+      // With the film's length unknown, the jump made above had nowhere to go: it's made once the film is there
+      let toPlace = !keepPlayhead && at >= 1
       for (;;) {
         while (live() && this.loadedUntil() - this.video.currentTime > this.aheadLimit()) await sleep(WAIT_STEP_MS)
         const { done, value } = await reader.read()
@@ -480,6 +482,11 @@ export class ConvertedFeed {
           await this.dropBehind()
           await this.append(value, live)
           this.runBytes += value.byteLength
+          const target = Math.max(at, this.runFrom)
+          if (toPlace && live() && this.covers(target)) {
+            toPlace = false
+            if (this.video.currentTime < 0.5) this.video.currentTime = target
+          }
         }
       }
       // The end of the film: without this the element waits for more at the last frame.

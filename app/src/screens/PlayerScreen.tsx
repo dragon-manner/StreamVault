@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, m } from 'framer-motion'
 import { ChevronDown, ChevronLeft, ListVideo, Maximize, Minimize, Server, SkipForward, X, Zap } from 'lucide-react'
 import { CONFIG, DEBRID_SERVER_ID, LEGACY_TORBOX_SERVER_ID, type Media } from '@/lib/config'
-import { buildEmbedUrl, logRecommendationInteraction, saveGuestProgress, updateContinueWatching } from '@/lib/api'
+import { buildEmbedUrl, logRecommendationInteraction, saveGuestProgress, trackProgressSave, updateContinueWatching } from '@/lib/api'
 import { deriveMediaDisplay } from '@/lib/mediaDisplay'
 import { nextEpisode } from '@/lib/episodeNavigation'
 import { cn, genreIdsOf } from '@/lib/utils'
@@ -173,14 +173,19 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
 
   // ── Progress, as the website keeps it ──────────────────────────────────────
   const saveProgress = useCallback(
-    async (s: number, e: number, progress: number) => {
+    (s: number, e: number, progress: number) => {
       const item = { tmdbId: media.id, mediaType: kind, season: kind === 'tv' ? s : undefined, episode: kind === 'tv' ? e : undefined, progress, server }
-      try {
-        if (isAuthenticated) await updateContinueWatching(await getAccessTokenSilently(), item)
-        else saveGuestProgress(item)
-      } catch {
-        /* progress is best-effort */
-      }
+      // Tracked, so the screen this one leaves for reads the list after the save, not before it
+      return trackProgressSave(
+        (async () => {
+          try {
+            if (isAuthenticated) await updateContinueWatching(await getAccessTokenSilently(), item)
+            else saveGuestProgress(item)
+          } catch {
+            /* progress is best-effort */
+          }
+        })()
+      )
     },
     [media.id, kind, server, isAuthenticated, getAccessTokenSilently]
   )
