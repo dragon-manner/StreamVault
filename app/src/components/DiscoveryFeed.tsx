@@ -4,6 +4,7 @@ import { useAuth0 } from '@auth0/auth0-react'
 import type { Media } from '@/lib/config'
 import { fetchContinueWatching, getGuestProgress } from '@/lib/api'
 import { useFavorites } from '@/context/FavoritesContext'
+import { loadRow, rowQueryOptions } from '@app/lib/catalogRequests'
 import { detailsQuery } from '@app/lib/useTitle'
 import { discoveryFeed, loadFeedRow, type FeedRowSpec, type TasteTitle } from '@app/lib/discoveryFeed'
 import { PosterRow, WideRow } from './media'
@@ -92,12 +93,14 @@ export function DiscoveryFeed({ exclude, excludeTitles }: { exclude: ReadonlySet
   const specs = useMemo(() => (feed ?? []).slice(0, count), [feed, count])
   const rows = useQueries({
     queries: specs.map((spec) => ({
+      ...rowQueryOptions,
       queryKey: ['app-feed', spec.key],
-      queryFn: () => loadFeedRow(spec),
+      queryFn: () => loadRow(() => loadFeedRow(spec)),
       staleTime: FEED_STALE_MS,
     })),
   })
-  const settled = rows.every((r) => !r.isLoading)
+  // A row that got no answer isn't settled: asking for the next ones would only be refused as well
+  const settled = rows.every((r) => !r.isLoading && !r.isError)
 
   // Near the bottom with everything asked for in: the next few rows. Rows
   // that come back with nothing new leave the bottom in view, so this runs

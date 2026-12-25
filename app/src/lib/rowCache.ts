@@ -49,7 +49,7 @@ export function persistRowCache(client: QueryClient): void {
     timer = undefined
     const rows = client
       .getQueryCache()
-      .findAll({ predicate: (q) => isRow(q.queryKey) && q.state.status === 'success' && Array.isArray(q.state.data) })
+      .findAll({ predicate: (q) => isRow(q.queryKey) && q.state.status === 'success' && Array.isArray(q.state.data) && q.state.data.length > 0 })
       .map((q) => ({ key: q.queryKey as unknown[], data: q.state.data, at: q.state.dataUpdatedAt }))
     try {
       const json = JSON.stringify({ v: VERSION, rows } satisfies Saved)

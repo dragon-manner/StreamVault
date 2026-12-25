@@ -1,33 +1,64 @@
 import { memo, useMemo, useRef, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { CloudOff } from 'lucide-react'
 import { useAuth0 } from '@auth0/auth0-react'
 import type { Media, MediaMode } from '@/lib/config'
 import type { RecoSection } from '@/lib/api'
 import { useRecommendations } from '@/hooks/useRecommendations'
+import { loadRow, rowQueryOptions } from '@app/lib/catalogRequests'
 import { rowsFor, recoToMedia, type RowSpec } from '@app/lib/catalog'
 import { ComingSoonRow, PosterRow, TopTenRow, WideRow } from '@app/components/media'
 import { HeroCarousel } from '@app/components/HeroCarousel'
 import { ContinueWatchingRow } from '@app/components/ContinueWatchingRow'
 import { MyListRow } from '@app/components/MyListRow'
 import { TasteSetup } from '@app/components/TasteSetup'
+import { Button, EmptyState } from '@app/components/kit'
 import { useStagedCount } from '@app/lib/hooks'
 import { CategoryHeader } from '@app/components/CategoryHeader'
 import { DiscoveryFeed } from '@app/components/DiscoveryFeed'
 
-const ROW_STALE_MS = 30 * 60 * 1000
+/** As long as the backend keeps a list (2 h): asked sooner, it would give the same one. */
+const ROW_STALE_MS = 2 * 60 * 60 * 1000
 
 export function HomeScreen({ mode }: { mode: MediaMode }) {
   const rows = useMemo(() => rowsFor(mode), [mode])
   const heroRow = rows[0]
-  const { data: heroItems } = useQuery({
+  const { data: heroItems, isError, isFetching, refetch } = useQuery({
+    ...rowQueryOptions,
     queryKey: ['app-row', mode, heroRow.key],
-    queryFn: heroRow.load,
+    queryFn: () => loadRow(heroRow.load),
     staleTime: ROW_STALE_MS,
     // Rows kept from the last launch (lib/rowCache) are stale: refresh them as they show
     refetchOnMount: true,
   })
   const featured = useHeldTitles(mode, useMemo(() => rotateDaily(heroItems ?? []), [heroItems]))
   const shown = useStagedCount(rows.length)
+  const queryClient = useQueryClient()
+
+  // Nothing from last time to show either: say so, rather than a screen of nothing
+  if (isError && !heroItems?.length) {
+    const tryAgain = () => {
+      void refetch()
+      void queryClient.refetchQueries({ queryKey: ['app-row', mode], predicate: (q) => q.state.status === 'error' })
+    }
+    return (
+      <div className="pb-tabbar">
+        <CategoryHeader active={mode} />
+        <div className="pt-[calc(var(--sat)+18vh)]">
+          <EmptyState
+            icon={<CloudOff />}
+            title="Can’t load this right now"
+            text="StreamVault isn’t answering. It tries again by itself every minute."
+            action={
+              <Button onClick={tryAgain} disabled={isFetching} data-tv-autofocus>
+                {isFetching ? 'Trying…' : 'Try Again'}
+              </Button>
+            }
+          />
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="pb-tabbar">
@@ -71,8 +102,9 @@ function useHeldTitles(mode: MediaMode, items: Media[]): Media[] {
  */
 const CatalogRow = memo(function CatalogRow({ mode, spec, deferred = false }: { mode: MediaMode; spec: RowSpec; deferred?: boolean }) {
   const query = useQuery({
+    ...rowQueryOptions,
     queryKey: ['app-row', mode, spec.key],
-    queryFn: spec.load,
+    queryFn: () => loadRow(spec.load),
     staleTime: ROW_STALE_MS,
     refetchOnMount: true,
   })

@@ -3,13 +3,14 @@ import { m } from 'framer-motion'
 import { EASE_OUT } from '@app/lib/motion'
 import { fetchTrending } from '@/lib/api'
 import { updateSettings } from '@app/lib/settings'
+import { loadRow } from '@app/lib/catalogRequests'
 import { tmdbImg } from '@app/components/media'
 import { LogoMark } from '@app/components/Logo'
 import { Button } from '@app/components/kit'
 
 export function Welcome() {
   // A wall of this week's posters behind the welcome
-  const { data } = useQuery({ queryKey: ['app-row', 'home', 'top'], queryFn: () => fetchTrending('home'), staleTime: 30 * 60 * 1000 })
+  const { data } = useQuery({ queryKey: ['app-row', 'home', 'top'], queryFn: () => loadRow(() => fetchTrending('home')), staleTime: 30 * 60 * 1000 })
   const posters = (data ?? []).filter((m) => m.poster_path).slice(0, 18)
   // Columns of this week's posters drifting past at different speeds
   const columns = [0, 1, 2, 3, 4].map((c) => posters.filter((_, i) => i % 5 === c))

@@ -5,6 +5,7 @@ import { AnimatePresence, m } from 'framer-motion'
 import { ChevronRight, Loader2, Search, X } from 'lucide-react'
 import { fetchTrending, searchMedia, type SearchEntity } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { loadRow } from '@app/lib/catalogRequests'
 import { FadeImg, PosterGrid, PosterGridSkeleton, TitleLink, kindOf, titleOf, tmdbImg, yearOf } from '@app/components/media'
 import { EmptyState, NavBar, SegmentedControl } from '@app/components/kit'
 import { GenreTiles } from '@app/components/GenreTiles'
@@ -68,7 +69,7 @@ export function SearchScreen() {
     () => (kindFilter === 'all' ? results ?? [] : (results ?? []).filter((m) => kindOf(m) === kindFilter)),
     [results, kindFilter]
   )
-  const { data: trending } = useQuery({ queryKey: ['app-row', 'home', 'top'], queryFn: () => fetchTrending('home'), staleTime: 30 * 60 * 1000 })
+  const { data: trending } = useQuery({ queryKey: ['app-row', 'home', 'top'], queryFn: () => loadRow(() => fetchTrending('home')), staleTime: 30 * 60 * 1000 })
   const searching = debounced.length >= 2
 
   return (

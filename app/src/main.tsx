@@ -14,10 +14,12 @@ import { startTvMode } from '@app/tv/tvRemote'
 import { registerNativePlayer } from '@app/native/nativePlayer'
 import { registerScreenBrightness } from '@app/native/brightness'
 import { fitTabletLayout } from '@app/native/tabletLayout'
+import { batchCatalogRequests } from '@app/lib/catalogRequests'
 import { persistRowCache, restoreRowCache } from '@app/lib/rowCache'
 import './app.css'
 
 markAppRequests()
+batchCatalogRequests()
 // Home opens on last launch's catalog rows while fresh ones load (lib/rowCache)
 restoreRowCache(queryClient)
 persistRowCache(queryClient)
