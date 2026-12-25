@@ -8,6 +8,8 @@ import { globalTrie } from '../cinematch/search/trieAutocomplete'
 import { withTmdbRateLimit } from '../services/tmdbLimiter'
 import { TMDB_BASE_URL } from '../lib/tmdbBase'
 import { tmdbFetch } from '../lib/tmdbFetch'
+import { answerRows, MAX_ROWS, rowPaths, type ListAnswer, type ListRequest } from '../lib/catalogRows'
+import { rowsRateLimiter } from '../cybersecurity'
 
 const router = Router()
 
@@ -192,22 +194,29 @@ async function fetchTMDB(endpoint: string, retries = 3): Promise<unknown> {
  * GET /tmdb/discover/:mediaType
  * Fetch popular media (movies/tv)
  */
-router.get('/discover/:mediaType', async (req: Request, res: Response) => {
-  const { mediaType } = req.params
+router.get('/discover/:mediaType', async (req: Request, res: Response) => sendList(res, await discoverList(req.params.mediaType, req.query)))
 
-  if (mediaType !== 'movie' && mediaType !== 'tv') {
-    return res.status(400).json({ error: 'Invalid media type' })
-  }
+type ListQuery = Record<string, unknown>
 
-  const page = parsePage(req.query.page)
-  if (page === null) {
-    return res.status(400).json({ error: 'page must be an integer between 1 and 500' })
+/** A catalogue list as its own response. */
+function sendList(res: Response, { status, body, cache: cacheControl }: ListAnswer) {
+  if (cacheControl) {
+    res.setHeader('Cache-Control', cacheControl)
+    res.setHeader('Vary', 'Accept-Encoding')
   }
+  res.status(status).json(body)
+}
 
-  const sortBy = String(req.query.sort_by ?? DEFAULT_SORT_BY)
-  if (!ALLOWED_SORT_BY.has(sortBy)) {
-    return res.status(400).json({ error: 'Unsupported sort_by value' })
-  }
+const refuse = (status: number, error: string): ListAnswer => ({ status, body: { error } })
+
+async function discoverList(mediaType: unknown, query: ListQuery): Promise<ListAnswer> {
+  if (mediaType !== 'movie' && mediaType !== 'tv') return refuse(400, 'Invalid media type')
+
+  const page = parsePage(query.page)
+  if (page === null) return refuse(400, 'page must be an integer between 1 and 500')
+
+  const sortBy = String(query.sort_by ?? DEFAULT_SORT_BY)
+  if (!ALLOWED_SORT_BY.has(sortBy)) return refuse(400, 'Unsupported sort_by value')
 
   try {
     // URLSearchParams encodes every value, so a caller can't smuggle extra
@@ -215,56 +224,50 @@ router.get('/discover/:mediaType', async (req: Request, res: Response) => {
     // these fields, nor mint unbounded distinct cache keys.
     const params = new URLSearchParams({ sort_by: sortBy, page: String(page) })
 
-    const watchProviders = firstString(req.query.with_watch_providers)
+    const watchProviders = firstString(query.with_watch_providers)
     if (watchProviders) {
       params.set('with_watch_providers', watchProviders)
-      params.set('watch_region', firstString(req.query.watch_region) || 'IN')
+      params.set('watch_region', firstString(query.watch_region) || 'IN')
     }
 
     // Forward additional filters — each checked against the shape TMDB
     // expects, so a caller can't mint unbounded distinct cache keys.
     for (const [param, shape] of DISCOVER_FILTERS) {
-      const value = firstString(req.query[param])
+      const value = firstString(query[param])
       if (!value) continue
-      if (!shape.test(value)) {
-        return res.status(400).json({ error: `Invalid ${param}` })
-      }
+      if (!shape.test(value)) return refuse(400, `Invalid ${param}`)
       params.set(param, value)
     }
     // Monetization ("flatrate") needs a region even without a provider list
     if (params.has('with_watch_monetization_types') && !params.has('watch_region')) {
-      const region = firstString(req.query.watch_region)
+      const region = firstString(query.watch_region)
       if (region && COUNTRY.test(region)) params.set('watch_region', region)
     }
 
     const data = await fetchTMDB(`/discover/${mediaType}?${params.toString()}`)
     // Stale-while-revalidate: serve cached version instantly, update in background
     // 1hr browser cache, 6hr stale window — CDN can serve without hitting backend
-    res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=21600')
-    res.setHeader('Vary', 'Accept-Encoding')
-    res.json(data)
+    return { status: 200, body: data, cache: 'public, max-age=3600, stale-while-revalidate=21600' }
   } catch (_error) {
-    res.status(500).json({ error: 'Failed to fetch popular media' })
+    return refuse(500, 'Failed to fetch popular media')
   }
-})
+}
 
 /**
  * GET /tmdb/trending/:mediaType
  * Fetch trending media
  */
-router.get('/trending/:mediaType', async (req: Request, res: Response) => {
-  const { mediaType } = req.params
+router.get('/trending/:mediaType', async (req: Request, res: Response) => sendList(res, await trendingList(req.params.mediaType, req.query)))
 
-  if (mediaType !== 'movie' && mediaType !== 'tv') {
-    return res.status(400).json({ error: 'Invalid media type' })
-  }
+async function trendingList(mediaType: unknown, query: ListQuery): Promise<ListAnswer> {
+  if (mediaType !== 'movie' && mediaType !== 'tv') return refuse(400, 'Invalid media type')
 
   // `?genre=99`: this week's trending titles in one genre. A genre like
   // documentaries has one or two titles on a page of 20, so the first
   // TRENDING_GENRE_PAGES pages are read (each cached like any other).
-  const genreParam = firstString(req.query.genre)
+  const genreParam = firstString(query.genre)
   if (genreParam !== undefined) {
-    if (!/^\d{1,5}$/.test(genreParam)) return res.status(400).json({ error: 'Invalid genre' })
+    if (!/^\d{1,5}$/.test(genreParam)) return refuse(400, 'Invalid genre')
     const genre = Number(genreParam)
     try {
       const pages = await Promise.allSettled(
@@ -274,23 +277,33 @@ router.get('/trending/:mediaType', async (req: Request, res: Response) => {
       const results = pages
         .flatMap((p) => (p.status === 'fulfilled' ? ((p.value as { results?: Array<{ id: number; genre_ids?: number[] }> }).results ?? []) : []))
         .filter((r) => r.genre_ids?.includes(genre) && !seen.has(r.id) && seen.add(r.id))
-      res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=43200')
-      res.setHeader('Vary', 'Accept-Encoding')
-      return res.json({ page: 1, results, total_pages: 1, total_results: results.length })
+      return { status: 200, body: { page: 1, results, total_pages: 1, total_results: results.length }, cache: 'public, max-age=3600, stale-while-revalidate=43200' }
     } catch (_error) {
-      return res.status(500).json({ error: 'Failed to fetch trending media' })
+      return refuse(500, 'Failed to fetch trending media')
     }
   }
 
   try {
     const data = await fetchTMDB(`/trending/${mediaType}/week`)
-    // Trending: longer stale window — weekly data doesn't change fast
-    res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=43200') // 1hr cache, 12hr stale
-    res.setHeader('Vary', 'Accept-Encoding')
-    res.json(data)
+    // Trending: longer stale window — weekly data doesn't change fast (1hr cache, 12hr stale)
+    return { status: 200, body: data, cache: 'public, max-age=3600, stale-while-revalidate=43200' }
   } catch (_error) {
-    res.status(500).json({ error: 'Failed to fetch trending media' })
+    return refuse(500, 'Failed to fetch trending media')
   }
+}
+
+const listFor = (request: ListRequest): Promise<ListAnswer> =>
+  request.list === 'top10' ? top10List(request.country, request.category) : request.list === 'trending' ? trendingList(request.mediaType, request.query) : discoverList(request.mediaType, request.query)
+
+/**
+ * GET /tmdb/rows?r=/discover/movie?…&r=/trending/tv
+ * Several of the lists above and below (discover, trending, top10) at once: see lib/catalogRows.
+ */
+router.get('/rows', rowsRateLimiter, async (req: Request, res: Response) => {
+  const paths = rowPaths(req.query.r)
+  if (!paths) return res.status(400).json({ error: `r must name 1 to ${MAX_ROWS} lists` })
+  const { rows, cache: cacheControl } = await answerRows(paths, listFor)
+  sendList(res, { status: 200, body: { rows }, cache: cacheControl })
 })
 
 /**
@@ -424,21 +437,21 @@ export function mergeSearchResults(
  * GET /tmdb/top10/:country/:category
  * This week's Netflix Top 10 for a country, matched to TMDB titles.
  */
-router.get('/top10/:country/:category', async (req: Request, res: Response) => {
-  const country = String(req.params.country).toUpperCase()
-  const category = req.params.category
-  if (!COUNTRY.test(country)) return res.status(400).json({ error: 'country must be a two-letter code' })
-  if (category !== 'tv' && category !== 'movie') return res.status(400).json({ error: 'category must be tv or movie' })
+router.get('/top10/:country/:category', async (req: Request, res: Response) => sendList(res, await top10List(req.params.country, req.params.category)))
+
+async function top10List(countryCode: unknown, category: unknown): Promise<ListAnswer> {
+  const country = String(countryCode).toUpperCase()
+  if (!COUNTRY.test(country)) return refuse(400, 'country must be a two-letter code')
+  if (category !== 'tv' && category !== 'movie') return refuse(400, 'category must be tv or movie')
   try {
     const top = await getNetflixTop10(country, category, (endpoint) => fetchTMDB(endpoint))
-    if (!top) return res.status(404).json({ error: 'No Top 10 for that country' })
-    res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=43200')
-    res.json(top)
+    if (!top) return refuse(404, 'No Top 10 for that country')
+    return { status: 200, body: top, cache: 'public, max-age=3600, stale-while-revalidate=43200' }
   } catch (error: unknown) {
     logger.error('Top 10 fetch failed', { error: error instanceof Error ? error.message : String(error), country, category })
-    res.status(502).json({ error: 'Top 10 unavailable' })
+    return refuse(502, 'Top 10 unavailable')
   }
-})
+}
 
 /**
  * GET /tmdb/search/:mediaType

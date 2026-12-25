@@ -37,5 +37,6 @@ export {
   apiRateLimiter,
   strictRateLimiter,
   authRateLimiter,
-  downloadRateLimiter
+  downloadRateLimiter,
+  rowsRateLimiter
 } from './rateLimiter'

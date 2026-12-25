@@ -129,4 +129,17 @@ export const warmRateLimiter = rateLimit({
   validate: { trustProxy: false },
 })
 
+/**
+ * Limiter for GET /tmdb/rows, on top of the general one: each request is up
+ * to 8 lists (lib/catalogRows). A long evening of browsing is 30 or 40.
+ */
+export const rowsRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests', retryAfter: '15 minutes' },
+  validate: { trustProxy: false },
+})
+
 export default apiRateLimiter
