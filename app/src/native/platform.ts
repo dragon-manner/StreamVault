@@ -91,6 +91,8 @@ export interface DesktopBridge {
   onWindowState?(callback: (state: WindowState) => void): () => void
   /** Keys the shell sees even while an embedded player's frame has focus (Escape). */
   onKey?(callback: (key: string) => void): () => void
+  /** An address of the app's own that relays to the viewer's Jellyfin or Plex server (electron/homeServer.cjs). Missing on shells older than it. */
+  homeOpen?(address: string): Promise<{ url: string }>
   /** Premium through the app (electron/rdStream.cjs). Missing on shells older than it. */
   rdCaps?(): Promise<{ canConvert: boolean }>
   rdOpen?(request: LocalStreamRequest): Promise<OpenedStream>
@@ -168,7 +170,7 @@ export async function detectTv(): Promise<boolean> {
   return isTv
 }
 
-export const APP_VERSION = __APP_VERSION__
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'
 
 /** The site's address — also the origin both shells serve the app from. */
 export const SITE_URL = 'https://stream-vault.site'

@@ -27,6 +27,7 @@ const { Readable } = require('node:stream')
 const { pipeline } = require('node:stream/promises')
 const { createRdStreams, isRealDebridDownload } = require('./rdStream.cjs')
 const { createBrowserSignIn, isAuthorizeUrl } = require('./browserSignIn.cjs')
+const { createHomeServers } = require('./homeServer.cjs')
 
 const SITE_HOST = 'stream-vault.site'
 const SITE_ORIGIN = `https://${SITE_HOST}`
@@ -93,6 +94,8 @@ const rdStreams = createRdStreams({
   // Tests point the player at a stand-in server (SV_RD_ALLOW=<its address prefix>); the app only ever relays Real-Debrid.
   allowUrl: (url) => isRealDebridDownload(url) || (!!process.env.SV_RD_ALLOW && url.startsWith(process.env.SV_RD_ALLOW)),
 })
+/** The viewer's own Jellyfin / Plex servers, relayed to the page (homeServer.cjs). */
+const homeServers = createHomeServers({ siteOrigin: SITE_ORIGIN, log: (message) => console.warn(message) })
 const userData = () => app.getPath('userData')
 const downloadsDir = () => path.join(app.getPath('videos') || app.getPath('downloads'), 'StreamVault')
 
@@ -183,6 +186,7 @@ function sendFileRange(req, res, filePath) {
 function startServer(tls) {
   const server = https.createServer({ key: tls.key, cert: tls.cert }, (req, res) => {
     const url = new URL(req.url || '/', SITE_ORIGIN)
+    if (homeServers.handle(req, res)) return
     if (rdStreams.handle(req, res, url)) return
     const offline = /^\/_offline\/([a-f0-9]{32})$/.exec(url.pathname)
     if (offline) {
@@ -473,6 +477,12 @@ function registerIpc() {
     const token = crypto.randomBytes(16).toString('hex')
     servedFiles.set(token, filePath)
     return { url: `${SITE_ORIGIN}/_offline/${token}` }
+  })
+
+  // A home server's address on our own (homeServer.cjs) — for the app's page only, never a frame inside it
+  ipcMain.handle('sv:home-open', (e, address) => {
+    if (!e.senderFrame || e.senderFrame.parent) throw new Error('Not allowed.')
+    return homeServers.open(address)
   })
 
   // Premium through the app (rdStream.cjs, src/lib/localStream.ts)

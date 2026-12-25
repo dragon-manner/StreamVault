@@ -688,3 +688,8 @@ textarea {
 .sv-tv kbd {
   display: none;
 }
+
+/* Tabbing to a card brings it into view clear of the fixed bars, not under them */
+html {
+  scroll-padding-block: calc(var(--topbar-h) + 16px) 88px;
+}

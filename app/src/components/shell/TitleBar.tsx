@@ -19,12 +19,14 @@ const LINKS: { to: string; label: string; short?: string }[] = [
   { to: '/tv', label: 'TV Shows' },
   { to: '/anime', label: 'Anime' },
   { to: '/documentaries', label: 'Documentaries', short: 'Docs' },
+  { to: '/library', label: 'Library' },
   { to: '/f1', label: 'F1' },
   { to: '/my-list', label: 'My List' },
 ]
 
 /** A link's section is on screen: the F1 link stays lit on a race and its sessions. */
 function isCurrent(to: string, pathname: string): boolean {
+  if (to === '/library') return pathname === to || pathname.startsWith('/library/')
   return to === '/f1' ? pathname === '/f1' || pathname.startsWith('/f1/') : pathname === to
 }
 

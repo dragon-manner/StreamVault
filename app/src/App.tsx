@@ -42,6 +42,9 @@ const screens = {
   person: () => import('@app/screens/PersonScreen').then((m) => ({ default: m.PersonScreen })),
   collection: () => import('@app/screens/CollectionScreen').then((m) => ({ default: m.CollectionScreen })),
   browse: () => import('@app/screens/BrowseScreen').then((m) => ({ default: m.BrowseScreen })),
+  library: () => import('@app/screens/LibraryScreen').then((m) => ({ default: m.LibraryScreen })),
+  libraryTitle: () => import('@app/screens/LibraryTitleScreen').then((m) => ({ default: m.LibraryTitleScreen })),
+  libraryPlayer: () => import('@app/screens/LibraryPlayerScreen').then((m) => ({ default: m.LibraryPlayerScreen })),
   tvSignIn: () => import('@app/tv/TvSignInScreen').then((m) => ({ default: m.TvSignInScreen })),
   surprise: () => import('@app/components/SurpriseSheet').then((m) => ({ default: m.SurpriseSheet })),
 }
@@ -60,6 +63,9 @@ const F1PlayerScreen = lazy(screens.f1Player)
 const PersonScreen = lazy(screens.person)
 const CollectionScreen = lazy(screens.collection)
 const BrowseScreen = lazy(screens.browse)
+const LibraryScreen = lazy(screens.library)
+const LibraryTitleScreen = lazy(screens.libraryTitle)
+const LibraryPlayerScreen = lazy(screens.libraryPlayer)
 const TvSignInScreen = lazy(screens.tvSignIn)
 const SurpriseSheet = lazy(screens.surprise)
 
@@ -137,6 +143,9 @@ export function App() {
                 <Route path="/person/:id" element={<PersonScreen />} />
                 <Route path="/collection/:id" element={<CollectionScreen />} />
                 <Route path="/browse/:slug" element={<BrowseScreen />} />
+                <Route path="/library" element={<LibraryScreen />} />
+                <Route path="/library/:source/:id" element={<LibraryTitleScreen />} />
+                <Route path="/watch/library/:source/:id" element={<LibraryPlayerScreen />} />
                 <Route path="/watch/:type/:id" element={<PlayerScreen />} />
                 <Route path="/f1" element={<F1Screen />} />
                 <Route path="/f1/:year/:round" element={<F1RaceScreen />} />
