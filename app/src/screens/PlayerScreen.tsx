@@ -28,7 +28,7 @@ import { ServerList, serverName, useServerOptions } from '@app/components/Server
 import { Sheet } from '@app/components/Sheet'
 import { PlayerTitleBar, useWindowedDesktop } from '@app/components/shell/PlayerTitleBar'
 import { SegmentedControl } from '@app/components/kit'
-import { CONTINUE_WATCHING_KEY } from '@app/components/ContinueWatchingRow'
+import { CONTINUE_WATCHING_KEY, useLastWatched } from '@app/components/ContinueWatchingRow'
 import { titlePath, tmdbImg } from '@app/components/media'
 import { setNativePlaybackContext } from '@app/native/nativePlayer'
 
@@ -172,9 +172,12 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   }, [media, kind, season, episode, server])
 
   // ── Progress, as the website keeps it ──────────────────────────────────────
+  // Read at the time of saving: a change of server must not restart the episode's clock below
+  const serverRef = useRef(server)
+  serverRef.current = server
   const saveProgress = useCallback(
     (s: number, e: number, progress: number) => {
-      const item = { tmdbId: media.id, mediaType: kind, season: kind === 'tv' ? s : undefined, episode: kind === 'tv' ? e : undefined, progress, server }
+      const item = { tmdbId: media.id, mediaType: kind, season: kind === 'tv' ? s : undefined, episode: kind === 'tv' ? e : undefined, progress, server: serverRef.current }
       // Tracked, so the screen this one leaves for reads the list after the save, not before it
       return trackProgressSave(
         (async () => {
@@ -187,13 +190,26 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
         })()
       )
     },
-    [media.id, kind, server, isAuthenticated, getAccessTokenSilently]
+    [media.id, kind, isAuthenticated, getAccessTokenSilently]
   )
 
+  const lastWatched = useLastWatched(kind, media.id)
+  const lastWatchedRef = useRef(lastWatched)
+  lastWatchedRef.current = lastWatched
   const startedAt = useRef(Date.now())
   const premiumProgress = useRef<number | null>(null)
   const lastPremiumSave = useRef(0)
   const positionRef = useRef({ season, episode })
+
+  // Only Premium knows where the viewer is. The other servers' figures are guesses, and
+  // must not set back a title (or episode) that's known to be further on.
+  const atLeast = (s: number, e: number, guess: number) => {
+    const last = lastWatchedRef.current
+    const same = !!last && last.progress < 0.95 && (kind === 'movie' || (last.season === s && last.episode === e))
+    return same ? Math.max(guess, last.progress) : guess
+  }
+  const atLeastRef = useRef(atLeast)
+  atLeastRef.current = atLeast
 
   // A new episode: the previous one counts as finished, this one starts its clock
   useEffect(() => {
@@ -204,7 +220,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
     premiumProgress.current = null
     lastPremiumSave.current = 0
     const timer = setTimeout(() => {
-      if (premiumProgress.current === null) void saveProgress(season, episode, 0.1)
+      if (premiumProgress.current === null) void saveProgress(season, episode, atLeastRef.current(season, episode, 0.1))
     }, 30_000)
     return () => clearTimeout(timer)
   }, [season, episode, saveProgress])
@@ -212,8 +228,9 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   const saveOnExit = useRef<() => void>(() => {})
   saveOnExit.current = () => {
     const { season: s, episode: e } = positionRef.current
-    if (isPremium && premiumProgress.current !== null) void saveProgress(s, e, premiumProgress.current)
-    else if (Date.now() - startedAt.current >= 30_000) void saveProgress(s, e, 0.5)
+    // A position Premium reported stands, whichever server the viewer ended on
+    if (premiumProgress.current !== null) void saveProgress(s, e, premiumProgress.current)
+    else if (!isPremium && Date.now() - startedAt.current >= 30_000) void saveProgress(s, e, atLeast(s, e, 0.5))
     void queryClient.invalidateQueries({ queryKey: [CONTINUE_WATCHING_KEY] })
   }
   useEffect(() => () => saveOnExit.current(), [])
