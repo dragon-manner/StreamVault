@@ -56,6 +56,8 @@ export interface LibraryStream {
   /** What it needs from the connection, in kbit/s, when known. */
   kbps: number | null
   size?: number
+  /** A file's kind ("mkv"), for saving it. */
+  extension?: string
 }
 
 export interface LibrarySubtitle {

@@ -11,16 +11,25 @@ import type { LibraryStream } from './types'
 const PD = 'http://creativecommons.org/licenses/publicdomain/'
 
 describe('what may be streamed from the Internet Archive', () => {
-  test('a public-domain film from when that is plausible', () => {
-    expect(mayStream({ identifier: 'his_girl_friday', licenseurl: PD }, 1940)).toBe(true)
+  const sorted = ['Comedy_Films', 'feature_films', 'moviesandfilms']
+  test('a public-domain film from a sorted collection, from when that is plausible', () => {
+    expect(mayStream({ identifier: 'his_girl_friday', licenseurl: PD, collection: sorted }, 1940)).toBe(true)
+  })
+  test('not what nobody has sorted: ripped discs carry the same tag', () => {
+    expect(mayStream({ identifier: 'his-girl-friday-1940-4-k-uhd-rip', licenseurl: PD, collection: ['opensource_movies'] }, 1940)).toBe(false)
+    expect(mayStream({ identifier: 'x', licenseurl: PD, collection: ['feature_films_unsorted', 'feature_films'] }, 1940)).toBe(false)
+    expect(mayStream({ identifier: 'x', licenseurl: PD }, 1940)).toBe(false)
+  })
+  test('nor one from after renewals became automatic', () => {
+    expect(mayStream({ identifier: 'x', licenseurl: PD, collection: sorted }, 1974)).toBe(false)
   })
   test('never a recent film, whatever its uploader says', () => {
-    expect(mayStream({ identifier: 'some_blockbuster', licenseurl: PD }, 2024)).toBe(false)
+    expect(mayStream({ identifier: 'some_blockbuster', licenseurl: PD, collection: sorted }, 2024)).toBe(false)
     expect(mayStream({ identifier: 'some_blockbuster', licenseurl: 'http://creativecommons.org/licenses/by/4.0/' }, 2024)).toBe(false)
   })
   test('nor one without a year or a licence', () => {
-    expect(mayStream({ identifier: 'x', licenseurl: PD }, undefined)).toBe(false)
-    expect(mayStream({ identifier: 'x' }, 1940)).toBe(false)
+    expect(mayStream({ identifier: 'x', licenseurl: PD, collection: sorted }, undefined)).toBe(false)
+    expect(mayStream({ identifier: 'x', collection: sorted }, 1940)).toBe(false)
   })
   test('open movies by name', () => {
     expect(mayStream({ identifier: 'Sintel', licenseurl: 'http://creativecommons.org/licenses/by/3.0/' }, 2010)).toBe(true)

@@ -7,6 +7,7 @@
 import { useQuery } from '@tanstack/react-query'
 import type { Media } from '@/lib/config'
 import { searchMedia } from '@/lib/api'
+import { letters } from './names'
 import type { LibraryItem } from './types'
 
 export interface Artwork {
@@ -54,8 +55,6 @@ async function inTurn<T>(work: () => Promise<T>): Promise<T> {
     waiting.shift()?.()
   }
 }
-
-const letters = (s: string) => s.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '').replace(/^(the|a|an)(?=.{3})/, '')
 
 const YEARS_APART = 2
 /** The same film: the same name, and a year close by (uploaders give the premiere, the release or the reissue). Pure. */

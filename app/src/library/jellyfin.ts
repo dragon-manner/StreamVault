@@ -314,6 +314,7 @@ export function createJellyfinSource(server: ServerConnection): LibrarySource {
           kind: 'file',
           kbps,
           size: file.Size,
+          extension: file.Container?.split(',')[0],
           open: async () => {
             session.id = original.PlaySessionId
             session.method = 'DirectPlay'

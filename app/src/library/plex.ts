@@ -242,7 +242,7 @@ export function createPlexSource(server: ServerConnection): LibrarySource {
       const label = media.height ? standardHeight(media.height) : 'Original'
       const streams: LibraryStream[] = [
         direct
-          ? { id: 'original', label, detail: 'Original', kind: 'file', kbps, size: part.size, open: async () => `${base}${withToken(part.key!)}` }
+          ? { id: 'original', label, detail: 'Original', kind: 'file', kbps, size: part.size, extension: media.container, open: async () => `${base}${withToken(part.key!)}` }
           : { id: 'server', label, detail: 'Converted by your server', kind: 'hls', kbps, open: () => convertUrl(null) },
         ...conversionsFor(kbps, media.height ?? null).map((convert) => ({ id: convert.id, label: convert.label, detail: 'Converted by your server', kind: 'hls' as const, kbps: convert.kbps, open: () => convertUrl(convert) })),
       ]

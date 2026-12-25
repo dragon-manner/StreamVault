@@ -2,9 +2,12 @@
  * Public-domain films from the Internet Archive (archive.org).
  *
  * Anyone can upload there and tag a film as they like, so its word alone
- * isn't enough: a film is only listed with a public-domain licence AND a year
- * from when that is plausible (LATEST_YEAR). Recent films come from a fixed
- * list of open movies whose makers released them freely.
+ * isn't enough: a film is only listed with a public-domain licence, a year
+ * from when that is plausible (LATEST_YEAR) AND a place in one of the
+ * Archive's sorted film collections — what nobody there has looked at (ripped
+ * discs tagged "public domain" among it) sits in opensource_movies or in a
+ * collection's "_unsorted". Recent films come from a fixed list of open movies
+ * whose makers released them freely.
  */
 
 import { requestJson } from './http'
@@ -13,12 +16,14 @@ import { LibraryError, type LibraryItem, type LibraryPlayback, type LibraryShelf
 const API = 'https://archive.org'
 export const ARCHIVE_SOURCE_ID = 'archive'
 
-/** US films from 1978 on are protected without having been registered or marked: a "public domain" tag on one is a mistake. */
-export const LATEST_YEAR = 1977
+/** US copyrights from 1964 on were renewed by law, those before only if someone asked: a later "public domain" tag is most likely a mistake. */
+export const LATEST_YEAR = 1963
 const EARLIEST_YEAR = 1890
 
 /** The Blender Foundation's open movies, under Creative Commons. */
 const OPEN_MOVIES = ['Sintel', 'CosmosLaundromatFirstCycle', 'BigBuckBunnyFULLHD60FPS', 'spring_blenderopenmovie', 'CaminandesLlamigos', 'ElephantsDream_628']
+/** When those came out (match.ts asks the Archive for nothing else this recent). */
+export const OPEN_MOVIE_YEARS = [2006, 2008, 2010, 2015, 2016, 2019]
 
 /** Exploitation films sit among the classics there; a family's screen doesn't open on them. */
 const NOT_FOR_SHELVES = /\b(sex|nud(e|ist|ism|ie)|naked|erotic|adult|stag|burlesque queen|marihuana|concentration camps?)\b/i
@@ -32,12 +37,14 @@ const SHELVES: { id: string; title: string; collection: string }[] = [
   { id: 'cartoons', title: 'Vintage Cartoons', collection: 'animationandcartoons' },
 ]
 const SHELF_SIZE = 24
+const SORTED = new Set(SHELVES.map((s) => s.collection))
 
 interface ArchiveDoc {
   identifier: string
   title?: string | string[]
   year?: number | string
   licenseurl?: string
+  collection?: string | string[]
   description?: string | string[]
   subject?: string | string[]
 }
@@ -62,9 +69,11 @@ const first = (value: string | string[] | undefined): string | undefined => (Arr
 const isPublicDomain = (license: string | undefined) => /publicdomain/i.test(license ?? '')
 
 /** Whether a film may be listed: see the top of this file. */
-export function mayStream(doc: Pick<ArchiveDoc, 'identifier' | 'licenseurl'>, year: number | undefined): boolean {
+export function mayStream(doc: Pick<ArchiveDoc, 'identifier' | 'licenseurl' | 'collection'>, year: number | undefined): boolean {
   if (OPEN_MOVIES.includes(doc.identifier)) return true
-  return isPublicDomain(doc.licenseurl) && year !== undefined && year >= EARLIEST_YEAR && year <= LATEST_YEAR
+  const collections = [doc.collection ?? []].flat()
+  const sorted = collections.some((c) => SORTED.has(c)) && !collections.some((c) => c === 'opensource_movies' || c.endsWith('_unsorted'))
+  return sorted && isPublicDomain(doc.licenseurl) && year !== undefined && year >= EARLIEST_YEAR && year <= LATEST_YEAR
 }
 
 function yearOf(doc: ArchiveDoc & { date?: string }): number | undefined {
@@ -117,7 +126,7 @@ function toItem(doc: ArchiveDoc & { date?: string }): LibraryItem {
 
 async function query(q: string, rows: number): Promise<LibraryItem[]> {
   const params = new URLSearchParams({ q, rows: String(rows), output: 'json' })
-  for (const field of ['identifier', 'title', 'year', 'licenseurl']) params.append('fl[]', field)
+  for (const field of ['identifier', 'title', 'year', 'licenseurl', 'collection']) params.append('fl[]', field)
   params.append('sort[]', 'downloads desc')
   const answer = await requestJson<{ response?: { docs?: ArchiveDoc[] } }>(`${API}/advancedsearch.php?${params}`, {}, { timeoutMs: 20_000 })
   const seen = new Set<string>()
@@ -133,7 +142,7 @@ async function query(q: string, rows: number): Promise<LibraryItem[]> {
     })
 }
 
-const LISTABLE = `mediatype:movies AND licenseurl:*publicdomain* AND year:[${EARLIEST_YEAR} TO ${LATEST_YEAR}]`
+const LISTABLE = `mediatype:movies AND licenseurl:*publicdomain* AND year:[${EARLIEST_YEAR} TO ${LATEST_YEAR}] AND collection:(${[...SORTED].join(' OR ')}) AND NOT collection:opensource_movies AND NOT collection:feature_films_unsorted`
 
 /** "5504.57" or "1:31:44", in seconds. */
 export function parseLength(length: string | undefined): number | null {
@@ -166,6 +175,7 @@ export function playableFiles(identifier: string, files: ArchiveFile[]): { strea
       kind: 'file' as const,
       kbps,
       size: v.size,
+      extension: v.file.name.split('.').pop(),
     }))
   return { streams, durationS: longest || null }
 }
