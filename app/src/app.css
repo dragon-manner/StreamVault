@@ -693,3 +693,16 @@ textarea {
 html {
   scroll-padding-block: calc(var(--topbar-h) + 16px) 88px;
 }
+
+/* ---------------------------------------------------------------------------
+ * One screen fades into the next (lib/screenTransition). Only the pictures the
+ * browser took move; taps go through to the new screen underneath meanwhile.
+ * ------------------------------------------------------------------------- */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
+}

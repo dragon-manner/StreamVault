@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -9,6 +9,8 @@ import { DislikesProvider } from '@/context/DislikesContext'
 import { AccountSync } from '@/components/layout/AccountSync'
 import { desktop, isAndroid, isDesktop, isTv, SvNative } from '@app/native/platform'
 import { useSettings } from '@app/lib/settings'
+import { lazyScreen } from '@app/lib/lazyScreen'
+import { useScreenTransition, type Shown } from '@app/lib/screenTransition'
 import { TitleBar } from '@app/components/shell/TitleBar'
 import { TabBar } from '@app/components/shell/TabBar'
 import { WindowStrip, useFramelessClass } from '@app/components/shell/WindowControls'
@@ -48,29 +50,31 @@ const screens = {
   tvSignIn: () => import('@app/tv/TvSignInScreen').then((m) => ({ default: m.TvSignInScreen })),
   surprise: () => import('@app/components/SurpriseSheet').then((m) => ({ default: m.SurpriseSheet })),
 }
-const TitleScreen = lazy(screens.title)
-const PlayerScreen = lazy(screens.player)
-const OfflinePlayerScreen = lazy(screens.offline)
-const SearchScreen = lazy(screens.search)
-const DownloadsScreen = lazy(screens.downloads)
-const ProfileScreen = lazy(screens.profile)
-const MyListScreen = lazy(screens.myList)
-const PremiumScreen = lazy(screens.premium)
-const AdminScreen = lazy(screens.admin)
-const F1Screen = lazy(screens.f1)
-const F1RaceScreen = lazy(screens.f1Race)
-const F1PlayerScreen = lazy(screens.f1Player)
-const PersonScreen = lazy(screens.person)
-const CollectionScreen = lazy(screens.collection)
-const BrowseScreen = lazy(screens.browse)
-const LibraryScreen = lazy(screens.library)
-const LibraryTitleScreen = lazy(screens.libraryTitle)
-const LibraryPlayerScreen = lazy(screens.libraryPlayer)
-const TvSignInScreen = lazy(screens.tvSignIn)
-const SurpriseSheet = lazy(screens.surprise)
+const TitleScreen = lazyScreen(screens.title)
+const PlayerScreen = lazyScreen(screens.player)
+const OfflinePlayerScreen = lazyScreen(screens.offline)
+const SearchScreen = lazyScreen(screens.search)
+const DownloadsScreen = lazyScreen(screens.downloads)
+const ProfileScreen = lazyScreen(screens.profile)
+const MyListScreen = lazyScreen(screens.myList)
+const PremiumScreen = lazyScreen(screens.premium)
+const AdminScreen = lazyScreen(screens.admin)
+const F1Screen = lazyScreen(screens.f1)
+const F1RaceScreen = lazyScreen(screens.f1Race)
+const F1PlayerScreen = lazyScreen(screens.f1Player)
+const PersonScreen = lazyScreen(screens.person)
+const CollectionScreen = lazyScreen(screens.collection)
+const BrowseScreen = lazyScreen(screens.browse)
+const LibraryScreen = lazyScreen(screens.library)
+const LibraryTitleScreen = lazyScreen(screens.libraryTitle)
+const LibraryPlayerScreen = lazyScreen(screens.libraryPlayer)
+const TvSignInScreen = lazyScreen(screens.tvSignIn)
+const SurpriseSheet = lazyScreen(screens.surprise)
+const LAZY_SCREENS = [TitleScreen, PlayerScreen, OfflinePlayerScreen, SearchScreen, DownloadsScreen, ProfileScreen, MyListScreen, PremiumScreen, AdminScreen, F1Screen, F1RaceScreen, F1PlayerScreen, PersonScreen, CollectionScreen, BrowseScreen, LibraryScreen, LibraryTitleScreen, LibraryPlayerScreen, TvSignInScreen, SurpriseSheet]
 
 /** Screens that own the whole display — no bars. */
 const FULLSCREEN = /^\/(watch|offline)\//
+const isFullscreen = (path: string) => FULLSCREEN.test(path)
 
 /**
  * How much the app moves. A TV never animates for show; on a computer the
@@ -88,13 +92,15 @@ function useMotionPreference(reduceMotion: boolean): 'always' | 'user' {
 
 export function App() {
   const settings = useSettings()
-  const location = useLocation()
+  // The screen drawn: the router's, a moment later while one fades into the next
+  const shown = useScreenTransition(useLocation(), useNavigationType(), isFullscreen)
+  const { location } = shown
   useAndroidBackButton()
   useTvFocus(settings.acceptedTerms)
   useTvCrashReport()
   useTvPlaybackRecovery()
   useEscapeBridge()
-  useScrollMemory()
+  useScrollMemory(shown)
   useHoverShield()
   useFramelessClass()
   usePreloadScreens()
@@ -112,7 +118,7 @@ export function App() {
     )
   }
 
-  const fullscreen = FULLSCREEN.test(location.pathname)
+  const fullscreen = isFullscreen(location.pathname)
   return (
     <LazyMotion features={loadMotionFeatures}>
       <MotionConfig reducedMotion={motion}>
@@ -126,7 +132,7 @@ export function App() {
           {/* A narrow (snapped, split-screen) desktop window: a slim title bar instead — the players carry their own */}
           {!fullscreen && <WindowStrip />}
           <main className="relative z-10 min-h-[100dvh] text-foreground">
-            <Suspense fallback={<div className="min-h-[100dvh]" />}>
+            <Suspense fallback={<div data-screen-loading className="min-h-[100dvh]" />}>
               <Routes location={location}>
                 <Route path="/" element={<HomeScreen mode="home" />} />
                 <Route path="/movies" element={<HomeScreen mode="movie" />} />
@@ -188,7 +194,7 @@ function SurpriseLayer() {
 function usePreloadScreens() {
   useEffect(() => {
     const run = () => {
-      Object.values(screens).forEach((load) => void load().catch(() => {}))
+      LAZY_SCREENS.forEach((screen) => void screen.preload().catch(() => {}))
       // The Premium player itself (PremiumPane loads it lazily): ready before the first Play
       void import('@/components/player/DebridPlayerPane').catch(() => {})
     }
@@ -201,9 +207,7 @@ function usePreloadScreens() {
  * New screens open at the top; going back returns to where you were on the
  * previous one, once its content is tall enough to scroll there.
  */
-function useScrollMemory() {
-  const location = useLocation()
-  const type = useNavigationType()
+function useScrollMemory({ location, type }: Shown) {
   const positions = useRef(new Map<string, number>())
   const currentKey = useRef(location.key)
   const lastPath = useRef(location.pathname)
@@ -436,6 +440,28 @@ function useTvFocus(started: boolean) {
     }
     document.addEventListener('focusin', remember)
     return () => document.removeEventListener('focusin', remember)
+  }, [])
+
+  // A notice or sheet closed and took the focus with it: the screen under it gets it back.
+  // Not in a player, which opens with nothing chosen on purpose
+  useEffect(() => {
+    if (!isTv) return
+    let timer = 0
+    let stop: (() => void) | undefined
+    const onOut = () => {
+      clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (document.activeElement !== document.body || document.querySelector('.app-player')) return
+        stop?.()
+        stop = focusScreen()
+      }, 350)
+    }
+    document.addEventListener('focusout', onOut)
+    return () => {
+      document.removeEventListener('focusout', onOut)
+      clearTimeout(timer)
+      stop?.()
+    }
   }, [])
 
   useEffect(() => {

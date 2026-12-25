@@ -9,7 +9,7 @@ import { useDownloads } from '@app/downloads/store'
 import { useScrolled } from '@app/lib/hooks'
 import { spring } from '@app/lib/motion'
 import { openSurprise } from '@app/lib/surprise'
-import { Logo } from '@app/components/Logo'
+import { Logo, LogoMark } from '@app/components/Logo'
 import { WindowButtons } from '@app/components/shell/WindowControls'
 import { BarBackdrop } from '@app/components/shell/BarBackdrop'
 
@@ -77,11 +77,15 @@ export function TitleBar() {
         <ChevronLeft className="-ml-0.5 h-5 w-5 shrink-0" strokeWidth={2.4} />
       </m.button>
 
-      <Link to="/" className="mr-2 shrink-0 xl:mr-6" aria-label="StreamVault home">
-        <Logo />
+      <Link to="/" className="mr-2 shrink-0 min-[1400px]:mr-6" aria-label="StreamVault home">
+        {/* A window just wide enough for the bar has no room for the name beside eight links */}
+        <LogoMark className="h-7 w-7 xl:hidden" />
+        <span className="hidden xl:block">
+          <Logo />
+        </span>
       </Link>
 
-      <nav aria-label="Main" className="flex min-w-0 items-center gap-0.5 xl:gap-1">
+      <nav aria-label="Main" className="flex min-w-0 items-center gap-0.5 min-[1400px]:gap-1">
         {LINKS.map((link) => {
           const isActive = isCurrent(link.to, pathname)
           return (
@@ -89,7 +93,7 @@ export function TitleBar() {
               key={link.to}
               to={link.to}
               className={cn(
-                'relative shrink-0 whitespace-nowrap rounded-full px-2 py-[7px] text-[13.5px] font-medium transition-colors xl:px-3.5 xl:text-[14px]',
+                'relative shrink-0 whitespace-nowrap rounded-full px-2 py-[7px] text-[13.5px] font-medium transition-colors xl:px-2.5 xl:text-[14px] min-[1400px]:px-3.5',
                 isActive ? 'text-white' : 'text-white/65 hover:text-white'
               )}
             >
@@ -113,11 +117,11 @@ export function TitleBar() {
         onClick={openSurprise}
         aria-label="Surprise me"
         title="Surprise me — something to watch now"
-        className="group mr-1 flex h-9 shrink-0 items-center justify-center gap-2 rounded-full px-2.5 text-[14px] font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white 2xl:pr-3.5"
+        className="group mr-1 flex h-9 shrink-0 items-center justify-center gap-2 rounded-full px-2.5 text-[14px] font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white min-[1760px]:pr-3.5"
       >
         <Dice5 className="h-[18px] w-[18px] transition-transform duration-500 ease-[cubic-bezier(0.25,1,0.5,1)] group-hover:rotate-[24deg]" strokeWidth={2.1} />
-        {/* Named only where the bar has room: at 1280 (a TV's layout) the links would run under it */}
-        <span className="hidden 2xl:inline">Surprise me</span>
+        {/* Named only where the bar has room: below 1760 the links would run under it */}
+        <span className="hidden min-[1760px]:inline">Surprise me</span>
       </button>
 
       <button
@@ -126,7 +130,7 @@ export function TitleBar() {
         title={isAndroid ? 'Search' : 'Search (Ctrl K)'}
         className={cn(
           // A field from 1536 px: at 1280 (a TV's layout, a laptop) the full field ran over the links
-          'group flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-full bg-fill text-[14px] text-label-2 transition-colors hover:bg-[rgb(118_118_128/0.32)] 2xl:w-[280px] 2xl:justify-start 2xl:px-3.5',
+          'group flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-full bg-fill text-[14px] text-label-2 transition-colors hover:bg-[rgb(118_118_128/0.32)] 2xl:w-[190px] 2xl:justify-start min-[1760px]:w-[280px] 2xl:px-3.5',
           pathname === '/search' && 'text-white/80'
         )}
       >
