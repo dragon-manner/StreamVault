@@ -30,6 +30,25 @@ function lightest(streams: LibraryStream[]): LibraryStream {
   return streams.reduce((a, b) => ((b.kbps ?? Infinity) < (a.kbps ?? Infinity) ? b : a))
 }
 
+/**
+ * Whether a server's address is on the viewer's own network: a private IP
+ * (also inside Plex's 192-168-1-20.….plex.direct names), .local, or a bare name.
+ */
+export function isHomeAddress(url: string): boolean {
+  let host: string
+  try {
+    host = new URL(url).hostname
+  } catch {
+    return false
+  }
+  const ip = /^(\d+)[.-](\d+)[.-]\d+[.-]\d+(\.[^.]+\.plex\.direct)?$/.exec(host)
+  if (ip) {
+    const [a, b] = [Number(ip[1]), Number(ip[2])]
+    return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254)
+  }
+  return host.endsWith('.local') || !/[.:]/.test(host)
+}
+
 /** The browser's own estimate tops out at 10 Mbit/s: that means "10 or more", which says nothing against a stream. */
 const DOWNLINK_CAP_MBPS = 10
 

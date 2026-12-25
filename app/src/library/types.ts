@@ -73,6 +73,8 @@ export interface LibraryPlayback {
   streams: LibraryStream[]
   subtitles: LibrarySubtitle[]
   durationS: number | null
+  /** The server is on the viewer's own network: how fast their internet is says nothing about it. */
+  nearby?: boolean
   /** Tell the server where the viewer is, so its other apps resume there too. */
   report?: (event: PlaybackEvent, positionS: number) => Promise<void>
 }

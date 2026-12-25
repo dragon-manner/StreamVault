@@ -5,7 +5,7 @@ import { conversionsFor } from './device'
 import { normalizeServerUrl, serverUrlCandidates } from './http'
 import { deviceProfile, standardHeight } from './jellyfin'
 import { orderConnections, playsDirectly } from './plex'
-import { knownSlowKbps, lighterStream, nextStream, startingStream } from './streamChoice'
+import { isHomeAddress, knownSlowKbps, lighterStream, nextStream, startingStream } from './streamChoice'
 import type { LibraryStream } from './types'
 
 const PD = 'http://creativecommons.org/licenses/publicdomain/'
@@ -97,6 +97,10 @@ describe('which stream plays', () => {
     expect(knownSlowKbps(10)).toBeNull()
     expect(knownSlowKbps(undefined)).toBeNull()
     expect(knownSlowKbps(3.5)).toBe(3500)
+  })
+  test('a server at home isn’t judged by the internet connection', () => {
+    for (const url of ['http://192.168.1.20:8096', 'http://10.0.0.4', 'http://172.20.1.1', 'http://127.0.0.1:8096', 'http://nas:8096', 'http://media.local', 'https://192-168-1-20.abc123.plex.direct:32400']) expect(isHomeAddress(url)).toBe(true)
+    for (const url of ['https://media.example.com', 'http://172.40.1.1', 'http://8.8.8.8', 'https://81-2-69-142.abc123.plex.direct:32400', 'https://10.example.com', 'nonsense']) expect(isHomeAddress(url)).toBe(false)
   })
   test('one that stalls gives way to the next lighter, down to the last', () => {
     expect(lighterStream(streams, streams[0])?.id).toBe('1080p')

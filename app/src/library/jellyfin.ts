@@ -3,6 +3,7 @@
 import { reachableBase, requestJson, serverUrlCandidates } from './http'
 import { AUDIO_CODECS, conversionsFor, deviceId, deviceName, deviceVersion, videoCodecs, type Conversion } from './device'
 import { LibraryError, type LibraryItem, type LibraryPlayback, type LibraryShelf, type LibrarySource, type LibraryStream, type LibrarySubtitle, type PlaybackEvent, type ServerConnection } from './types'
+import { isHomeAddress } from './streamChoice'
 
 const DEFAULT_PORT = 8096
 /** Jellyfin counts time in 100 ns ticks. */
@@ -350,6 +351,7 @@ export function createJellyfinSource(server: ServerConnection): LibrarySource {
         .map((s) => ({ id: `${file.Id}:${s.Index}`, language: s.Language || 'und', name: s.DisplayTitle || s.Language || 'Subtitles', url: /^https?:/i.test(s.DeliveryUrl!) ? s.DeliveryUrl! : `${base}${s.DeliveryUrl}` }))
 
       return {
+        nearby: isHomeAddress(server.url),
         streams,
         subtitles,
         durationS: file.RunTimeTicks ? file.RunTimeTicks / TICKS : (item.runtimeS ?? null),

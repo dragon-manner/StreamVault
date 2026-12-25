@@ -42,7 +42,7 @@ interface Props {
 export function LibraryVideo({ playback, startAt, onPosition, onGiveUp, onEnded, loading, controls }: Props) {
   const { streams } = playback
   const [stream, setStream] = useState<LibraryStream | null>(() =>
-    startingStream(streams, knownSlowKbps((navigator as { connection?: { downlink?: number } }).connection?.downlink))
+    startingStream(streams, playback.nearby ? null : knownSlowKbps((navigator as { connection?: { downlink?: number } }).connection?.downlink))
   )
   /** Counts up to open the same stream again (a reconnect). */
   const [attempt, setAttempt] = useState(0)

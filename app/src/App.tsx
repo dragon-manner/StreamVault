@@ -388,7 +388,7 @@ function useTvPlaybackRecovery() {
 }
 
 /** The tabs of the top bar: Back from one of them goes Home. */
-const TV_ROOTS = ['/', '/movies', '/tv', '/anime', '/documentaries', '/f1', '/my-list']
+const TV_ROOTS = ['/', '/movies', '/tv', '/anime', '/documentaries', '/library', '/f1', '/my-list']
 
 /**
  * The remote's Back, before the usual: out of an embed's frame back to our

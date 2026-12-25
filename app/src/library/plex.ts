@@ -8,6 +8,7 @@ import { reachableBase, requestJson } from './http'
 import { AUDIO_CODECS, conversionsFor, deviceId, deviceName, deviceVersion, videoCodecs, type Conversion } from './device'
 import { pause, settleShelves, standardHeight } from './jellyfin'
 import { LibraryError, type LibraryItem, type LibraryPlayback, type LibraryShelf, type LibrarySource, type LibraryStream, type LibrarySubtitle, type PlaybackEvent, type ServerConnection } from './types'
+import { isHomeAddress } from './streamChoice'
 
 const PLEX_TV = 'https://plex.tv/api/v2'
 export const PLEX_LINK_URL = 'https://plex.tv/link'
@@ -252,6 +253,7 @@ export function createPlexSource(server: ServerConnection): LibrarySource {
 
       const durationMs = raw?.duration ?? 0
       return {
+        nearby: isHomeAddress(server.url),
         streams,
         subtitles,
         durationS: durationMs ? durationMs / 1000 : null,
