@@ -74,7 +74,7 @@ export function LibraryScreen() {
 
       <AnimatePresence mode="wait">
         <m.div key={`${source.id}:${query ? 'search' : 'home'}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
-          {query ? <Results source={source} query={query} /> : <Shelves source={source} onManage={() => setManaging(servers.find((s) => s.id === source.id) ?? null)} onReconnect={() => setConnecting(true)} />}
+          {query ? <Results source={source} query={query} /> : <Shelves source={source} onClassics={() => setParams({ from: ARCHIVE_SOURCE_ID }, { replace: true })} onManage={() => setManaging(servers.find((s) => s.id === source.id) ?? null)} onReconnect={() => setConnecting(true)} />}
         </m.div>
       </AnimatePresence>
 
@@ -147,7 +147,7 @@ function ConnectCard({ onConnect }: { onConnect: () => void }) {
   )
 }
 
-function Shelves({ source, onManage, onReconnect }: { source: LibrarySource; onManage: () => void; onReconnect: () => void }) {
+function Shelves({ source, onClassics, onManage, onReconnect }: { source: LibrarySource; onClassics: () => void; onManage: () => void; onReconnect: () => void }) {
   const { data, error, isPending, refetch } = useQuery<LibraryShelf[]>({
     queryKey: ['library-shelves', source.id],
     queryFn: () => source.shelves(),
@@ -155,11 +155,19 @@ function Shelves({ source, onManage, onReconnect }: { source: LibrarySource; onM
     staleTime: source.kind === 'archive' ? 60 * 60_000 : 30_000,
     // The app's queries don't by default (lib/queryClient)
     refetchOnMount: true,
-    retry: (count, err) => count < 1 && !(err instanceof LibraryError && err.code === 'signed-out'),
+    // Asking a server that's off again only doubles the wait
+    retry: (count, err) => count < 1 && !(err instanceof LibraryError && (err.code === 'signed-out' || err.code === 'offline')),
   })
   const count = useStagedCount(data?.length ?? 0)
 
-  if (isPending) return <ShelfSkeletons />
+  if (isPending) {
+    return (
+      <>
+        {source.kind !== 'archive' && <SlowNote name={source.name} onClassics={onClassics} />}
+        <ShelfSkeletons />
+      </>
+    )
+  }
   const signedOut = error instanceof LibraryError && error.code === 'signed-out'
   // Signed out, what was loaded before can't be played any more either
   if (error && (!data || signedOut)) {
@@ -211,6 +219,26 @@ function Shelves({ source, onManage, onReconnect }: { source: LibrarySource; onM
         </div>
       )}
     </>
+  )
+}
+
+const SLOW_AFTER_MS = 2500
+
+/** A server that takes its time (or is off) doesn't hold the viewer up: there's something to watch meanwhile. */
+function SlowNote({ name, onClassics }: { name: string; onClassics: () => void }) {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  if (!slow) return null
+  return (
+    <m.div role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="t-footnote mx-4 mb-6 flex items-center gap-3 rounded-[12px] bg-fill px-4 py-3 text-white/80 lg:mx-12">
+      <span className="flex-1">{name} is taking a while to answer.</span>
+      <button onClick={onClassics} className="font-semibold text-tint">
+        Browse Classics
+      </button>
+    </m.div>
   )
 }
 
