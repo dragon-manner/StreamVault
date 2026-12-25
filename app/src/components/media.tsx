@@ -39,7 +39,7 @@ export function kindOf(media: Media, fallback: MediaKind = 'movie'): MediaKind {
   return fallback
 }
 
-export function titleOf(media: Media): string {
+export function titleOf(media: Pick<Media, 'title' | 'name'>): string {
   return media.title || media.name || 'Untitled'
 }
 

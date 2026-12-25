@@ -57,6 +57,8 @@ export function LibraryVideo({ playback, startAt, onPosition, onGiveUp, onEnded,
   const reconnects = useRef(0)
   const picked = useRef(false)
   const reported = useRef(false)
+  /** The film's length, for the place noted on leaving (the video is gone by then). */
+  const length = useRef(0)
   const [meter] = useState(() => new StallMeter())
   const latest = useRef({ onPosition, onGiveUp, onEnded })
   latest.current = { onPosition, onGiveUp, onEnded }
@@ -187,6 +189,8 @@ export function LibraryVideo({ playback, startAt, onPosition, onGiveUp, onEnded,
       // A fresh stream stands at 0 until it has jumped to where the film was
       if (video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
       at.current = video.currentTime
+      const known = playback.durationS ?? video.duration
+      if (Number.isFinite(known)) length.current = known
       if (Date.now() - last < REPORT_EVERY_MS) return
       last = Date.now()
       note('progress')
@@ -210,12 +214,18 @@ export function LibraryVideo({ playback, startAt, onPosition, onGiveUp, onEnded,
       video.removeEventListener('ended', onEnd)
     }
   }, [video, playback, report])
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    const leave = () => {
+      if (length.current > 0) latest.current.onPosition(at.current, length.current)
+    }
+    // Closing the app while it plays counts as leaving too
+    window.addEventListener('pagehide', leave)
+    return () => {
+      window.removeEventListener('pagehide', leave)
+      leave()
       if (reported.current) report('stop')
-    },
-    [report]
-  )
+    }
+  }, [report])
 
   // Keeps stalling: a lighter version, from the same second. The viewer's own choice of quality stands
   useEffect(() => {

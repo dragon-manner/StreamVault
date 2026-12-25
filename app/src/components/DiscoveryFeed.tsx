@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { useAuth0 } from '@auth0/auth0-react'
 import type { Media } from '@/lib/config'
-import { fetchContinueWatching, getGuestProgress } from '@/lib/api'
+import { useWatchingAccount } from '@app/lib/useWatching'
+import { readWatching } from '@app/lib/watching'
 import { useFavorites } from '@/context/FavoritesContext'
 import { loadRow, rowQueryOptions } from '@app/lib/catalogRequests'
 import { detailsQuery } from '@app/lib/useTitle'
@@ -23,19 +23,12 @@ const titleKey = (m: Media, kind?: string) => `${m.media_type ?? kind ?? 'movie'
 
 /** What the viewer watched (finished too) and saved, most recent first. */
 function useTasteSeeds(enabled: boolean): { seeds: { kind: 'movie' | 'tv'; id: number }[]; ready: boolean } {
-  const { isAuthenticated, isLoading, user, getAccessTokenSilently } = useAuth0()
+  const account = useWatchingAccount()
   const { favorites } = useFavorites()
   const { data: watched, isFetched } = useQuery({
-    queryKey: ['app-taste-seeds', isAuthenticated ? (user?.sub ?? 'user') : 'guest'],
-    queryFn: async () => {
-      if (!isAuthenticated) return getGuestProgress()
-      try {
-        return await fetchContinueWatching(await getAccessTokenSilently())
-      } catch {
-        return getGuestProgress()
-      }
-    },
-    enabled: enabled && !isLoading,
+    queryKey: ['app-taste-seeds', account.key],
+    queryFn: async () => (await readWatching(account)).items,
+    enabled: enabled && account.ready,
     staleTime: 10 * 60 * 1000,
   })
   const seeds = useMemo(() => {

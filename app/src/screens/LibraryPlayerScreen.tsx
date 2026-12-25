@@ -5,6 +5,7 @@ import { ActionRow, PaneBackdrop, StatusMessage, TitleLines, primaryAction, seco
 import { readResumePosition, saveResumePosition } from '@/lib/playbackPosition'
 import { setPlaybackMode } from '@app/native/platform'
 import { tmdbImg } from '@app/components/media'
+import { saveLibraryWatching } from '@app/lib/watching'
 import { PlayerTitleBar, useWindowedDesktop } from '@app/components/shell/PlayerTitleBar'
 import { useArtwork } from '@app/library/artwork'
 import { episodeLabel, libraryPath, libraryWatchPath } from '@app/library/LibraryCard'
@@ -144,6 +145,7 @@ function Player({ item, source, heading, line, onBack }: { item: LibraryItem; so
       onPosition={(at, duration) => {
         position.current = at
         saveResumePosition(key, at, duration)
+        saveLibraryWatching(item, at, duration)
       }}
       onGiveUp={() => setGaveUp(true)}
       controls={{

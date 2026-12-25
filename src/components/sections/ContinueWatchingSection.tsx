@@ -53,12 +53,13 @@ export function ContinueWatchingSection({ onMediaClick, refreshKey = 0 }: Props)
           // Token refresh failed (e.g. invalid/expired refresh token, 403).
           // Fall back to guest localStorage so the section still renders.
           console.warn('[ContinueWatching] Token refresh failed, falling back to guest mode:', tokenErr)
-          data = getGuestProgress()
+          data = [...getGuestProgress()].reverse()
         }
       } else {
-        data = getGuestProgress()
+        data = [...getGuestProgress()].reverse()
       }
 
+      // (this browser's own list is kept oldest first)
       // Hide almost-finished items (Netflix behavior) and cap max items
       const filtered = data.filter((i) => i.progress < 0.95).slice(0, 10)
 

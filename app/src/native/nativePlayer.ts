@@ -1,5 +1,5 @@
 import { setNativePlayer, type NativePlayRequest, type NativePlayResult } from '@/lib/nativePlayer'
-import { saveGuestProgress, trackProgressSave, updateContinueWatching, type ContinueWatchingItem } from '@/lib/api'
+import type { ContinueWatchingItem } from '@/lib/api'
 import { deviceVideo, isTv, SvNative } from '@app/native/platform'
 
 /**
@@ -67,15 +67,4 @@ export async function finishNativePlayback(save: (item: ContinueWatchingItem) =>
   const progress = progressOf(result.positionS, result.durationS, result.ended)
   if (progress !== null) await save({ ...kept.item, progress }).catch(() => {})
   return typeof kept.returnTo === 'string' && kept.returnTo.startsWith('/') ? kept.returnTo : null
-}
-
-/** Save progress for the signed-in account, else on this device. */
-export function progressSaver(isAuthenticated: boolean, getToken: () => Promise<string>): (item: ContinueWatchingItem) => Promise<void> {
-  return (item) =>
-    trackProgressSave(
-      (async () => {
-        if (isAuthenticated) await updateContinueWatching(await getToken(), item)
-        else saveGuestProgress(item)
-      })()
-    )
 }

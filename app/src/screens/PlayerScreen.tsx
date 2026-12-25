@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, m } from 'framer-motion'
 import { ChevronDown, ChevronLeft, ListVideo, Maximize, Minimize, Server, SkipForward, X, Zap } from 'lucide-react'
 import { CONFIG, DEBRID_SERVER_ID, LEGACY_TORBOX_SERVER_ID, type Media } from '@/lib/config'
-import { buildEmbedUrl, logRecommendationInteraction, saveGuestProgress, trackProgressSave, updateContinueWatching } from '@/lib/api'
+import { buildEmbedUrl, logRecommendationInteraction } from '@/lib/api'
 import { deriveMediaDisplay } from '@/lib/mediaDisplay'
 import { nextEpisode } from '@/lib/episodeNavigation'
 import { cn, genreIdsOf } from '@/lib/utils'
@@ -28,7 +28,8 @@ import { ServerList, serverName, useServerOptions } from '@app/components/Server
 import { Sheet } from '@app/components/Sheet'
 import { PlayerTitleBar, useWindowedDesktop } from '@app/components/shell/PlayerTitleBar'
 import { SegmentedControl } from '@app/components/kit'
-import { CONTINUE_WATCHING_KEY, useLastWatched } from '@app/components/ContinueWatchingRow'
+import { CONTINUE_WATCHING_KEY, useLastWatched, useWatchingAccount } from '@app/lib/useWatching'
+import { saveWatching } from '@app/lib/watching'
 import { titlePath, tmdbImg } from '@app/components/media'
 import { setNativePlaybackContext } from '@app/native/nativePlayer'
 
@@ -175,22 +176,15 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   // Read at the time of saving: a change of server must not restart the episode's clock below
   const serverRef = useRef(server)
   serverRef.current = server
+  const account = useWatchingAccount()
+  const mediaRef = useRef(media)
+  mediaRef.current = media
   const saveProgress = useCallback(
     (s: number, e: number, progress: number) => {
       const item = { tmdbId: media.id, mediaType: kind, season: kind === 'tv' ? s : undefined, episode: kind === 'tv' ? e : undefined, progress, server: serverRef.current }
-      // Tracked, so the screen this one leaves for reads the list after the save, not before it
-      return trackProgressSave(
-        (async () => {
-          try {
-            if (isAuthenticated) await updateContinueWatching(await getAccessTokenSilently(), item)
-            else saveGuestProgress(item)
-          } catch {
-            /* progress is best-effort */
-          }
-        })()
-      )
+      return saveWatching(account, item, mediaRef.current)
     },
-    [media.id, kind, isAuthenticated, getAccessTokenSilently]
+    [media.id, kind, account]
   )
 
   const lastWatched = useLastWatched(kind, media.id)
@@ -233,7 +227,15 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
     else if (!isPremium && Date.now() - startedAt.current >= 30_000) void saveProgress(s, e, atLeast(s, e, 0.5))
     void queryClient.invalidateQueries({ queryKey: [CONTINUE_WATCHING_KEY] })
   }
-  useEffect(() => () => saveOnExit.current(), [])
+  useEffect(() => {
+    // Closing the app while it plays counts as leaving too
+    const closing = () => saveOnExit.current()
+    window.addEventListener('pagehide', closing)
+    return () => {
+      window.removeEventListener('pagehide', closing)
+      saveOnExit.current()
+    }
+  }, [])
 
   const onPremiumProgress = useCallback(
     (pos: number, duration: number) => {
