@@ -175,6 +175,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   // ── Where they are: kept as on the website, by either server's own word ────
   const runtime = kind === 'tv' ? media.episode_run_time?.[0] : media.runtime
   const { report } = useWatchProgress({ media, kind, season, episode, seasons, episodeCount, server, runtime, isPlaying: true })
+  const sharedPlace = useRef('')
   const embed = useEmbedPlayback({
     active: !isPremium,
     kind,
@@ -188,7 +189,10 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
       report(at)
       // Premium goes on from here too
       const key = titleResumeKey({ imdbId, title: display.title, year: display.year }, ...(kind === 'tv' ? [season, episode] : []))
-      if (at.position >= MIN_RESUME_S) saveResumePosition(key, at.position, at.duration)
+      // The first half minute says nothing yet; once past it, going back to the top counts too
+      if (at.position < MIN_RESUME_S && sharedPlace.current !== key) return
+      sharedPlace.current = key
+      saveResumePosition(key, at.position, at.duration)
     },
     onEpisode: goTo,
   })

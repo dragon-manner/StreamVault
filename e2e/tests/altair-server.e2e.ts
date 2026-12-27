@@ -154,6 +154,15 @@ test('a film that breaks midway offers another server, until it plays again', as
   await expect(screen.getByRole('button', 'Try Sirius')).toBeHidden()
 })
 
+signedInTest('TMDB is minutes out: once Altair says how long the film is, it goes to the very place', async ({ app, screen, browser, mockApi }) => {
+  mockApi.state.continueWatching = [{ tmdbId: MOVIE.id, mediaType: 'movie', progress: 0.5, server: 'beamcube', updatedAt: '2026-01-01T00:00:00' }]
+  await altair(browser, { has: true, duration: 152 * MINUTE })
+  await app.open(watchPath(MOVIE))
+  await screen.getByRole('button', 'Resume').tap()
+  await expect(embed(browser)).toHaveAttribute('src', new RegExp(`[?&]start=${74 * MINUTE}(&|$)`))
+  await expect(player(browser).getByText(`At ${76 * MINUTE}`)).toBeVisible()
+})
+
 signedInTest('back from Premium, Altair goes on from where the film is by then', async ({ app, screen, browser, mockApi }) => {
   mockApi.state.continueWatching = [{ tmdbId: MOVIE.id, mediaType: 'movie', progress: 0.25, server: 'beamcube', updatedAt: '2026-01-01T00:00:00' }]
   await altair(browser, { has: true, duration: 148 * MINUTE })

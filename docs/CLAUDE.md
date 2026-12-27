@@ -314,8 +314,10 @@ as it gives one, then ours, so nothing below it knows the difference. A device
 whose sign-in ended before it had one trades the ID token Auth0 left on it
 (`POST /me/session/restore`, `lib/auth0IdToken.ts`: signed by Auth0 for this
 app, at most 90 days ago). `middleware/auth.ts` takes either kind. Ours opens
-that one account and nothing of the admin's; suspending the account refuses
-it, and a new `ADMIN_JWT_SECRET` ends all of them. "Sign in again" is left as
+that one account and nothing of the admin's; suspending the account
+(the dashboard's Users panel) refuses it, and a new `ADMIN_JWT_SECRET` ends
+all of them. Blocking someone in Auth0's own dashboard isn't enough: a device
+that goes by our token doesn't ask Auth0 any more. "Sign in again" is left as
 the last resort (My Space, Premium), never on Home. In E2E,
 `user-access.e2e.ts` covers it.
 

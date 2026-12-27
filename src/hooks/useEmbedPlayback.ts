@@ -10,6 +10,8 @@ import { useWatchingAccount } from '@/hooks/useWatching'
 const PAGE_WITHIN_MS = 7_000
 /** Its page is in, and no film: Beamcube gets anime from elsewhere, 16–19 s (measured 2026-12-27). */
 const FILM_WITHIN_MS = 20_000
+/** Started this close to the place they left is close enough. */
+const NEAR_S = 10
 
 interface EmbedPlaying {
   /** False while nothing plays, or Premium does (it has a player of its own). */
@@ -76,8 +78,9 @@ export function useEmbedPlayback(playing: EmbedPlaying): EmbedPlayback {
     // Settled once, as it starts: what's saved while it plays mustn't start it over
     const { runtime } = now.current
     const from = server === BEAMCUBE_SERVER_ID ? placeToResume(rememberedItem(now.current.account, kind, id), kind === 'tv' ? { season, episode } : undefined) : 0
-    // TMDB has no running time for most series: then it's sent there once the player says how long it is
-    let seekTo = runtime ? 0 : from
+    // TMDB's running time is only near the film's own (26 minutes of anime are 25 to it), and most series
+    // have none: once the player says how long it really is, it's sent to the very place
+    let place = from
     setUrl(buildEmbedUrl(kind, server, id, { season, episode, startSeconds: runtime ? from * runtime * 60 : undefined }))
 
     let hasStarted = playbackWatcher()
@@ -114,14 +117,18 @@ export function useEmbedPlayback(playing: EmbedPlaying): EmbedPlayback {
       }
 
       const at = readPlayerPosition(message, kind === 'tv' ? { tmdbId: id, season, episode } : { tmdbId: id })
-      if (at && seekTo) {
-        sendBeamcubeCommand(now.current.frame, { command: 'seek', time: Math.floor(seekTo * at.duration) })
-        seekTo = 0
-        hasStarted = playbackWatcher()
-        return
-      }
       // Beamcube says 'play' at 0 while it changes source, however far in the film is
-      if (at && beamcube?.event !== 'play') now.current.onPosition(at)
+      if (at && beamcube?.event !== 'play') {
+        const time = Math.floor(place * at.duration)
+        const isThere = !place || Math.abs(time - at.position) <= NEAR_S
+        place = 0
+        if (!isThere) {
+          sendBeamcubeCommand(now.current.frame, { command: 'seek', time })
+          hasStarted = playbackWatcher()
+          return
+        }
+        now.current.onPosition(at)
+      }
 
       if (!hasStarted(message)) return
       clearTimeout(timer)

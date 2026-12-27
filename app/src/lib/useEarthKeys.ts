@@ -67,17 +67,18 @@ export function useEarthKeys(frame: HTMLIFrameElement | null, on: boolean): Eart
       setShown(time)
       if (!time.paused) hide = setTimeout(() => setShown(null), SHOWN_MS)
     }
+    const goThere = () => {
+      if (target === null) return
+      tell({ command: 'seek', time: target }, { at: target })
+      target = null
+    }
     const skip = (seconds: number) => {
       const now = said.current
       if (!now?.duration) return
       target = Math.min(Math.max((target ?? now.at) + seconds, 0), Math.max(now.duration - 5, 0))
       show({ ...now, at: target })
       clearTimeout(settle)
-      settle = setTimeout(() => {
-        if (target === null) return
-        tell({ command: 'seek', time: target }, { at: target })
-        target = null
-      }, SETTLE_MS)
+      settle = setTimeout(goThere, SETTLE_MS)
     }
     const pause = (paused: boolean) => {
       tell({ command: paused ? 'pause' : 'play' }, { paused })
@@ -121,6 +122,8 @@ export function useEarthKeys(frame: HTMLIFrameElement | null, on: boolean): Eart
       window.removeEventListener('blur', onBlur)
       clearTimeout(back)
       clearTimeout(settle)
+      // A sheet opened over it, say: the skip they made stands (a frame that's gone takes no command)
+      goThere()
       clearTimeout(hide)
       setShown(null)
     }
