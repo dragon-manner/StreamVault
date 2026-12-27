@@ -218,3 +218,34 @@ signedInTest('an approved account streams Premium but isn’t offered the file u
   await screen.getByRole('button', /^Download/).first().tap()
   await expect(screen.getByRole('dialog', 'Download').getByRole('link', 'Open 1080p in torrent app')).toBeVisible()
 })
+
+/** Pick Premium for the film and press Play, whatever comes of it. */
+async function startPremium(app: { open(path: string): Promise<unknown> }, screen: Screen) {
+  await app.open(watchPath(MOVIE))
+  await screen.getByRole('combobox', 'Server').tap()
+  await screen.getByRole('option', /^Premium/).tap()
+  await screen.getByRole('button', /^Play( Now)?$/).first().tap()
+}
+
+signedInTest('a member whose sign-in has run out is asked to sign in again, not told they have no Premium', async ({ app, screen, browser, mockApi }) => {
+  account(mockApi, SIGNED_IN.sub).premiumAccess = 'granted'
+  mockApi.state.asApp = true
+  await browser.addInitScript(() => localStorage.setItem('e2e_mock_sign_in_over', 'true'))
+  await startPremium(app, screen)
+
+  await expect(screen.getByText('Sign in again to watch with Premium')).toBeVisible()
+  await expect(screen.getByRole('button', 'Sign in again')).toBeVisible()
+  await expect(screen.getByText('Premium is invite-only')).toBeHidden()
+})
+
+signedInTest('a member whose access couldn’t be checked can try again, and plays', async ({ app, screen, mockApi }) => {
+  account(mockApi, SIGNED_IN.sub).premiumAccess = 'granted'
+  mockApi.state.asApp = true
+  mockApi.on('GET', '/me/access', { status: 503, json: { error: 'Couldn’t check', code: 'premium_check_failed' } })
+  await startPremium(app, screen)
+  await expect(screen.getByText('We couldn’t check your Premium access')).toBeVisible()
+
+  mockApi.on('GET', '/me/access', { json: { premium: true, premiumReason: 'granted', suspended: false, debridDownloads: false } })
+  await screen.getByRole('button', 'Try again').tap()
+  await expect(screen.getByTestId('debrid-video')).toBeVisible()
+})

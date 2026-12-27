@@ -1,4 +1,4 @@
-import { CONFIG, Media, MediaMode } from './config'
+import { BEAMCUBE_ORIGIN, BEAMCUBE_SERVER_ID, CONFIG, Media, MediaMode } from './config'
 import type { SkipSegments } from './skipSegments'
 import { getProviderById, WATCH_REGION } from './ottProviders'
 import { getDeviceContext } from './telemetry'
@@ -644,6 +644,53 @@ function fillMovieTemplate(template: string, tmdbId: number): string {
   return template.replace('{tmdbId}', String(tmdbId))
 }
 
+export interface BeamcubeCheckResult {
+  available: boolean
+  type: 'movie' | 'tv' | 'anime'
+  embedUrl: string
+  title?: string
+  year?: number
+  tmdb?: number
+  imdb?: string
+  anilist?: number
+  season?: number
+  episode?: number
+  quality?: string
+  added?: number
+  error?: string
+  transient?: boolean
+}
+
+/** Check Beamcube availability and quality (e.g. "4K") through the cached backend endpoint. */
+export async function fetchBeamcubeCheck(params: {
+  type: 'movie' | 'tv' | 'anime'
+  id: number | string
+  season?: number
+  episode?: number
+}): Promise<BeamcubeCheckResult> {
+  const qs = new URLSearchParams({ type: params.type, id: String(params.id) })
+  if (params.type === 'tv' && params.season !== undefined) qs.set('season', String(params.season))
+  if ((params.type === 'tv' || params.type === 'anime') && params.episode !== undefined) qs.set('episode', String(params.episode))
+  const res = await fetch(`${API_BASE}/beamcube/check?${qs.toString()}`)
+  if (!res.ok) throw new Error(`Beamcube check failed: ${res.status}`)
+  return (await res.json()) as BeamcubeCheckResult
+}
+
+function withBeamcubeOptions(
+  rawUrl: string,
+  options: { startSeconds?: number; subtitleLang?: string }
+): string {
+  if (!rawUrl) return rawUrl
+  const url = new URL(rawUrl)
+  if (typeof options.startSeconds === 'number' && Number.isFinite(options.startSeconds) && options.startSeconds > 0) {
+    url.searchParams.set('start', String(Math.floor(options.startSeconds)))
+  }
+  if (typeof options.subtitleLang === 'string' && /^(off|[a-z]{2,3}(?:-[A-Za-z0-9]{2,4})?)$/.test(options.subtitleLang)) {
+    url.searchParams.set('sub', options.subtitleLang)
+  }
+  return url.toString()
+}
+
 export function buildEmbedUrl(
   mode: MediaMode,
   provider: string,
@@ -652,20 +699,32 @@ export function buildEmbedUrl(
     season?: number
     episode?: number
     malId?: string
+    anilistId?: number
     subOrDub?: string
+    startSeconds?: number
+    subtitleLang?: string
     media?: Media // used to read media_type for documentaries and anime
   }
 ): string {
-  const { season = 1, episode = 1, media } = options
+  const { season = 1, episode = 1, media, anilistId, startSeconds, subtitleLang } = options
   const providers = CONFIG.STREAM_PROVIDERS as Record<string, string>
+
+  // Beamcube supports anime directly by AniList ID when available.
+  if (provider === BEAMCUBE_SERVER_ID && mode === 'anime' && typeof anilistId === 'number' && Number.isInteger(anilistId) && anilistId > 0) {
+    const base = `${BEAMCUBE_ORIGIN}/embed/anime/${anilistId}/${episode}?autoplay=1&color=2563EB&sub=en&next=0&episodes=0`
+    return withBeamcubeOptions(base, { startSeconds, subtitleLang })
+  }
+
+  const finalize = (url: string): string =>
+    provider === BEAMCUBE_SERVER_ID ? withBeamcubeOptions(url, { startSeconds, subtitleLang }) : url
 
   const tvUrl = (): string => {
     const template = providers[provider]
-    return template ? fillTvTemplate(template, mediaId, season, episode) : ''
+    return template ? finalize(fillTvTemplate(template, mediaId, season, episode)) : ''
   }
   const movieUrl = (): string => {
     const template = providers[`${provider}_movie`]
-    return template ? fillMovieTemplate(template, mediaId) : ''
+    return template ? finalize(fillMovieTemplate(template, mediaId)) : ''
   }
 
   // Documentaries and anime can be either a movie or a TV series — resolve by media_type.
@@ -994,13 +1053,32 @@ export interface MyAccess {
   suspended: boolean
   /** The Premium player may offer its file to save or open in VLC (absent from an older backend: yes). */
   debridDownloads?: boolean
+  /** The backend couldn't look the account up: this answer is a guess, not what the admin set. */
+  unsure?: boolean
 }
+
+/** GET /me/access wasn't answered; 401: the account's token was refused. */
+export class AccessCheckError extends Error {
+  constructor(readonly status: number) {
+    super(`Access check failed (${status})`)
+    this.name = 'AccessCheckError'
+  }
+}
+
+/** Longer than this and it isn't coming (a normal answer takes well under a second). */
+const ACCESS_ANSWER_MS = 10_000
 
 /** What the signed-in account may use, as the admin set it. */
 export async function fetchMyAccess(token: string): Promise<MyAccess> {
-  const res = await fetch(`${API_BASE}/me/access`, { headers: { Authorization: `Bearer ${token}` } })
-  if (!res.ok) throw new Error(`Access check failed (${res.status})`)
-  return res.json()
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), ACCESS_ANSWER_MS)
+  try {
+    const res = await fetch(`${API_BASE}/me/access`, { headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal })
+    if (!res.ok) throw new AccessCheckError(res.status)
+    return await res.json()
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /** Tell the backend who this account is, so the admin's Users panel can show it. */

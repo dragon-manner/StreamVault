@@ -26,6 +26,8 @@ export type PremiumAccess = (typeof PREMIUM_ACCESS_VALUES)[number]
 export interface UserAccess {
   premiumAccess: PremiumAccess
   suspended: boolean
+  /** The database didn't answer and nothing was known from before: 'none' here means "couldn't tell". */
+  unknown?: true
 }
 
 export type PremiumDecision =
@@ -114,10 +116,14 @@ export async function getUserAccess(userId: string): Promise<UserAccess> {
     .maybeSingle()
 
   if (error) {
-    if (isMissingSchema(error)) warnMissingSchemaOnce()
-    else logger.warn('User access lookup failed', { error: error.message })
     // Not cached: the next request asks again.
-    return NO_ACCESS
+    if (isMissingSchema(error)) {
+      warnMissingSchemaOnce()
+      return NO_ACCESS
+    }
+    logger.warn('User access lookup failed', { error: error.message })
+    // An approved account isn't unapproved by a database that didn't answer
+    return hit?.value ?? { ...NO_ACCESS, unknown: true }
   }
 
   const row = data as { premiumAccess?: string; suspendedAt?: string | null } | null
@@ -150,7 +156,7 @@ export async function isPremiumPausedForAll(): Promise<boolean> {
   if (error) {
     if (isMissingSchema(error)) warnMissingSchemaOnce()
     else logger.warn('Premium setting lookup failed', { error: error.message })
-    return false
+    return premiumSetting?.pausedForAll ?? false
   }
   const pausedForAll = (data as { value?: { pausedForAll?: unknown } } | null)?.value?.pausedForAll === true
   premiumSetting = { at: Date.now(), pausedForAll }
@@ -256,6 +262,24 @@ export function touchUser(userId: string): void {
     .then(({ error }) => {
       if (error && !isMissingSchema(error)) logger.warn('Could not record last seen', { error: error.message })
     })
+}
+
+/** The refusal comes from not knowing the account, not from what the admin decided: worth asking again. */
+export function couldNotTell(decision: PremiumDecision, access: UserAccess): boolean {
+  return decision === 'not-approved' && access.unknown === true
+}
+
+/** What GET /me/access answers. `debridDownloads`: whether the Premium player offers its file to save / open in VLC. */
+export function accessAnswer(decision: PremiumDecision, access: UserAccess, debridDownloads: boolean) {
+  return {
+    premium: decision === 'granted',
+    premiumReason: decision,
+    suspended: access.suspended,
+    debridDownloads,
+    // This "no" is a guess, so the app asks again. A mark, not an error status: apps before 4.0
+    // start the player over on an error, for as long as it lasts.
+    ...(couldNotTell(decision, access) ? { unsure: true as const } : {}),
+  }
 }
 
 export const __test = { accessCache, lastTouched }

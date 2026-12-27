@@ -1,8 +1,10 @@
 import { useEffect, useCallback, type ReactNode } from 'react'
 import { Auth0Provider, useAuth0 } from '@auth0/auth0-react'
 import { useNavigate } from 'react-router-dom'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { answerTvLink } from '@/lib/api'
+import { MY_ACCESS_QUERY_KEY } from '@/hooks/usePremiumAccess'
 import { desktop, isAndroid, isTv, SITE_URL } from '@app/native/platform'
 
 /**
@@ -51,10 +53,16 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
   )
 }
 
+/** The same account signed in again (its last sign-in had run out): what it may use is asked anew. */
+function askAccessAnew(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: [MY_ACCESS_QUERY_KEY] })
+}
+
 /** Catches the App Link Auth0 returns to, and links to titles on the site. */
 function AndroidRedirectHandler() {
   const { handleRedirectCallback } = useAuth0()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
 
   useEffect(() => {
     let remove: (() => void) | undefined
@@ -73,6 +81,7 @@ function AndroidRedirectHandler() {
           await Browser.close().catch(() => {})
           try {
             const result = await handleRedirectCallback(url)
+            askAccessAnew(queryClient)
             const returnTo = (result?.appState as { returnTo?: string } | undefined)?.returnTo
             navigate(returnTo || '/me', { replace: true })
             toast.success('Signed in')
@@ -101,7 +110,7 @@ function AndroidRedirectHandler() {
       remove = () => void handle.remove()
     })()
     return () => remove?.()
-  }, [handleRedirectCallback, navigate])
+  }, [handleRedirectCallback, navigate, queryClient])
 
   return null
 }
@@ -110,11 +119,14 @@ function AndroidRedirectHandler() {
 export function useAppAuth() {
   const { loginWithRedirect, handleRedirectCallback, logout, isAuthenticated, user, isLoading } = useAuth0()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
 
   const signIn = useCallback(
     async (opts: { signup?: boolean; returnTo?: string } = {}) => {
       const authorizationParams: { screen_hint?: 'signup'; prompt?: 'login' } = opts.signup ? { screen_hint: 'signup' } : {}
       if (isTv) {
+        // Signing in again: the TV's sign-in screen has nothing to do for an account it still has
+        if (isAuthenticated) await logout({ openUrl: false })
         navigate('/tv-signin', { state: { returnTo: opts.returnTo } })
         return
       }
@@ -152,6 +164,7 @@ export function useAppAuth() {
           const params = new URL(returned.url).searchParams
           if (params.has('error')) throw new Error(params.get('error_description') || 'Sign-in was cancelled')
           const result = await handleRedirectCallback(returned.url)
+          askAccessAnew(queryClient)
           writeSignedOut(false)
           const returnTo = (result?.appState as { returnTo?: string } | undefined)?.returnTo
           navigate(returnTo || '/me', { replace: true })
@@ -163,7 +176,7 @@ export function useAppAuth() {
       }
       await loginWithRedirect({ appState: { returnTo: opts.returnTo }, authorizationParams })
     },
-    [loginWithRedirect, handleRedirectCallback, navigate]
+    [loginWithRedirect, handleRedirectCallback, logout, isAuthenticated, navigate, queryClient]
   )
 
   const signOut = useCallback(async () => {

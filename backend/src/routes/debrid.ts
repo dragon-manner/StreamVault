@@ -142,7 +142,9 @@ router.get('/media-search', async (req: Request, res: Response) => {
   debrid.warmTorrentLookup()
 
   try {
-    return res.json({ data: await debrid.searchMediaReleases(search) })
+    const data = await debrid.searchMediaReleases(search)
+    if (data.length > 0) res.set('Cache-Control', 'private, max-age=120')
+    return res.json({ data })
   } catch (err: unknown) {
     logger.error('Debrid media-search failed', {
       title: search.title,
@@ -257,6 +259,8 @@ router.get('/media/:downloadId', async (req: Request, res: Response) => {
   try {
     const streams = await debrid.getMediaStreams(downloadId)
     if (!streams) return res.status(404).json({ error: 'No media info for this file yet' })
+    // Nothing to play from yet: Real-Debrid didn't answer in time, and may the next time it's asked
+    res.set('Cache-Control', streams.media || streams.hls ? 'private, max-age=3600' : 'no-store')
     return res.json(streams)
   } catch (err: unknown) {
     logger.error('Debrid media lookup failed', { downloadId, error: errorMessage(err) })

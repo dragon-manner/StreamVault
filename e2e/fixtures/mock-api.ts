@@ -431,6 +431,11 @@ export class MockApi {
       return ok({ data: { intro: [], recap: [], credits: [], preview: [], ...known } })
     })
 
+    // — Whether Altair (Beamcube) has a title (backend/src/routes/beamcube.ts): it does —
+    this.on('GET', '/beamcube/check', ({ query }) =>
+      ok({ available: true, type: query.get('type'), embedUrl: 'https://embed.beamcube.top/embed/', quality: '4K' })
+    )
+
     // — Signing in a TV from a phone (backend/src/routes/tvLink.ts): the site's half —
     this.on('GET', '/tv-link/:code', ({ params }) => {
       const link = this.state.tvLinks[params.code.toUpperCase().replace(/-/g, '')]

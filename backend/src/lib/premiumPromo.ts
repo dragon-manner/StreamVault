@@ -75,14 +75,15 @@ async function readSetting(): Promise<{ value: unknown; error: DbError | null }>
 /**
  * The free period as it stands. Read on every Premium call, so the stored
  * setting is cached for 30 s; whether it is still running is worked out from
- * `endsAt` each time, so it ends on the second. Unreadable: no promo.
+ * `endsAt` each time, so it ends on the second. Never read yet and unreadable: no promo.
  */
 export async function getPremiumPromo(): Promise<PremiumPromo> {
   if (cached && Date.now() - cached.at < TTL_MS) return promoFromSetting(cached.value)
   const { value, error } = await readSetting()
   if (error) {
     logger.warn('Premium promo lookup failed', { error: error.message })
-    return NONE
+    // What was read last still stands (its end is checked against the clock)
+    return cached ? promoFromSetting(cached.value) : NONE
   }
   cached = { at: Date.now(), value }
   return promoFromSetting(value)

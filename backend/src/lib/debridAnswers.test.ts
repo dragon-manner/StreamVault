@@ -68,6 +68,57 @@ describe('preparePlayback — the second start of a file', () => {
     expect(second).toEqual(first)
     expect(calls).toEqual([])
   })
+
+  it('skips /streaming/transcode when mediaInfos already supplies modelUrl and audio', async () => {
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+      const path = url.pathname.replace('/rest/1.0', '')
+      calls.push(`${init?.method ?? 'GET'} ${path}`)
+      if (path === '/torrents') return json([{ id: 'T1', hash: HASH, status: 'downloaded' }])
+      if (path === '/torrents/info/T1') {
+        return json({
+          id: 'T1', hash: HASH, status: 'downloaded', progress: 100,
+          files: [{ id: 1, path: '/Film.2024.1080p.WEB-DL.mkv', bytes: 2e9, selected: 1 }],
+          links: ['https://real-debrid.com/d/ABC'],
+        })
+      }
+      if (path === '/unrestrict/link') {
+        return json({ id: 'ABCDEFGHIJKLM128', filename: 'Film.2024.1080p.WEB-DL.mkv', filesize: 2e9, mimeType: 'video/x-matroska', download: 'https://44-4.download.real-debrid.com/d/ABCDEFGHIJKLM128/Film.mkv', streamable: 1 })
+      }
+      if (path.startsWith('/streaming/mediaInfos/')) {
+        return json({
+          duration: 7200,
+          modelUrl: 'https://4.stream.real-debrid.com/t/x/{audio}/{subtitles}/{audioCodec}/{quality}.{format}',
+          details: { video: { v: { codec: 'hevc' } }, audio: { eng1: { lang: 'English', lang_iso: 'eng', codec: 'eac3', channels: 6, stream: '0:1' } } },
+        })
+      }
+      if (path.startsWith('/streaming/transcode/')) return json({ apple: { original: 'https://stream.real-debrid.com/t/x/original.m3u8' } })
+      return json({ error: `unexpected ${path}` }, 500)
+    }) as typeof fetch
+
+    const answer = await preparePlayback({ hash: HASH })
+    expect(answer).toMatchObject({
+      status: 'ready',
+      hls: 'https://4.stream.real-debrid.com/t/x/eng1/none/aac/full.m3u8',
+    })
+    expect(calls.filter((c) => c.includes('/streaming/transcode/'))).toHaveLength(0)
+  })
+
+  it('deduplicates concurrent torrent info and unrestrict calls for the same file', async () => {
+    const baseFetch = globalThis.fetch
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+      if (url.pathname.includes('/torrents/info/') || url.pathname.includes('/unrestrict/link')) {
+        await new Promise((r) => setTimeout(r, 40))
+      }
+      return baseFetch(input, init)
+    }) as typeof fetch
+
+    const [a, b] = await Promise.all([preparePlayback({ hash: HASH }), preparePlayback({ hash: HASH })])
+    expect(a).toEqual(b)
+    expect(calls.filter((c) => c === 'GET /torrents/info/T1')).toHaveLength(1)
+    expect(calls.filter((c) => c === 'POST /unrestrict/link')).toHaveLength(1)
+  })
 })
 
 describe('preparePlayback — answering before the media info (the app reads the tracks itself)', () => {

@@ -65,7 +65,20 @@ async function deleteRedisByPattern(operation: string, pattern: string): Promise
   return deleted ?? 0
 }
 
-const createNamespace = (namespace: string, defaultTtl: number) => ({
+interface NamespaceOptions {
+  /**
+   * On a Redis miss, answer from this server's own copy if Redis never got the
+   * value: written while it was still connecting (or down), it's only here, and
+   * would otherwise be lost the moment Redis is back. A value Redis did have and
+   * no longer does was deleted, maybe by another server, and stays gone.
+   */
+  localOnMiss?: boolean
+}
+
+/** Marks this server's copy of a key as the only one: Redis didn't take it. */
+const onlyHere = (namespacedKey: string): string => `only-here:${namespacedKey}`
+
+const createNamespace = (namespace: string, defaultTtl: number, { localOnMiss = false }: NamespaceOptions = {}) => ({
   get: async <T>(key: string): Promise<T | undefined> => {
     const namespacedKey = toNamespacedKey(namespace, key)
 
@@ -74,7 +87,7 @@ const createNamespace = (namespace: string, defaultTtl: number) => ({
     })
 
     if (redisData !== undefined) {
-      if (!redisData) return undefined
+      if (!redisData) return localOnMiss && getLocalValue(onlyHere(namespacedKey)) ? getLocalValue<T>(namespacedKey) : undefined
 
       try {
         const parsed = JSON.parse(redisData) as T
@@ -101,6 +114,10 @@ const createNamespace = (namespace: string, defaultTtl: number) => ({
 
     // Always keep fallback warm, even when Redis is healthy.
     const localSet = setLocalValue(namespacedKey, value, effectiveTtl)
+    if (localOnMiss) {
+      if (redisSet) delLocalValue(onlyHere(namespacedKey))
+      else setLocalValue(onlyHere(namespacedKey), true, effectiveTtl)
+    }
     return Boolean(redisSet ?? localSet)
   },
 
@@ -112,6 +129,7 @@ const createNamespace = (namespace: string, defaultTtl: number) => ({
     })
 
     const localDeleted = delLocalValue(namespacedKey)
+    if (localOnMiss) delLocalValue(onlyHere(namespacedKey))
     return redisDeleted !== undefined ? redisDeleted : localDeleted
   },
 
@@ -169,14 +187,22 @@ export const subtitles = createNamespace('subtitles', 12 * 60 * 60)
 /**
  * TV sign-in links (routes/tvLink.ts): a code, the Auth0 address behind it,
  * and the phone's answer. 10 minutes; each write sets its own remaining time.
+ * These are the only record of a sign-in, not a copy of something kept
+ * elsewhere, so one started while Redis was connecting has to be found after.
  */
-export const tvLink = createNamespace('tvlink', 10 * 60)
+export const tvLink = createNamespace('tvlink', 10 * 60, { localOnMiss: true })
 
 /**
  * Skip times — intro, recap, credits (lib/skipSegments.ts, TheIntroDB): a
  * week by default; each write sets its own time (a day when nothing's known).
  */
 export const skipSegments = createNamespace('skip', 7 * 24 * 60 * 60)
+
+/**
+ * Beamcube availability lookups (lib/beamcube.ts): an hour by default;
+ * callers set shorter TTLs for unavailable titles and transient errors.
+ */
+export const beamcube = createNamespace('beamcube', 60 * 60)
 
 /**
  * Clear all caches completely

@@ -4,7 +4,7 @@ import { verifyAdminToken } from '../admin/auth'
 import { checkJwt } from './auth'
 import { getUserId } from '../utils/auth'
 import { isAppRequest, isOutdatedApp } from '../lib/clientKind'
-import { decidePremium, getUserAccess, isPremiumPausedForAll, touchUser, type PremiumDecision } from '../lib/userAccess'
+import { couldNotTell, decidePremium, getUserAccess, isPremiumPausedForAll, touchUser, type PremiumDecision } from '../lib/userAccess'
 import { getPremiumPromo } from '../lib/premiumPromo'
 
 /** What a refused viewer is told, by reason — the player shows the `code`'s own screen. */
@@ -45,12 +45,16 @@ function refuse(res: Response, decision: Exclude<PremiumDecision, 'granted'>) {
   return res.status(status).json({ error, code: `premium_${decision.replace(/-/g, '_')}` })
 }
 
+/** The database didn't say whether this account has Premium: not a "no". */
+const CHECK_FAILED = { error: "Couldn't check your Premium access just now. Try again in a moment.", code: 'premium_check_failed' } as const
+
 /**
  * The ⚡ Premium gate: the admin (TOTP sign-in) always; otherwise a signed-in
  * account the admin granted Premium in the dashboard, while it isn't paused,
  * suspended, or Premium paused for everyone — and only from the app. While
  * Premium is free for everyone (lib/premiumPromo), anyone in the app passes,
- * with or without an account. See lib/userAccess and lib/clientKind.
+ * with or without an account — so a sign-in that has run out doesn't keep a
+ * member out of what a guest has. See lib/userAccess and lib/clientKind.
  */
 export const requirePremiumAccess: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
   const header = req.headers.authorization
@@ -73,9 +77,11 @@ export const requirePremiumAccess: RequestHandler = (req: Request, res: Response
   }
 
   ;(checkJwt as RequestHandler)(req, res, (err?: unknown) => {
-    if (err) return next(err)
-    const userId = getUserId(req)
-    if (!userId) return refuse(res, 'sign-in-required')
+    const userId = err ? undefined : getUserId(req)
+    if (!userId) {
+      void guestDecision(req).then((decision) => (decision === 'granted' ? next() : err ? next(err) : refuse(res, 'sign-in-required')))
+      return
+    }
     touchUser(userId)
     Promise.all([getUserAccess(userId), isPremiumPausedForAll(), getPremiumPromo()]).then(([access, pausedForAll, promo]) => {
       const decision = decidePremium({
@@ -88,6 +94,7 @@ export const requirePremiumAccess: RequestHandler = (req: Request, res: Response
         outdatedApp: isOutdatedApp(req),
       })
       if (decision === 'granted') return next()
+      if (couldNotTell(decision, access)) return res.status(503).json(CHECK_FAILED)
       return refuse(res, decision)
     }, next)
   })

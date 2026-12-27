@@ -14,7 +14,8 @@ import { Suspense, lazy, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Lock } from 'lucide-react'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
-import type { PremiumReason } from '@/lib/api'
+import { useSignInAgain } from '@/hooks/useSignInAgain'
+import type { AccessReason } from '@/lib/premiumAccess'
 import AdminLoginModal from '@/components/admin/AdminLoginModal'
 import type { DebridPlayerPaneProps } from './DebridPlayerPane'
 import { ActionRow, PaneBackdrop, PremiumLoading, StatusMessage, primaryAction, secondaryAction } from './PremiumLoading'
@@ -25,7 +26,7 @@ import { useLeaveFullscreenWhen } from '@/lib/shellWindow'
 const DebridPlayerPane = lazy(() => loadDebridPlayer().then((module) => ({ default: module.DebridPlayerPane })))
 
 /** Why Premium won't play, and — `elsewhere` — what still does. */
-const NOTICES: Record<Exclude<PremiumReason, 'granted'>, { heading: string; body: string; elsewhere: string }> = {
+const NOTICES: Record<Exclude<AccessReason, 'granted'>, { heading: string; body: string; elsewhere: string }> = {
   'sign-in-required': {
     heading: 'Premium is invite-only',
     body: "It plays for the site's admin and for accounts the admin approves.",
@@ -61,6 +62,16 @@ const NOTICES: Record<Exclude<PremiumReason, 'granted'>, { heading: string; body
     body: 'Premium on your account plays in the StreamVault app for Android, Linux and Windows.',
     elsewhere: 'Every other server works here.',
   },
+  'sign-in-over': {
+    heading: 'Sign in again to watch with Premium',
+    body: 'Your sign-in has ended.',
+    elsewhere: 'Every other server works without it.',
+  },
+  'check-failed': {
+    heading: 'We couldn’t check your Premium access',
+    body: 'StreamVault’s server didn’t answer. We’ll keep trying.',
+    elsewhere: 'Every other server still works.',
+  },
 }
 
 const APP_DOWNLOAD_URL = 'https://github.com/dragon-manner/StreamVault/releases/latest'
@@ -78,6 +89,7 @@ export function PremiumPane({ elsewhere, ...props }: PremiumPaneProps) {
   // The admin token lands a moment before the sign-in animation ends; stay on
   // the notice until the modal says it's done, so the animation isn't cut off.
   const [signingIn, setSigningIn] = useState(false)
+  const signInAgain = useSignInAgain()
   // The desktop app: a notice instead of the film is no place to be stuck full screen
   useLeaveFullscreenWhen(!access.loading && !access.premium)
 
@@ -125,6 +137,16 @@ export function PremiumPane({ elsewhere, ...props }: PremiumPaneProps) {
             <Link to="/login" className={secondaryAction}>
               Sign in
             </Link>
+          )}
+          {access.reason === 'sign-in-over' && (
+            <button onClick={signInAgain} className={secondaryAction}>
+              Sign in again
+            </button>
+          )}
+          {access.reason === 'check-failed' && (
+            <button onClick={access.retry} className={secondaryAction}>
+              Try again
+            </button>
           )}
           <button onClick={() => setSigningIn(true)} className={secondaryAction}>
             Admin sign-in

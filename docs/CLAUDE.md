@@ -203,6 +203,7 @@ AUTH0_AUDIENCE=             # Auth0 audience
 RESEND_API_KEY=             # Resend key: "you have Premium" emails (lib/premiumEmail); unset = none sent
 MAIL_FROM=                  # optional, default "StreamVault <premium@stream-vault.site>" (domain verified in Resend)
 MAIL_REPLY_TO=              # optional
+PREMIUM_PRELOAD=            # optional: off = don't get popular films ready ahead (on = do it outside production too)
 ```
 
 ### MCP Servers (.env.local - optional)
@@ -285,6 +286,20 @@ session; set `mockApi.state.users` / `premiumPausedForAll` / `accessRequests` to
 accounts, and `mockApi.state.asApp = true` to play an approved account's Premium
 (as the app would).
 
+A failed check is never a "no" (2026-12-27: an account whose saved sign-in had
+ended got "Loading…" for good in the app, while a guest beside it played).
+`lib/premiumAccess` (tested) tells three things apart: what `/me/access` says,
+`sign-in-over` (Auth0 won't renew it: `invalid_grant`, `missing_refresh_token`,
+a 401 twice) and `check-failed` (asked again every 20 s). `usePremiumAccess`'s
+query always answers rather than throw, or every screen that waits for
+`loading` starts over with each retry. During the free period both play as a
+guest does, and `requirePremiumAccess` lets a token it can't verify pass as a
+guest; in the app, an account doesn't wait for its answer either. A database
+that doesn't answer leaves an account its last known access. With none known,
+`/me/access` marks its "no" with `unsure` (a mark, not an error: apps before
+4.0 start the player over on one) and `/debrid/*` answers 503
+(`premium_check_failed`).
+
 ### Premium free for everyone (the admin's free period)
 For as many days as the admin picks (1–90), anyone in the app plays Premium —
 no sign-in, no approval: the dashboard's "Premium free for everyone" card
@@ -346,6 +361,23 @@ Real-Debrid, from search to the first playable bytes: 2.7–4.3 s. That
 removes the media-info wait (~2 s), the apibay wait (0.5–2.5 s) and
 ffmpeg's jump to the index (~1.2 s). Production adds Render's round trips
 (0.25–0.8 s each, from India). The user had seen 7–8 s there.
+
+### Popular films are preloaded
+The backend gets the films on the home screens' first rows (trending, India's
+Netflix Top 10, popular, Hindi hits) ready before anyone opens them
+(`backend/src/lib/popularPreload.ts`, 20 s after the server starts, then every
+2 h; production only, `PREMIUM_PRELOAD=off`/`on` overrides). The release search
+of 40 films stays in the cache (`searchMediaReleases` with `renewForS`; a cold
+one took 0.4-4 s, 2026-12-27), and the releases the app would play first of the
+top 20 wait in the Real-Debrid account (`holdRelease`), so Play asks for the
+link only. It adds nothing Real-Debrid doesn't already have, never a cinema
+recording, and stops for the round when Real-Debrid is busy or refuses the
+account. Each torrent it adds gets an `AppSetting` row at once
+('premium-preload:<torrent id>', no migration) and is removed after its film's
+3 days off the lists, when every list answered; a torrent that was in the
+account before has no row, so it's never removed. `lib/preloadPick.ts` mirrors the
+player's ranking and search words: change `rankReleasesForPlayback` or
+`premiumQueryTitle` and `src/lib/preloadPick.test.ts` fails until both agree.
 
 ### Premium for series: the episode's copy
 What a series' episode plays from (2026-12-20, measured on live searches):

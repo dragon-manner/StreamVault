@@ -1,14 +1,14 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { ChevronLeft, Download, Share2, Heart, SkipForward, SkipBack, Check } from 'lucide-react'
 import { toast } from 'sonner'
-import { Media, MediaMode, CONFIG, DEBRID_SERVER_ID, LEGACY_TORBOX_SERVER_ID, defaultServer, serverOptions } from '@/lib/config'
+import { Media, MediaMode, CONFIG, BEAMCUBE_ORIGIN, BEAMCUBE_SERVER_ID, DEBRID_SERVER_ID, LEGACY_TORBOX_SERVER_ID, defaultServer, serverOptions } from '@/lib/config'
 import type { ReleaseControls } from '@/components/player/DebridPlayerPane'
 import { PremiumPane } from '@/components/player/PremiumPane'
 import { EmbedBrightness } from '@/components/player/EmbedBrightness'
 import { usePlayerBrightness } from '@/hooks/usePlayerBrightness'
-import { fetchTVSeasons, buildEmbedUrl, logRecommendationInteraction, isAdminAuthenticated } from '@/lib/api'
+import { fetchTVSeasons, fetchBeamcubeCheck, buildEmbedUrl, logRecommendationInteraction, isAdminAuthenticated } from '@/lib/api'
 import { useAuth0 } from '@auth0/auth0-react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useFavorites } from '@/context/FavoritesContext'
 import { useDislikes } from '@/context/DislikesContext'
 import { useIsMobile } from '@/hooks/useIsMobile'
@@ -28,7 +28,7 @@ import { useResumePoint } from '@/hooks/useWatching'
 import { useTrailer } from '@/hooks/useTrailer'
 import { useFranchiseOf } from '@/lib/franchises'
 import { useWatchProgress } from '@/hooks/useWatchProgress'
-import { readPlayerPosition } from '@/lib/playerReport'
+import { playbackWatcher, readBeamcubeEvent, readPlayerPosition, sendBeamcubeCommand } from '@/lib/playerReport'
 import { suggestions } from '@/lib/suggestions'
 import { useDebridToken } from '@/hooks/useDebridToken'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
@@ -115,6 +115,8 @@ export function MovieDetailModal({
   // Mirrored in a ref so the post-load watchdog can read the latest value
   // without being torn down and restarted on every telemetry message.
   const playbackStartedRef = useRef(false)
+  // Judges what the player posts; a new one whenever it has to prove itself again
+  const hasStarted = useRef(playbackWatcher())
   const [showStallPrompt, setShowStallPrompt] = useState(false)
   const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Two server pickers exist and only one is ever mounted (the desktop command
@@ -191,6 +193,12 @@ export function MovieDetailModal({
 
   // Where they left this title: the page opens on that episode and its server, and Play says so
   const resume = useResumePoint(initialMedia, typedMode)
+  // Ref so updating Continue Watching never reloads the iframe with a new start= param.
+  const resumeRef = useRef(resume)
+  resumeRef.current = resume
+  // Where Beamcube starts what's playing, settled once: details refreshed mid-film mustn't move
+  // it. `seekTo` (a fraction) waits for the player to say how long it is, when TMDB doesn't.
+  const beamcubeStartRef = useRef<{ of: string; startSeconds?: number; seekTo?: number } | null>(null)
   const [picked, setPicked] = useState(!!(initialSeason || initialEpisode))
   const resumeSeason = resume?.season
   const resumeEpisode = resume?.episode
@@ -281,12 +289,31 @@ export function MovieDetailModal({
   // Leaving the page mid-film shouldn't leave the browser fullscreen
   useEffect(() => () => exitPlaybackFullscreen(), [])
 
+  // Check Beamcube availability and quality through the cached backend route when selected.
+  const beamcubeCheckType = mode === 'tv' || (mode === 'documentary' && media.media_type === 'tv') || (mode === 'anime' && media.media_type === 'tv') ? 'tv' : 'movie'
+  const { data: beamcubeCheck } = useQuery({
+    queryKey: ['beamcube-check', beamcubeCheckType, media.id, beamcubeCheckType === 'tv' ? season : 0, beamcubeCheckType === 'tv' ? episode : 0],
+    queryFn: () =>
+      fetchBeamcubeCheck({
+        type: beamcubeCheckType,
+        id: media.id,
+        season: beamcubeCheckType === 'tv' ? season : undefined,
+        episode: beamcubeCheckType === 'tv' ? episode : undefined,
+      }),
+    enabled: server === BEAMCUBE_SERVER_ID,
+    staleTime: 30 * 60_000,
+    retry: 0,
+  })
+  const beamcubeUnavailable = server === BEAMCUBE_SERVER_ID && beamcubeCheck?.available === false && !beamcubeCheck.transient
+
   useEffect(() => {
     if (isPlaying) {
       // Real-Debrid plays from a native <video> (see DebridPlayerPane) rather than
       // an embed-provider iframe — it manages its own loading/error state, so
       // none of the iframe stall-detection below applies to it.
       if (server === DEBRID_SERVER_ID) {
+        // Back on Altair later, it starts from where they are by then
+        beamcubeStartRef.current = null
         setEmbedUrl('')
         setIframeLoaded(false)
         playbackStartedRef.current = false
@@ -294,13 +321,29 @@ export function MovieDetailModal({
         setShowStallPrompt(false)
         if (stallTimerRef.current) clearTimeout(stallTimerRef.current)
       } else {
-        const url = buildEmbedUrl(mode, server, media.id, { season, episode, media })
+        const playingNow = `${media.id}:${season}:${episode}`
+        if (server !== BEAMCUBE_SERVER_ID) {
+          beamcubeStartRef.current = null
+        } else if (beamcubeStartRef.current?.of !== playingNow) {
+          beamcubeStartRef.current = { of: playingNow }
+          const left = resumeRef.current
+          const sameEpisode = left?.season === undefined || (left.season === season && left.episode === episode)
+          if (left && sameEpisode && left.progress > 0 && left.progress < 0.95) {
+            // TMDB has no running time for most series
+            const runtimeMinutes = mode === 'tv' ? media.episode_run_time?.[0] : media.runtime
+            if (runtimeMinutes) beamcubeStartRef.current.startSeconds = Math.floor(left.progress * runtimeMinutes * 60)
+            else beamcubeStartRef.current.seekTo = left.progress
+          }
+        }
+        const startSeconds = beamcubeStartRef.current?.startSeconds
+        const url = buildEmbedUrl(mode, server, media.id, { season, episode, media, startSeconds })
         setEmbedUrl(url)
 
         // Reset the loading/stall UI for the new server or episode, and start
         // a fresh stall timer — cross-origin iframes never report load errors,
         // so a timeout is the only signal we have that a provider is slow/dead.
         setIframeLoaded(false)
+        hasStarted.current = playbackWatcher()
         playbackStartedRef.current = false
         setPlaybackStarted(false)
         setShowStallPrompt(false)
@@ -348,6 +391,8 @@ export function MovieDetailModal({
 
         logWatch()
       }
+    } else {
+      beamcubeStartRef.current = null
     }
 
     return () => {
@@ -377,13 +422,45 @@ export function MovieDetailModal({
       }
       if (!payload || typeof payload !== 'object') return
 
-      const { type } = payload as { type?: string }
-      if (type !== 'MEDIA_DATA' && type !== 'PLAYER_EVENT') return
+      const beamcubeEvent = event.origin === BEAMCUBE_ORIGIN ? readBeamcubeEvent(payload) : null
+      if (beamcubeEvent) {
+        if (beamcubeEvent.event === 'error') {
+          if (stallTimerRef.current) clearTimeout(stallTimerRef.current)
+          // Mid-film too: offered until the film moves on again
+          hasStarted.current = playbackWatcher()
+          playbackStartedRef.current = false
+          setPlaybackStarted(false)
+          setShowStallPrompt(true)
+          return
+        }
+        if (beamcubeEvent.event === 'episode') {
+          if (
+            mode === 'tv' &&
+            beamcubeEvent.season !== undefined &&
+            beamcubeEvent.episode !== undefined &&
+            (beamcubeEvent.season !== season || beamcubeEvent.episode !== episode)
+          ) {
+            setPicked(true)
+            setSeason(beamcubeEvent.season)
+            setEpisode(beamcubeEvent.episode)
+          }
+          return
+        }
+      }
 
-      // It says where it is, too: that's what Continue Watching keeps
+      // It says where it is: that's what Continue Watching keeps
       const at = readPlayerPosition(payload, mode === 'tv' ? { tmdbId: media.id, season, episode } : { tmdbId: media.id })
-      if (at) reportPosition(at)
+      const seekTo = beamcubeEvent && beamcubeStartRef.current?.seekTo
+      if (at && seekTo) {
+        sendBeamcubeCommand(frameEl, { command: 'seek', time: Math.floor(seekTo * at.duration) })
+        beamcubeStartRef.current = { ...beamcubeStartRef.current!, seekTo: undefined }
+        hasStarted.current = playbackWatcher()
+        return
+      }
+      // Altair says 'play' at 0 while it changes source, however far in the film is
+      if (at && beamcubeEvent?.event !== 'play') reportPosition(at)
 
+      if (!hasStarted.current(payload)) return
       playbackStartedRef.current = true
       setPlaybackStarted(true)
       setShowStallPrompt(false)
@@ -392,7 +469,7 @@ export function MovieDetailModal({
 
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [isPlaying, mode, media.id, season, episode, reportPosition])
+  }, [isPlaying, mode, media.id, season, episode, reportPosition, frameEl])
 
   // Lock body scroll
   useEffect(() => {
@@ -873,9 +950,9 @@ export function MovieDetailModal({
                           <span className="player-spinner" aria-hidden="true" />
                         </div>
                       )}
-                      {showStallPrompt && !playbackStarted && (
+                      {(showStallPrompt || beamcubeUnavailable) && !playbackStarted && (
                         <div className="absolute bottom-4 left-1/2 z-20 flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg bg-black/85 px-4 py-2.5 text-sm text-white/85 shadow-2xl">
-                          <span>This server is taking a while…</span>
+                          <span>{beamcubeUnavailable ? 'This server doesn’t have this title.' : 'This server is taking a while…'}</span>
                           <button
                             onClick={openServerPicker}
                             className="shrink-0 font-semibold text-white underline-offset-4 hover:underline"

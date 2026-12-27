@@ -85,6 +85,10 @@ export function Auth0Provider({ children }: { children: React.ReactNode }) {
     window.location.reload()
   }
   const getAccessTokenSilently = async (_options?: unknown) => {
+    // A saved sign-in Auth0 no longer renews: the account still looks signed in
+    if (localStorage.getItem('e2e_mock_sign_in_over') === 'true') {
+      throw Object.assign(new Error('Unknown or invalid refresh token.'), { error: 'invalid_grant' })
+    }
     return 'mock-access-token'
   }
   return (

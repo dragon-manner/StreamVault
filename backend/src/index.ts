@@ -1,5 +1,6 @@
 import './lib/loadEnv'
 import { warmNetflixTop10 } from './lib/netflixTop10'
+import { startPopularPreload, stopPopularPreload } from './lib/popularPreload'
 
 import express from 'express'
 import compression from 'compression'
@@ -21,7 +22,7 @@ import { httpsEnforcement } from './cybersecurity/httpsEnforcement'
 import favoritesRouter from './routes/favorites'
 import continueWatchingRouter from './routes/continueWatching'
 import { adminAccessRequestRouter, userAccessRequestRouter } from './routes/accessRequests'
-import tmdbRouter from './routes/tmdb'
+import tmdbRouter, { fetchTMDB } from './routes/tmdb'
 import adminRouter from './admin/routes'
 import recommendationsRouter from './routes/recommendations'
 import dislikesRouter from './routes/dislikes'
@@ -30,6 +31,7 @@ import releasesRouter from './routes/releases'
 import f1Router from './routes/f1'
 import tvLinkRouter from './routes/tvLink'
 import skipSegmentsRouter from './routes/skipSegments'
+import beamcubeRouter from './routes/beamcube'
 import meRouter from './routes/me'
 import premiumPromoRouter from './routes/premiumPromo'
 import adminUsersRouter from './routes/adminUsers'
@@ -138,6 +140,7 @@ app.use('/releases', releasesRouter)
 app.use('/f1', f1Router)
 app.use('/tv-link', tvLinkRouter)
 app.use('/skip-segments', skipSegmentsRouter)
+app.use('/beamcube', beamcubeRouter)
 // /sitemap-titles.xml — proxied by the frontend host onto the site's domain
 app.use('/', sitemapRouter)
 
@@ -220,6 +223,9 @@ const server = app.listen(Number(PORT), HOST, () => {
     // India's Netflix Top 10 is a 30 MB download — fetch it now, not on the first visitor
     warmNetflixTop10('IN')
   }, 3000)
+
+  // Popular films searched and waiting on Real-Debrid before anyone presses Play
+  startPopularPreload(fetchTMDB)
 })
 
 server.on('error', (err: NodeJS.ErrnoException) => {
@@ -245,6 +251,7 @@ async function shutdown(signal: string) {
   logger.info('Shutdown signal received, draining connections', { signal })
 
   if (warmupTimer) clearTimeout(warmupTimer)
+  const preloadStopped = stopPopularPreload()
 
   // Stop accepting new connections, then wait for in-flight ones to finish.
   const closed = new Promise<void>((resolve) => server.close(() => resolve()))
@@ -264,6 +271,9 @@ async function shutdown(signal: string) {
   try {
     await closed
     logger.info('HTTP connections drained')
+
+    // A torrent being added gets written down first, or nothing would know to remove it later
+    await Promise.race([preloadStopped, delay(5_000)])
 
     // Redis may be mid-reconnect, in which case quit() blocks waiting for a
     // connection that will never arrive. Cap it rather than hang the drain.

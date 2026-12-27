@@ -39,6 +39,7 @@ export function ServerList({
 }) {
   const navigate = useNavigate()
   const options = useServerOptions(kind)
+  const { signInOver } = usePremiumAccess()
   return (
     <div className="glass-card overflow-hidden rounded-[16px]">
       {options.map((option, i) => {
@@ -74,7 +75,7 @@ export function ServerList({
                 {didFail
                   ? 'Didn’t start just now'
                   : isPremium
-                    ? option.locked ? 'Invite only — tap to get Premium' : 'Real-Debrid · our own player, subtitles, downloads'
+                    ? option.locked ? (signInOver ? 'Sign in again to use it' : 'Invite only — tap to get Premium') : 'Real-Debrid · our own player, subtitles, downloads'
                     : meta?.quality}
               </span>
             </span>
