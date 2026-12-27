@@ -200,6 +200,7 @@ SUPABASE_ANON_KEY=          # Supabase anon key
 TMDB_API_KEY=               # TMDB API key
 AUTH0_DOMAIN=               # Auth0 domain
 AUTH0_AUDIENCE=             # Auth0 audience
+AUTH0_CLIENT_ID=            # optional, default: the released apps' client (whose ID tokens /me/session/restore takes)
 RESEND_API_KEY=             # Resend key: "you have Premium" emails (lib/premiumEmail); unset = none sent
 MAIL_FROM=                  # optional, default "StreamVault <premium@stream-vault.site>" (domain verified in Resend)
 MAIL_REPLY_TO=              # optional
@@ -300,6 +301,24 @@ that doesn't answer leaves an account its last known access. With none known,
 4.0 start the player over on one) and `/debrid/*` answers 503
 (`premium_check_failed`).
 
+### Signing in is once
+Auth0 ends every saved sign-in after a while, and the account then sat on the
+device with nothing of it working. **The user doesn't want people asked to
+sign in again** (2026-12-28), so StreamVault has a token of its own for a
+signed-in device: `POST /me/session` (backend `lib/accountSession.ts`: HS256,
+a key made from `ADMIN_JWT_SECRET`, a year from the last use), kept in
+`localStorage['sv:account-session']` by `src/lib/accountSession.ts` and
+renewed once a day. `KeepSignedIn` sits right inside Auth0's provider, on the
+site and in the app, and wraps `getAccessTokenSilently`: Auth0's token as long
+as it gives one, then ours, so nothing below it knows the difference. A device
+whose sign-in ended before it had one trades the ID token Auth0 left on it
+(`POST /me/session/restore`, `lib/auth0IdToken.ts`: signed by Auth0 for this
+app, at most 90 days ago). `middleware/auth.ts` takes either kind. Ours opens
+that one account and nothing of the admin's; suspending the account refuses
+it, and a new `ADMIN_JWT_SECRET` ends all of them. "Sign in again" is left as
+the last resort (My Space, Premium), never on Home. In E2E,
+`user-access.e2e.ts` covers it.
+
 ### Premium free for everyone (the admin's free period)
 For as many days as the admin picks (1–90), anyone in the app plays Premium —
 no sign-in, no approval: the dashboard's "Premium free for everyone" card
@@ -323,6 +342,31 @@ only (no Premium downloads). Members are emailed with
 `backend/scripts/send-promo-email.ts` (plain text, `lib/promoEmail.ts`; dry
 run by default, `--send --log <file>` never mails anyone twice). E2E:
 `mockApi.state.premiumPromo`, `e2e/tests/premium-free-for-all.e2e.ts`.
+
+### The free servers: Altair on the site, Earth in the app
+Both are Beamcube (`beamcube`, embed.beamcube.top), the default since
+2026-12-28: no pop-ups, up to 4K, and its player says where the film is. The
+website lists eight embeds (`STREAM_PROVIDER_LIST`, first = default) and
+starts on the first, but **anime starts on Sirius** (VidFast): Beamcube gets
+it from another site, slower, and One Piece, Naruto and Spirited Away not at
+all (`src/lib/startingServer.ts`). When the availability check says Altair
+hasn't got a title, the site goes on to the next server by itself, unless the
+viewer picked it; a film that doesn't start gets a one-tap "Try Sirius". The
+app has Earth and Premium only (`app/src/lib/servers.ts`; the user had Sirius
+taken out).
+
+`src/hooks/useEmbedPlayback.ts` runs an embed for both: where it starts
+(`placeToResume`), whether the film really moves (`ready` and `play` prove
+nothing, only a `time` that goes on), stalls, and the place. In the app the
+place goes to Premium's key as well (`titleResumeKey`), so switching servers
+goes on at the same second either way. Beamcube's player ignores a remote's OK
+and shows nothing when told to skip, so the app keeps the keys
+(`app/src/lib/useEarthKeys.ts`: OK/Space/K pause, ← → 10 s a press, one seek
+once they stop) and shows the time itself. On a TV the frame never gets the
+focus. Anime plays in cinesrc.st's player *inside* Beamcube's page: its time
+comes through, commands don't, so `sendBeamcubeCommand` posts them to that
+inner frame too. Beamcube turns away headless Chrome and rate-limits several
+streams at once: test it lightly.
 
 ### Premium starts instantly in the app
 On a title page, Premium gets the release ready on Real-Debrid
