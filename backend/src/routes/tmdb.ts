@@ -10,6 +10,8 @@ import { TMDB_BASE_URL } from '../lib/tmdbBase'
 import { tmdbFetch } from '../lib/tmdbFetch'
 import { answerRows, MAX_ROWS, rowPaths, type ListAnswer, type ListRequest } from '../lib/catalogRows'
 import { rowsRateLimiter } from '../cybersecurity'
+import { FRANCHISES } from '../data/franchises'
+import { buildFranchise, type FranchisePage } from '../lib/franchise'
 
 const router = Router()
 
@@ -527,6 +529,48 @@ router.get('/collection/:id', async (req: Request, res: Response) => {
 })
 
 /**
+ * GET /tmdb/franchises
+ * The worlds with a page of their own, with the ids that tell which one a title belongs to.
+ */
+router.get('/franchises', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400')
+  res.json(FRANCHISES)
+})
+
+/** Being built right now, by slug: two visitors at once wait for the same one. */
+const buildingFranchise = new Map<string, Promise<FranchisePage>>()
+const FRANCHISE_TTL_S = 24 * 60 * 60
+
+/**
+ * GET /tmdb/franchises/:slug
+ * Every film and series of one, in the order they came out. A first look asks
+ * TMDB for each title, so the answer is kept for a day.
+ */
+router.get('/franchises/:slug', async (req: Request, res: Response) => {
+  const franchise = FRANCHISES.find((f) => f.slug === req.params.slug)
+  if (!franchise) return res.status(404).json({ error: 'No such franchise' })
+
+  const cacheKey = cache.generateCacheKey('franchise', franchise.slug)
+  try {
+    let page = await cache.tmdb.get<FranchisePage>(cacheKey)
+    if (!page) {
+      let building = buildingFranchise.get(franchise.slug)
+      if (!building) {
+        building = buildFranchise(franchise, fetchTMDB, new Date().toISOString().slice(0, 10)).finally(() => buildingFranchise.delete(franchise.slug))
+        buildingFranchise.set(franchise.slug, building)
+      }
+      page = await building
+      if (!page.partial) await cache.tmdb.set(cacheKey, page, FRANCHISE_TTL_S)
+    }
+    if (page.titles.length === 0) return res.status(502).json({ error: 'Failed to fetch franchise' })
+    res.setHeader('Cache-Control', page.partial ? 'no-store' : 'public, max-age=21600, stale-while-revalidate=604800')
+    res.json(page)
+  } catch (_error) {
+    res.status(500).json({ error: 'Failed to fetch franchise' })
+  }
+})
+
+/**
  * GET /tmdb/:mediaType/:id/similar
  * Get similar titles for a specific media item (used by guest "Because you watched" row)
  */
@@ -691,6 +735,9 @@ interface EpisodeSummary {
   still_path: string | null
   runtime: number | null
   air_date: string | null
+  /** TMDB's viewers' rating, 0–10, and how many gave one. */
+  vote_average: number
+  vote_count: number
 }
 
 /**
@@ -710,7 +757,7 @@ router.get('/tv/:id/season/:season', async (req: Request, res: Response) => {
   }
 
   try {
-    const cacheKey = cache.generateCacheKey('episodes', `${parsedId}:${parsedSeason}`)
+    const cacheKey = cache.generateCacheKey('episodes-rated', `${parsedId}:${parsedSeason}`)
     const cached = await cache.seasons.get(cacheKey)
     if (cached) {
       res.setHeader('X-Cache', 'HIT')
@@ -729,6 +776,8 @@ router.get('/tv/:id/season/:season', async (req: Request, res: Response) => {
         still_path: e.still_path ?? null,
         runtime: e.runtime ?? null,
         air_date: e.air_date ?? null,
+        vote_average: e.vote_average ?? 0,
+        vote_count: e.vote_count ?? 0,
       }))
 
     // fetchTMDB answers a rate-limited request with empty data rather than

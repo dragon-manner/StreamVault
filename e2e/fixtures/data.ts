@@ -25,6 +25,7 @@ export interface MediaFixture {
   imdb_id?: string
   external_ids?: { imdb_id: string }
   number_of_seasons?: number
+  seasons?: { season_number: number; episode_count: number; name: string }[]
   credits: { cast: { id: number; name: string; character: string; profile_path: string | null }[]; crew: [] }
 }
 
@@ -74,6 +75,11 @@ export const SECOND_MOVIE: MediaFixture = {
   imdb_id: 'tt0468569',
 }
 
+export const SHOW_SEASONS = [
+  { season_number: 1, episode_count: 7, name: 'Season 1' },
+  { season_number: 2, episode_count: 13, name: 'Season 2' },
+]
+
 export const SHOW: MediaFixture = {
   id: 1396,
   media_type: 'tv',
@@ -91,12 +97,8 @@ export const SHOW: MediaFixture = {
   external_ids: { imdb_id: 'tt0903747' },
   number_of_seasons: 2,
   credits: { cast: [], crew: [] },
+  seasons: SHOW_SEASONS,
 }
-
-export const SHOW_SEASONS = [
-  { season_number: 1, episode_count: 7, name: 'Season 1' },
-  { season_number: 2, episode_count: 13, name: 'Season 2' },
-]
 
 /** A season's episodes as /tmdb/tv/:id/season/:n answers — "S1 E3" is named "Episode Three of Season 1". */
 export function seasonEpisodes(season: number) {
@@ -109,6 +111,9 @@ export function seasonEpisodes(season: number) {
     still_path: null,
     runtime: 47,
     air_date: '2008-01-20',
+    vote_average: 8 + i / 10,
+    // The last ones are too new for their score to mean anything
+    vote_count: i < 3 ? 120 : 1,
   }))
 }
 
@@ -166,6 +171,33 @@ export function mediaById(type: 'movie' | 'tv', id: number): MediaFixture {
 
 export function page<T>(results: T[]) {
   return { page: 1, results, total_pages: 1, total_results: results.length }
+}
+
+/** One world with a page of its own, holding both films and the show. */
+export const FRANCHISE = {
+  slug: 'dream-heist',
+  name: 'Dream Heist',
+  tagline: 'Thieves, dreams and a chemistry teacher.',
+  backdrop: '/dream-heist.jpg',
+  collections: [] as number[],
+  movies: [MOVIE.id, SECOND_MOVIE.id],
+  tv: [SHOW.id],
+}
+
+export function franchisePage() {
+  const titles = [SECOND_MOVIE, SHOW, MOVIE].sort((a, b) =>
+    (a.release_date ?? a.first_air_date ?? '').localeCompare(b.release_date ?? b.first_air_date ?? '')
+  )
+  const { slug, name, tagline, backdrop } = FRANCHISE
+  return { slug, name, tagline, backdrop, titles, minutes: 600, partial: false }
+}
+
+/** TMDB's videos for every title: a trailer, beside a clip that isn't one. */
+export const VIDEOS = {
+  results: [
+    { key: 'e2e-clip', site: 'YouTube', type: 'Clip', official: true, name: 'A clip', iso_639_1: 'en' },
+    { key: 'e2e-trailer', site: 'YouTube', type: 'Trailer', official: true, name: 'Official Trailer', iso_639_1: 'en' },
+  ],
 }
 
 /** `/watch/movie/27205-inception` */

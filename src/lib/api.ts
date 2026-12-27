@@ -390,7 +390,7 @@ export async function fetchAnimeRow(kind: AnimeRowKind): Promise<Media[]> {
 export async function fetchMediaDetails(mode: MediaMode, id: number): Promise<Media | null> {
   if (!id) return null
 
-  const url = `${API_BASE}/tmdb/${mode}/${id}?append_to_response=credits,similar,images,release_dates,content_ratings,external_ids&include_image_language=en,null`
+  const url = `${API_BASE}/tmdb/${mode}/${id}?append_to_response=credits,similar,recommendations,images,release_dates,content_ratings,external_ids&include_image_language=en,null`
   const res = await fetch(url)
   if (!res.ok) {
     // Sanitize before logging — mode and id are trusted internal values, but we
@@ -428,6 +428,9 @@ export interface EpisodeSummary {
   /** Minutes, when TMDB knows it. */
   runtime: number | null
   air_date: string | null
+  /** TMDB's viewers' rating, 0–10, and how many gave one. */
+  vote_average?: number
+  vote_count?: number
 }
 
 export async function fetchSeasonEpisodes(tvId: number, season: number): Promise<EpisodeSummary[]> {
@@ -600,6 +603,8 @@ export async function updateContinueWatching(token: string, data: ContinueWatchi
       Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(data),
+    // Sent as the page closes, too
+    keepalive: true,
   })
 
   if (!res.ok) throw new Error('Failed to update continue watching')

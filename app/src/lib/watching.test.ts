@@ -1,12 +1,22 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import type { LibraryItem } from '@app/library/types'
-import { libraryWatching, mergeWatching, readWatching, readWatchingEntries, rememberedWatching, removeWatching, saveLibraryWatching, saveWatching, watchedAt, type WatchedItem } from './watching'
+import { libraryWatching, mergeWatching, readWatching, readWatchingEntries, rememberedWatching, rememberedItems, removeWatching, saveLibraryWatching, saveWatching, watchedAt, type WatchedItem } from './watching'
 
 const real = { fetch: globalThis.fetch, storage: globalThis.localStorage }
 /** An account's list as the backend keeps it. */
 let db: WatchedItem[] = []
 let status = 200
 let sent: number[] = []
+/** Requests of this method wait for `let go` before the backend sees them. */
+let held: { method: string; until: Promise<void> } | null = null
+const hold = (method: string) => {
+  let letGo = () => {}
+  held = { method, until: new Promise<void>((resolve) => (letGo = resolve)) }
+  return () => {
+    held = null
+    letGo()
+  }
+}
 
 beforeEach(() => {
   const kept = new Map<string, string>()
@@ -14,7 +24,9 @@ beforeEach(() => {
   db = []
   status = 200
   sent = []
+  held = null
   globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    if (held?.method === (init?.method ?? 'GET')) await held.until
     if (status !== 200) return new Response('{}', { status })
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : null
     if (String(input).endsWith('continue-watching-details')) return Response.json((body as WatchedItem[]).map((item) => ({ media: { id: item.tmdbId, title: `Film ${item.tmdbId}` }, item })))
@@ -108,6 +120,71 @@ describe('Continue Watching', () => {
     expect((await readWatching(sam)).items).toEqual([])
     await settled()
     expect(sent).toEqual([])
+  })
+
+  test('an older place sent again never lands on top of a newer one', async () => {
+    status = 500
+    await saveWatching(sam, film(5, 0.2))
+    status = 200
+    const letGo = hold('POST')
+    await readWatching(sam)
+    await settled()
+    // The old one is on its way when the viewer gets further, and only the first is held up
+    const further = saveWatching(sam, film(5, 0.6))
+    letGo()
+    await further
+    await settled()
+    expect(sent).toEqual([5, 5])
+    expect(db).toMatchObject([{ tmdbId: 5, progress: 0.6 }])
+    expect(rememberedItems(sam)).toMatchObject([{ progress: 0.6 }])
+  })
+
+  test('one saved again before its turn is sent once, as it is now', async () => {
+    status = 500
+    for (const id of [1, 2]) await saveWatching(sam, film(id, 0.2))
+    status = 200
+    const letGo = hold('POST')
+    await readWatching(sam)
+    await settled()
+    held = null
+    await saveWatching(sam, film(2, 0.7))
+    letGo()
+    await settled()
+    expect(sent).toEqual([2, 1])
+    expect(db.find((i) => i.tmdbId === 2)).toMatchObject({ progress: 0.7 })
+  })
+
+  test('a title taken off stays off, though a place of it was being sent, or was next', async () => {
+    status = 500
+    for (const id of [1, 2]) await saveWatching(sam, film(id))
+    status = 200
+    const letGo = hold('POST')
+    await readWatching(sam)
+    await settled()
+    const gone = Promise.all([removeWatching(sam, film(1)), removeWatching(sam, film(2))])
+    letGo()
+    await gone
+    await settled()
+    expect(sent).toEqual([1])
+    expect(db).toEqual([])
+    expect(rememberedItems(sam)).toEqual([])
+  })
+
+  test('a place saved while the list is being read is kept, whatever the list says', async () => {
+    status = 500
+    await saveWatching(sam, film(5, 0.2))
+    status = 200
+    db = [{ ...film(5, 0.4), updatedAt: new Date(Date.now() + 5).toISOString() }]
+    const letGo = hold('GET')
+    const read = readWatching(sam)
+    await settled()
+    const offline = { key: 'sam', getToken: () => Promise.reject(new Error('offline')) }
+    await saveWatching(offline, film(5, 0.9))
+    letGo()
+    await read
+    expect(rememberedItems(sam)).toMatchObject([{ progress: 0.9 }])
+    await settled()
+    expect(db).toMatchObject([{ progress: 0.9 }])
   })
 
   test('the database’s times are UTC', () => {

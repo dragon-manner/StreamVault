@@ -114,7 +114,7 @@
       --secondary-foreground: 222 47% 11%;
 
       --muted: 210 40% 96%;
-      --muted-foreground: 215 16% 47%;
+      --muted-foreground: 215 16% 44%;
 
       --accent: 199 89% 48%;
       --accent-foreground: 0 0% 100%;
@@ -530,6 +530,16 @@
       @keyframes fade {
         from { opacity: 0; }
         to   { opacity: 1; }
+      }
+
+      /* The hover preview, growing out of the poster it belongs to */
+      .animate-preview {
+        animation: preview 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+      }
+
+      @keyframes preview {
+        from { opacity: 0; transform: scale(0.82); }
+        to   { opacity: 1; transform: none; }
       }
 
       .animate-slide-up {

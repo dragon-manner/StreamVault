@@ -17,11 +17,7 @@ const ABU_DHABI = `/f1/${F1_YEAR}/24`
 
 test('the header leads to the F1 archive', { tags: ['smoke'] }, async ({ app, screen, browser }) => {
   await app.open('/')
-  const phone = (await browser.evaluate(() => window.innerWidth)) < 768
-  await screen
-    .getByRole('banner')
-    .getByRole(phone ? 'tab' : 'link', 'F1')
-    .tap()
+  await screen.getByRole('banner').getByRole('link', 'F1').tap()
   await expect(browser).toHaveURL(/\/f1$/)
   await expect(screen.getByRole('heading', /season$/, { level: 1 })).toBeVisible()
 })

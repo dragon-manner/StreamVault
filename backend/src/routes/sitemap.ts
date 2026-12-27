@@ -3,12 +3,13 @@ import { logger } from '../lib/logger'
 import { withTmdbRateLimit } from '../services/tmdbLimiter'
 import { TMDB_BASE_URL } from '../lib/tmdbBase'
 import { tmdbFetch } from '../lib/tmdbFetch'
+import { FRANCHISES } from '../data/franchises'
 
 /**
  * Title sitemap — every popular / top-rated / trending film, show and anime
- * as a /watch/<type>/<id>-<slug> URL, so search engines can find the title
- * pages. The site is a SPA: without this, the only way to reach a title page
- * is clicking through the app.
+ * as a /watch/<type>/<id>-<slug> URL, and every franchise's page, so search
+ * engines can find them. The site is a SPA: without this, the only way to
+ * reach a title page is clicking through the app.
  *
  * Served at /sitemap-titles.xml; the frontend host (vercel.json, netlify.toml)
  * proxies its own /sitemap-titles.xml here so the URLs sit on the site's
@@ -129,7 +130,8 @@ async function getSitemap(): Promise<string> {
     inFlight = collectUrls()
       .then((urls) => {
         if (urls.length === 0) throw new Error('no titles collected')
-        const xml = buildSitemapXml(urls, new Date().toISOString().slice(0, 10))
+        const franchises = FRANCHISES.map(({ slug }) => `${SITE_URL}/franchise/${slug}`)
+        const xml = buildSitemapXml([...franchises, ...urls], new Date().toISOString().slice(0, 10))
         cached = { xml, at: Date.now() }
         logger.info('[sitemap] built', { urls: urls.length })
         return xml

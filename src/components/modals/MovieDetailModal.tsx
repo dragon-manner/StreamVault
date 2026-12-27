@@ -6,7 +6,7 @@ import type { ReleaseControls } from '@/components/player/DebridPlayerPane'
 import { PremiumPane } from '@/components/player/PremiumPane'
 import { EmbedBrightness } from '@/components/player/EmbedBrightness'
 import { usePlayerBrightness } from '@/hooks/usePlayerBrightness'
-import { fetchTVSeasons, buildEmbedUrl, logRecommendationInteraction, updateContinueWatching, saveGuestProgress, trackProgressSave, isAdminAuthenticated } from '@/lib/api'
+import { fetchTVSeasons, buildEmbedUrl, logRecommendationInteraction, isAdminAuthenticated } from '@/lib/api'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useFavorites } from '@/context/FavoritesContext'
@@ -19,9 +19,17 @@ import { MobileDetailSheet } from './movie-detail/MobileDetailSheet'
 import { DownloadSheet, type DownloadTarget } from '@/components/downloads/DownloadSheet'
 import { enterPlaybackFullscreen, exitPlaybackFullscreen } from '@/lib/playbackFullscreen'
 import { DetailPanel } from './movie-detail/DetailPanel'
+import { MoreLikeThis } from './movie-detail/MoreLikeThis'
+import { TrailerDialog } from './TrailerDialog'
 import { EpisodeList, NowPlayingHeading, SourcePickers } from './movie-detail/NowPlaying'
 import { nowPlayingMeta } from './movie-detail/types'
 import { useSeasonEpisodes } from '@/hooks/useSeasonEpisodes'
+import { useResumePoint } from '@/hooks/useWatching'
+import { useTrailer } from '@/hooks/useTrailer'
+import { useFranchiseOf } from '@/lib/franchises'
+import { useWatchProgress } from '@/hooks/useWatchProgress'
+import { readPlayerPosition } from '@/lib/playerReport'
+import { suggestions } from '@/lib/suggestions'
 import { useDebridToken } from '@/hooks/useDebridToken'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
 import { useAudioLanguage } from '@/hooks/useAudioLanguage'
@@ -53,6 +61,24 @@ interface MovieDetailModalProps {
   autoPlay?: boolean
 }
 
+/**
+ * The server to start on. A saved one (Continue Watching) is kept — that's
+ * where the viewer's progress is. Anything else starts on Sirius (VidFast),
+ * the default, as does a saved id that outlived the provider it named
+ * (STREAM_PROVIDER_LIST in config.ts): trusting it left the player blank with
+ * no matching dropdown entry.
+ *
+ * ⚡ Premium (Real-Debrid, once "torbox") is admin-only: a row saved on it
+ * resumes there for an admin, and on the default server for anyone else
+ * rather than on a notice. It stays in the dropdown, last.
+ */
+function startingServer(mode: MediaMode, saved?: string): string {
+  if (saved === LEGACY_TORBOX_SERVER_ID || saved === DEBRID_SERVER_ID) {
+    return isAdminAuthenticated() && (mode === 'movie' || mode === 'tv') ? DEBRID_SERVER_ID : defaultServer(mode)
+  }
+  return saved && serverOptions(mode).some(({ id }) => id === saved) ? saved : defaultServer(mode)
+}
+
 export function MovieDetailModal({
   media: initialMedia,
   mode,
@@ -80,25 +106,7 @@ export function MovieDetailModal({
   // every control on the screen (two Play buttons, two server pickers).
   const isMobile = useIsMobile()
   const [embedUrl, setEmbedUrl] = useState('')
-  const [server, setServer] = useState(() => {
-    // A saved server id can outlive the provider it named (renamed/removed in
-    // STREAM_PROVIDER_LIST — see config.ts), which otherwise leaves the player
-    // silently blank with no matching dropdown entry. Fall back rather than
-    // trust a stale id.
-    //
-    // ⚡ Premium (Real-Debrid, once "torbox") is admin-only: a row saved on
-    // it resumes there for an admin, and on the default server for anyone
-    // else rather than on a notice. It stays in the dropdown, last.
-    if (initialServer === LEGACY_TORBOX_SERVER_ID || initialServer === DEBRID_SERVER_ID) {
-      return isAdminAuthenticated() && (mode === 'movie' || mode === 'tv') ? DEBRID_SERVER_ID : defaultServer(mode)
-    }
-    // A saved server (continue watching, quick view) is kept — that's where
-    // the viewer's progress is. Anything else starts on Sirius (VidFast), the default.
-    if (initialServer && serverOptions(mode).some(({ id }) => id === initialServer)) {
-      return initialServer
-    }
-    return defaultServer(mode)
-  })
+  const [server, setServer] = useState(() => startingServer(mode, initialServer))
   const [iframeLoaded, setIframeLoaded] = useState(false)
   /** The embed's frame: brightened or dimmed as a whole — its picture is another site's (Premium's controls have their own). */
   const [frameEl, setFrameEl] = useState<HTMLIFrameElement | null>(null)
@@ -133,8 +141,8 @@ export function MovieDetailModal({
     }
   }
   const [downloadTarget, setDownloadTarget] = useState<DownloadTarget | null>(null)
-  /** The phone title page has scrolled past its artwork — the top bar turns solid. */
-  const [sheetScrolled, setSheetScrolled] = useState(false)
+  /** The title page has scrolled past its artwork — the top bar turns solid. */
+  const [scrolled, setScrolled] = useState(false)
 
   const { isAuthenticated, getAccessTokenSilently } = useAuth0()
   const queryClient = useQueryClient()
@@ -181,40 +189,42 @@ export function MovieDetailModal({
   const favorited = isFavorited(initialMedia.id, typedMode)
   const disliked = isDisliked(initialMedia.id, typedMode)
 
-  // --- CONTINUE WATCHING PROGRESS TRACKING ---
-  // Since the player is a cross-origin iframe we can't read playback time.
-  // We use time-based heuristics instead.
-  const watchStartTimeRef = useRef<number | null>(null) // ms since epoch when current ep started
-  const startSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const prevEpisodeRef = useRef<{ season: number; episode: number } | null>(null)
+  // Where they left this title: the page opens on that episode and its server, and Play says so
+  const resume = useResumePoint(initialMedia, typedMode)
+  const [picked, setPicked] = useState(!!(initialSeason || initialEpisode))
+  const resumeSeason = resume?.season
+  const resumeEpisode = resume?.episode
+  useEffect(() => {
+    if (picked || isPlaying || !resumeSeason || !resumeEpisode) return
+    setSeason(resumeSeason)
+    setEpisode(resumeEpisode)
+  }, [picked, isPlaying, resumeSeason, resumeEpisode])
+  const serverPicked = useRef(!!initialServer)
+  const pickServer = (id: string) => {
+    serverPicked.current = true
+    setServer(id)
+  }
+  const resumeServer = resume?.server
+  useEffect(() => {
+    if (resumeServer && !serverPicked.current && !isPlaying) setServer(startingServer(mode, resumeServer))
+  }, [resumeServer, isPlaying, mode])
 
-  // Persist progress for any episode (handles auth + guest)
-  const saveProgress = React.useCallback(
-    async (s: number, ep: number, prog: number) => {
-      if (mode !== 'movie' && mode !== 'tv') return
-      const item = {
-        tmdbId: media.id,
-        mediaType: typedMode,
-        season: mode === 'tv' ? s : undefined,
-        episode: mode === 'tv' ? ep : undefined,
-        progress: prog,
-        server,
-      }
-      try {
-        if (isAuthenticated) {
-          // Do NOT pass authorizationParams: { audience } here — that forces a
-          // silent-auth iframe round-trip which can fail in restricted browsers,
-          // resulting in progress never being saved. Auth0 serves a cached token.
-          await trackProgressSave(getAccessTokenSilently().then((token) => updateContinueWatching(token, item)))
-        } else {
-          saveGuestProgress(item)
-        }
-      } catch (err) {
-        console.error('Failed to save continue watching progress:', err)
-      }
-    },
-    [media.id, typedMode, mode, server, isAuthenticated, getAccessTokenSilently]
-  )
+  const trailer = useTrailer(typedMode, initialMedia.id)
+  const [trailerOpen, setTrailerOpen] = useState(false)
+  const openTrailer = trailer ? () => setTrailerOpen(true) : undefined
+  const franchise = useFranchiseOf(initialMedia, typedMode)
+
+  const { report: reportPosition } = useWatchProgress({
+    media,
+    kind: typedMode,
+    season,
+    episode,
+    seasons,
+    episodeCount: currentSeasonEpisodes,
+    server,
+    runtime: mode === 'tv' ? media.episode_run_time?.[0] : media.runtime,
+    isPlaying: isPlaying && (mode === 'movie' || mode === 'tv'),
+  })
 
   /**
    * Share sheet on mobile, clipboard everywhere else. `navigator.share` must be
@@ -241,42 +251,14 @@ export function MovieDetailModal({
     setTimeout(() => setIsCopied(false), 2000)
   }
 
-  // --- Real-Debrid: real progress instead of the iframe heuristics ---
-  // Its player is our own <video>, so it reports the actual position; that
-  // replaces the guessed 0.1 / 0.5 below once it arrives.
-  /** Fraction watched of the current episode/film, or null until reported. */
-  const debridProgressRef = useRef<number | null>(null)
-  const lastDebridSaveRef = useRef(0)
-  const handleDebridProgress = React.useCallback(
+  const handlePlayerProgress = React.useCallback(
     (position: number, duration: number) => {
-      // Same bar as the iframe servers: 30s in before it counts as started.
-      if (!(duration > 0) || position < 30) return
-      const fraction = Math.min(position / duration, 0.99)
-      debridProgressRef.current = fraction
-      // The backend row only needs to be roughly current; the exact second
-      // lives in the player's own resume point.
-      if (Date.now() - lastDebridSaveRef.current < 60_000) return
-      lastDebridSaveRef.current = Date.now()
-      saveProgress(season, episode, fraction)
+      if (duration > 0) reportPosition({ position, duration })
     },
-    [saveProgress, season, episode]
+    [reportPosition]
   )
 
-  // Save mid-watch progress when the user leaves after >= 30s — the real
-  // position for Real-Debrid, an estimated 0.5 for embed servers.
-  const saveProgressOnExit = () => {
-    if (server === DEBRID_SERVER_ID && debridProgressRef.current !== null) {
-      saveProgress(season, episode, debridProgressRef.current)
-    } else if (isPlaying && watchStartTimeRef.current) {
-      const elapsed = Date.now() - watchStartTimeRef.current
-      if (elapsed >= 30_000) {
-        saveProgress(season, episode, 0.5)
-      }
-    }
-  }
-
   const handleClose = () => {
-    saveProgressOnExit()
     exitPlaybackFullscreen()
     onClose()
   }
@@ -292,7 +274,6 @@ export function MovieDetailModal({
 
   /** Back from the player to the title's details, without leaving the page. */
   const stopPlaying = () => {
-    saveProgressOnExit()
     exitPlaybackFullscreen()
     setIsPlaying(false)
   }
@@ -399,6 +380,10 @@ export function MovieDetailModal({
       const { type } = payload as { type?: string }
       if (type !== 'MEDIA_DATA' && type !== 'PLAYER_EVENT') return
 
+      // It says where it is, too: that's what Continue Watching keeps
+      const at = readPlayerPosition(payload, mode === 'tv' ? { tmdbId: media.id, season, episode } : { tmdbId: media.id })
+      if (at) reportPosition(at)
+
       playbackStartedRef.current = true
       setPlaybackStarted(true)
       setShowStallPrompt(false)
@@ -407,50 +392,7 @@ export function MovieDetailModal({
 
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [isPlaying])
-
-  // Save progress=0.1 after 30 seconds of playback (marks episode as "started")
-  useEffect(() => {
-    if (!isPlaying) return
-
-    // Record when this episode started
-    watchStartTimeRef.current = Date.now()
-    debridProgressRef.current = null
-    lastDebridSaveRef.current = 0
-
-    // Clear any existing start timer
-    if (startSaveTimerRef.current) clearTimeout(startSaveTimerRef.current)
-
-    startSaveTimerRef.current = setTimeout(() => {
-      // Real-Debrid already saved its real position — don't overwrite it.
-      if (debridProgressRef.current !== null) return
-      saveProgress(season, episode, 0.1)
-    }, 30_000) // 30 seconds
-
-    return () => {
-      if (startSaveTimerRef.current) clearTimeout(startSaveTimerRef.current)
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaying, season, episode])
-
-  // When the user skips to another episode while playing:
-  //  - mark the OLD episode as finished (0.99)
-  //  - record the NEW episode as started (0.1) via the timer above
-  useEffect(() => {
-    if (!isPlaying) {
-      prevEpisodeRef.current = null
-      return
-    }
-
-    const prev = prevEpisodeRef.current
-    if (prev && (prev.season !== season || prev.episode !== episode)) {
-      // Mark previous episode as done
-      saveProgress(prev.season, prev.episode, 0.99)
-    }
-
-    prevEpisodeRef.current = { season, episode }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [season, episode, isPlaying])
+  }, [isPlaying, mode, media.id, season, episode, reportPosition])
 
   // Lock body scroll
   useEffect(() => {
@@ -465,11 +407,9 @@ export function MovieDetailModal({
         fetchTVSeasons(initialMedia.id).then((data) => {
           setSeasons(data)
           if (data.length > 0) {
-            // Only fall back to the first season if an initialSeason wasn't passed down
-            if (!initialSeason) {
-              const firstSeason = data.find((s) => s.season_number === 1) || data[0]
-              setSeason(firstSeason.season_number)
-            }
+            // Only when there's no such season: the one asked for, or left off in, stands
+            const firstSeason = data.find((s) => s.season_number === 1) || data[0]
+            setSeason((current) => (data.some((s) => s.season_number === current) ? current : firstSeason.season_number))
           }
         }).catch((err) => {
           console.error('Failed to fetch seasons:', err)
@@ -478,7 +418,7 @@ export function MovieDetailModal({
       }, 100)
       return () => clearTimeout(timer)
     }
-  }, [initialMedia.id, mode, initialSeason])
+  }, [initialMedia.id, mode])
 
   useEffect(() => {
     const currentSeason = seasons.find((s) => s.season_number === season)
@@ -500,6 +440,7 @@ export function MovieDetailModal({
   // Episode navigation within and across seasons
   const goToEpisode = (target: EpisodePosition | null) => {
     if (!target) return // already at the first/last episode
+    setPicked(true)
     setSeason(target.season)
     setEpisode(target.episode)
   }
@@ -523,10 +464,17 @@ export function MovieDetailModal({
     seasons,
     episodeCount: currentSeasonEpisodes,
     server,
-    onSeasonChange: setSeason,
-    onEpisodeChange: setEpisode,
-    onServerChange: setServer,
+    onSeasonChange: (s) => {
+      setPicked(true)
+      setSeason(s)
+    },
+    onEpisodeChange: (ep) => {
+      setPicked(true)
+      setEpisode(ep)
+    },
+    onServerChange: pickServer,
     onPlay: startPlaying,
+    resume: resume && (mode !== 'tv' || (resume.season === season && resume.episode === episode)) ? resume : null,
   }
 
   const imdbId = media.imdb_id ?? media.external_ids?.imdb_id
@@ -542,6 +490,7 @@ export function MovieDetailModal({
       label: mode === 'tv' && s !== undefined && ep !== undefined ? [`S${s} · E${ep}`, episodeName].filter(Boolean).join(' · ') : undefined,
     })
   const playEpisode = (s: number, ep: number) => {
+    setPicked(true)
     setSeason(s)
     setEpisode(ep)
     startPlaying()
@@ -591,6 +540,10 @@ export function MovieDetailModal({
       clearTimeout(warmTimer)
     }
   }, [prefetchSeason, prefetchEpisode, isPlaying, title, display.year, imdbId, debridMediaType, getDebridToken, runtimeMinutes, audioLanguage, audioBase])
+  // Whole rows: three across on a phone, six (or four) on a desktop
+  const moreLikeThis = suggestions(media, isMobile ? 9 : 12)
+  /** The desktop title page goes on below the first screen. */
+  const hasMoreBelow = mode === 'tv' || moreLikeThis.length > 0
   const isDesktopShow = !isMobile && mode === 'tv'
   // Shares its query with the episode list, so naming the episode is free
   const { data: playingSeasonEpisodes } = useSeasonEpisodes(media.id, season, isPlaying && mode === 'tv')
@@ -649,7 +602,7 @@ export function MovieDetailModal({
           // The takeover player draws its own back control over the video
           isPlaying && 'player-hide-chrome',
           // Over the page's text once the artwork has scrolled away: a solid bar
-          isMobile && !isPlaying && sheetScrolled && 'bg-background/95 pb-2.5 shadow-lg shadow-black/40 backdrop-blur-md'
+          !isPlaying && scrolled && 'bg-background/95 pb-2.5 shadow-lg shadow-black/40 backdrop-blur-md md:py-3'
         )}
       >
         <button
@@ -694,7 +647,7 @@ export function MovieDetailModal({
           /* Mobile — scrollable sheet over the artwork */
           <div
             className="custom-scrollbar absolute inset-0 z-10 overflow-y-auto overscroll-contain"
-            onScroll={(e) => setSheetScrolled(e.currentTarget.scrollTop > 180)}
+            onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 180)}
           >
             <MobileDetailSheet
               tvId={media.id}
@@ -702,7 +655,7 @@ export function MovieDetailModal({
               playback={{
                 ...playbackControls,
                 onServerChange: (id) => {
-                  setServer(id)
+                  pickServer(id)
                   // Came here from the player's "Switch server": play on the new one
                   if (pickServerOnDetails) {
                     setPickServerOnDetails(false)
@@ -717,8 +670,10 @@ export function MovieDetailModal({
               isCopied={isCopied}
               onShare={handleShare}
               onDownload={openDownload}
+              onTrailer={openTrailer}
+              franchise={franchise}
               onPlayEpisode={playEpisode}
-              similar={media.similar?.results ?? []}
+              moreLikeThis={moreLikeThis}
               serverTriggerRef={mobileServerSelectTriggerRef}
               openServerPicker={pickServerOnDetails}
               onServerPickerOpenChange={(open) => {
@@ -727,21 +682,49 @@ export function MovieDetailModal({
             />
           </div>
         ) : (
-          /* Desktop — bottom-anchored */
-          <div className="absolute inset-0 z-10 flex flex-col overflow-y-auto">
+          /* Desktop — the title at the bottom of the first screen, with what
+             follows (episodes, similar titles) showing its edge below it */
+          <div className="custom-scrollbar absolute inset-0 z-10 overflow-y-auto" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 60)}>
             {/* pt clears the Back / My List bar when a short window makes this scroll */}
-            <div className="mx-auto mt-auto w-full max-w-[1500px] px-6 pb-12 pt-24 md:px-16 lg:px-24">
+            <div className={cn('mx-auto flex w-full max-w-[1500px] flex-col justify-end px-6 pb-12 pt-24 md:px-16 lg:px-24', hasMoreBelow ? 'min-h-[calc(100%-4.5rem)]' : 'min-h-full')}>
               <DetailPanel
                 display={display}
                 playback={playbackControls}
                 isPrePlay
                 onDownload={() => openDownload(season, episode)}
+                onTrailer={openTrailer}
+                franchise={franchise}
                 isLiked={isLiked}
                 onToggleLike={handleLikeToggle}
                 disliked={disliked}
                 onToggleDislike={() => toggleDislike(initialMedia.id, typedMode)}
               />
             </div>
+            {hasMoreBelow && (
+              <div className="bg-gradient-to-b from-transparent to-background to-[14rem]">
+                <div className="mx-auto w-full max-w-[1500px] space-y-12 px-6 pb-16 md:px-16 lg:px-24">
+                  {mode === 'tv' && (
+                    <EpisodeList
+                      tvId={media.id}
+                      seasons={seasons}
+                      season={season}
+                      episode={episode}
+                      episodeCount={currentSeasonEpisodes}
+                      onPick={playEpisode}
+                      markCurrent={false}
+                      density="comfortable"
+                      listClassName="-mx-2.5 grid gap-x-4 gap-y-1 lg:grid-cols-2"
+                    />
+                  )}
+                  <MoreLikeThis
+                    kind={typedMode}
+                    titles={moreLikeThis}
+                    captions
+                    gridClassName="grid-cols-4 gap-x-4 gap-y-6 lg:grid-cols-6"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         ))}
 
@@ -831,7 +814,7 @@ export function MovieDetailModal({
                       onSwitchServer={openServerPicker}
                       onBack={stopPlaying}
                       backdropUrl={heroImage}
-                      onProgress={handleDebridProgress}
+                      onProgress={handlePlayerProgress}
                       onNext={hasNextEpisode ? handleSkipNext : undefined}
                       nextLabel={nextLabel}
                       onReleaseControls={setReleaseControls}
@@ -951,7 +934,7 @@ export function MovieDetailModal({
                     <SourcePickers
                       mode={mode}
                       server={server}
-                      onServerChange={setServer}
+                      onServerChange={pickServer}
                       serverTriggerRef={serverSelectTriggerRef}
                       releaseControls={releaseControls}
                       size="desktop"
@@ -1010,6 +993,8 @@ export function MovieDetailModal({
           </div>
         </div>
       )}
+
+      <TrailerDialog trailer={trailer} title={title} open={trailerOpen} onClose={() => setTrailerOpen(false)} />
 
       <DownloadSheet
         target={downloadTarget}

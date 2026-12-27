@@ -1,221 +1,78 @@
-import { useState, useRef } from 'react'
-import { Media } from '@/lib/config'
-import { Play, MoreVertical, Trash2 } from 'lucide-react'
-import { QuickViewModal } from '@/components/modals/QuickViewModal'
-import { cn } from '@/lib/utils'
-import { ContinueWatchingItem, getImageUrl } from '@/lib/api'
+import { Play, X } from 'lucide-react'
+import { getImageUrl } from '@/lib/api'
+import type { WatchingEntry } from '@/lib/watching'
 
 interface Props {
-  media: Media
-  item: ContinueWatchingItem
-  onResume: (media: Media, season?: number, episode?: number, server?: string) => void
-  onRemove: (item: ContinueWatchingItem) => void
+  entry: WatchingEntry
+  onResume: () => void
+  onRemove: () => void
 }
 
-export function ContinueWatchingCard({
-  media,
-  item,
-  onResume,
-  onRemove,
-}: Props) {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [showQuickView, setShowQuickView] = useState(false)
-  const hoverTimeout = useRef<NodeJS.Timeout | null>(null)
-  const cardRef = useRef<HTMLDivElement>(null)
+/** 95 → "1h 35m" */
+function formatMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  if (!h) return `${m}m`
+  return m ? `${h}h ${m}m` : `${h}h`
+}
 
-  const handleMouseEnter = () => {
-    if (window.innerWidth < 768) return
-    hoverTimeout.current = setTimeout(() => {
-      setShowQuickView(true)
-    }, 1500)
-  }
+/** "42m left" — in per cent when nobody knows how long it is. */
+function timeLeft({ media, item }: WatchingEntry): string {
+  const runtime = item.mediaType === 'tv' ? media.episode_run_time?.[0] : media.runtime
+  if (!runtime) return `${Math.max(1, Math.round((1 - item.progress) * 100))}% left`
+  return `${formatMinutes(Math.max(1, Math.round((1 - item.progress) * runtime)))} left`
+}
 
-  const handleMouseLeave = () => {
-    if (hoverTimeout.current) clearTimeout(hoverTimeout.current)
-    setShowQuickView(false)
-  }
-
+/** A wide card: the scene, how far in, and which episode. A click carries on from there. */
+export function ContinueWatchingCard({ entry, onResume, onRemove }: Props) {
+  const { media, item, upNext } = entry
   const title = media.title || media.name || 'Unknown'
-
-  const getProgressLabel = () => {
-    if (item.progress < 0.2) return 'Start'
-    if (item.progress >= 0.2 && item.progress < 0.8) return 'Resume'
-    return null // Hidden by filter in parent (>0.95)
-  }
-
-  const progressLabel = getProgressLabel()
-
-  // Calculate mathematically accurate progress string
-  const runtime = item.mediaType === 'tv'
-    ? (media.episode_run_time?.[0] || 45)
-    : (media.runtime || 120)
-
-  const remainingMinutes = Math.max(0, runtime - Math.round(item.progress * runtime))
-
-  const formatTime = (mins: number) => {
-    if (mins < 60) return `${mins}m`
-    const h = Math.floor(mins / 60)
-    const m = mins % 60
-    return m > 0 ? `${h}h ${m}m` : `${h}h`
-  }
-
-  const handleOpen = () => {
-    onResume(media, item.season, item.episode, item.server)
-  }
-
-  const handlePosterKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault()
-      handleOpen()
-    }
-  }
+  const episode = item.mediaType === 'tv' ? `S${item.season ?? 1} · E${item.episode ?? 1}` : null
+  const note = upNext ? 'Next episode' : timeLeft(entry)
 
   return (
-    <div
-      ref={cardRef}
-      className={cn(
-        "group relative w-[34vw] min-w-[116px] max-w-[170px] flex-shrink-0 cursor-pointer",
-        "md:w-[clamp(170px,12.5vw,340px)] md:max-w-none",
-        showQuickView ? "z-50" : "z-0"
-      )}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-    >
-      {/* Play Overlay (hover + touch) */}
-      <div
-        className="absolute inset-0 z-10 hidden flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 pointer-events-none md:flex"
-      >
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            handleOpen();
-          }}
-          aria-label={`Play ${title}`}
-          className="rounded-full bg-white/90 p-3 shadow-lg shadow-black/30 transform scale-75 group-hover:scale-100 transition-all duration-300 pointer-events-auto hover:scale-110 hover:bg-white mb-2"
-        >
-          <Play className="h-6 w-6 text-black fill-black ml-0.5" />
-        </button>
-        {progressLabel && (
-          <span className="text-[10px] font-bold text-white bg-black/80 px-2.5 py-1 rounded shadow-lg pointer-events-none">
-            {progressLabel}
-          </span>
-        )}
-      </div>
-
-      {/* Menu Button */}
+    <div data-testid="continue-card" className="group/card relative w-[66vw] max-w-[270px] shrink-0 md:w-[clamp(250px,21vw,400px)] md:max-w-none">
       <button
-        aria-label="More options"
-        onClick={(e) => {
-          e.stopPropagation()
-          setMenuOpen((v) => !v)
-        }}
-        className="
-          absolute right-1.5 top-1.5 z-20
-          rounded-full bg-black/60 p-2
-          text-white
-          md:right-2 md:top-2 md:p-1.5
-          md:opacity-0 md:group-hover:opacity-100
-          transition
-          active:opacity-100
-          active:scale-95
-        "
+        onClick={onResume}
+        aria-label={`Resume ${title}${episode ? `, ${episode}` : ''}`}
+        className="block w-full rounded-xl text-left outline-none"
       >
-        <MoreVertical className="h-4 w-4" />
+        <span className="relative block aspect-video overflow-hidden rounded-xl bg-card ring-1 ring-inset ring-foreground/[0.06] group-focus-within/card:ring-2 group-focus-within/card:ring-foreground">
+          <img
+            src={getImageUrl(media.backdrop_path || media.poster_path, 'backdrop')}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover transition-transform duration-500 ease-out md:group-hover/card:scale-[1.04]"
+            onError={(e) => {
+              e.currentTarget.onerror = null
+              e.currentTarget.src = '/placeholder.svg'
+            }}
+          />
+          <span className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent" />
+          <span className="absolute inset-0 hidden items-center justify-center opacity-0 transition-opacity duration-200 md:flex md:group-hover/card:opacity-100">
+            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/95 shadow-lg shadow-black/40">
+              <Play className="ml-0.5 h-5 w-5 fill-black text-black" />
+            </span>
+          </span>
+          <span className="absolute inset-x-3 bottom-3 flex items-center gap-2.5">
+            <Play className="h-3.5 w-3.5 shrink-0 fill-white text-white" aria-hidden="true" />
+            <span className="h-1 flex-1 overflow-hidden rounded-full bg-white/30">
+              <span className="block h-full rounded-full bg-primary" style={{ width: upNext ? 0 : `${Math.max(3, item.progress * 100)}%` }} />
+            </span>
+          </span>
+        </span>
+        <span className="mt-2 block truncate px-0.5 text-sm font-semibold text-foreground">{title}</span>
+        <span className="mt-0.5 block truncate px-0.5 text-[13px] text-muted-foreground">{[episode, note].filter(Boolean).join(' · ')}</span>
       </button>
-
-      {/* Menu */}
-      {menuOpen && (
-        <>
-          {/* Backdrop to close menu */}
-          <div
-            className="fixed inset-0 z-25"
-            onClick={() => setMenuOpen(false)}
-            role="button"
-            tabIndex={0}
-          />
-          <div className="absolute right-2 top-10 z-30 w-44 rounded-md border border-border bg-card shadow-lg">
-            <button
-              onClick={(e) => {
-                e.stopPropagation()
-                onRemove(item)
-                setMenuOpen(false)
-              }}
-              className="
-                flex w-full items-center gap-2
-                px-3 py-2 text-sm
-                text-destructive
-                transition-colors
-                hover:bg-destructive/10
-                active:bg-destructive/20
-              "
-            >
-              <Trash2 className="h-4 w-4" />
-              Remove from Continue Watching
-            </button>
-          </div>
-        </>
-      )}
-
-      {/* Poster */}
-      <div
-        className="relative rounded-lg overflow-hidden cursor-pointer"
-        onClick={handleOpen}
-        onKeyDown={handlePosterKeyDown}
-        role="button"
-        tabIndex={0}
-        aria-label={`Resume ${title}`}
+      <button
+        onClick={onRemove}
+        aria-label={`Remove ${title} from Continue Watching`}
+        title="Remove"
+        className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white/90 transition-opacity hover:bg-black/80 focus-visible:opacity-100 md:opacity-0 md:group-hover/card:opacity-100"
       >
-        <img
-          src={getImageUrl(media.poster_path, 'poster')}
-          alt={title}
-          width={500}
-          height={750}
-          loading="lazy"
-          decoding="async"
-          className="aspect-[2/3] w-full object-cover rounded-lg md:aspect-auto md:h-[clamp(255px,18.75vw,510px)]"
-          onError={(e) => {
-            const target = e.currentTarget
-            target.onerror = null // Prevent infinite loop
-            target.src = '/placeholder.svg'
-          }}
-        />
-
-        {/* Progress Bar at Bottom */}
-        <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/20 transition-all duration-300 group-hover:h-1.5">
-          <div
-            className="h-full bg-primary transition-all duration-300 rounded-r-full shadow-[0_0_8px_var(--theme-primary)]"
-            style={{ width: `${item.progress * 100}%`, boxShadow: '0 0 10px rgba(225, 9, 20, 0.5)' }}
-          />
-
-          {/* Exact Time Remaining (Appears on Hover) */}
-          <div className="absolute right-2 bottom-3 hidden translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 md:block text-[10px] font-bold text-white bg-black/80 px-2 py-1 rounded shadow-[0_2px_8px_rgba(0,0,0,0.8)] pointer-events-none whitespace-nowrap border border-white/10">
-            {remainingMinutes === 0 ? 'Finishing...' : `${formatTime(remainingMinutes)} left`}
-          </div>
-        </div>
-
-        {/* Episode Badge for TV Shows */}
-        {item.mediaType === 'tv' && item.season && item.episode && (
-          <div className="absolute bottom-2 left-2 bg-black/80 px-2 py-1 rounded text-xs font-bold text-white">
-            S{item.season} · E{item.episode}
-          </div>
-        )}
-
-        {/* Progress Label Badge - removed from corner since it's centered under play button now */}
-
-
-      </div>
-
-      {showQuickView && (
-        <QuickViewModal
-          media={media}
-          onClose={() => setShowQuickView(false)}
-          onPlay={() => {
-            setShowQuickView(false)
-            onResume(media, item.season, item.episode, item.server)
-          }}
-          triggerRef={cardRef}
-        />
-      )}
+        <X className="h-4 w-4" />
+      </button>
     </div>
   )
 }

@@ -31,6 +31,7 @@ This file is automatically read by Claude Code at the start of each session to m
   - Continue watching tracking
   - Premium (Real-Debrid) server — admin + accounts the admin approves (+ everyone in the app during a free period)
   - Public release search for magnet-link downloads
+  - Franchise pages — a film and series world in release order
   - F1 archive — every season's race weekends, each session to watch (Premium) or download
   - Admin dashboard
 
@@ -403,6 +404,40 @@ under a second more of it arriving is reconnected at the same spot
 HEVC (Media Source without HEVC — some Android web views play HEVC from a
 file only): a Dolby/DTS HEVC file then needs Real-Debrid's conversion of the
 whole film (minutes on the user's tablet), so such releases are passed over.
+
+### Continue Watching
+One store for the site and the app: `src/lib/watching.ts` (the app's
+`app/src/lib/watching.ts` adds its Library). A place is written on the device
+first and sent to the account after; what the account hasn't taken waits on the
+device and is sent at the next read, so a backend that's down or a sign-in that
+ran out loses nothing. While something plays, `hooks/useWatchProgress` saves at
+30 s, every minute, and on every way out (Back, a closed tab, another app, the
+next episode). The place is the player's own when it reports one
+(`lib/playerReport`: PLAYER_EVENT / MEDIA_DATA messages); otherwise the time it
+has been open on top of where they were (`lib/watchClock`), capped at 90% so a
+guess never finishes anything. The site's row (`useContinueWatching('site')`)
+goes on from a finished episode to the next one that has aired; the app's lists
+the unfinished only. A title's page opens on the episode and server it was left
+on, and its Play button says "Resume S2 · E3" (`useResumePoint`). The backend
+never caches the list (`no-store`), and `lib/updateOrInsert` lets two saves of
+one title land at once.
+
+### Trailers and the hover preview
+Resting the mouse on a card for `QUICK_VIEW_HOVER_DELAY_MS` (4 s: the user found
+1 s too eager) opens `QuickViewModal`: the title's YouTube trailer from 25 s in,
+muted, over its artwork (`TrailerGlimpse`). Never the film itself. Titles have a
+Trailer button (`TrailerDialog`). `lib/trailer.ts` picks the video, for the app
+too. The frame is youtube-nocookie.com, listed in `scripts/gen-csp.ts`.
+
+### Franchises
+`/franchises` and `/franchise/:slug`: worlds like Batman or the YRF Spy
+Universe, everything in them in release order. TMDB only knows film series
+("collections"), so `backend/src/data/franchises.ts` lists each world's
+collections (new films arrive by themselves) plus the films and series outside
+them; add a world there and nothing else changes. `lib/franchise.ts` builds the
+page from TMDB (kept a day). A title says "Part of …" when it's in one. Ratings
+on cards and episodes are TMDB's; there is no IMDb source. An episode shows one
+from 3 votes up.
 
 ### F1 archive
 `/f1` on the website (`src/pages/F1*.tsx`) and in the app

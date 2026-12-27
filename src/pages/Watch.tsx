@@ -1,8 +1,8 @@
 import { useLocation, useParams, useNavigate } from 'react-router-dom'
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { fetchMediaDetails } from '@/lib/api'
-import { MediaMode } from '@/lib/config'
+import type { MediaMode } from '@/lib/config'
+import { mediaDetailsQuery } from '@/lib/mediaDetails'
 import { MovieDetailModal } from '@/components/modals/MovieDetailModal'
 import { MovieMeta } from '@/seo/MovieMeta'
 import { BreadcrumbJsonLd, MovieJsonLd, VideoObjectJsonLd, WatchActionJsonLd } from '@/seo/JsonLd'
@@ -19,20 +19,14 @@ const Watch = () => {
 
   const tmdbId = idAndSlug ? idAndSlug.split('-')[0] : ''
 
-  // Backend caches this same response for 2hrs (Redis + Cache-Control), so
-  // matching staleTime here means revisiting a title you already opened is
-  // instant — no re-fetch, no loading-spinner flash.
-  const { data: media, isError, isLoading: loading, refetch, isFetching } = useQuery({
-    queryKey: ['mediaDetails', mediaType, tmdbId],
-    queryFn: () => fetchMediaDetails(mediaType as MediaMode, Number(tmdbId)),
+  // Backend caches this same response for 2hrs (Redis + Cache-Control), and so
+  // does the query: revisiting a title you already opened is instant — no
+  // re-fetch, no loading-spinner flash.
+  // `isLoadingError`: a refresh that fails later leaves what's here, and playing, alone
+  const { data: media, isLoadingError: error, isLoading: loading, refetch, isFetching } = useQuery({
+    ...mediaDetailsQuery(mediaType, tmdbId),
     enabled: !!mediaType && !!tmdbId,
-    staleTime: 2 * 60 * 60 * 1000,
-    gcTime: 4 * 60 * 60 * 1000,
-    retry: 1,
   })
-  // fetchMediaDetails resolves with `null` (rather than rejecting) on a
-  // non-ok response — treat that the same as a fetch failure.
-  const error = isError || (!loading && media === null)
 
   useEffect(() => {
     if (media && mediaType && idAndSlug) {
@@ -47,8 +41,8 @@ const Watch = () => {
   }, [media, mediaType, idAndSlug, navigate])
 
   if (error) {
-    // The details call answers null for a missing title and for a backend
-    // hiccup alike (a cold start on Render is the usual one), so don't claim
+    // The details call fails the same for a missing title and for a backend
+    // hiccup (a cold start on Render is the usual one), so don't claim
     // a 404 — offer a retry, which fixes the common case.
     return (
       <div className="dark flex min-h-screen flex-col items-center justify-center bg-background px-6 text-center text-foreground">

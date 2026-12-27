@@ -237,15 +237,8 @@ export const CONFIG = {
    */
   DEFAULT_PROVIDER: STREAM_PROVIDER_LIST[0].id,
 
-  /**
-   * What the hover (quick-view) preview plays: the default server (VidFast),
-   * so the preview is the same picture Play opens. It autoplays; closing the
-   * popup unmounts the frame, which stops the sound.
-   */
-  PREVIEW_PROVIDER: STREAM_PROVIDER_LIST[0].id,
-
   /** How long a pointer has to rest on a poster before its preview opens. */
-  QUICK_VIEW_HOVER_DELAY_MS: 700,
+  QUICK_VIEW_HOVER_DELAY_MS: 4000,
 
   PROVIDER_NAMES: Object.fromEntries(
     STREAM_PROVIDER_LIST.map((p) => [p.id, p.name])
@@ -457,6 +450,9 @@ export interface Media {
   tagline?: string
   number_of_seasons?: number
   episode_run_time?: number[]
+  /** A show's seasons, specials (season 0) included, and the last episode that's out (detail responses). */
+  seasons?: { season_number: number; episode_count: number; name?: string }[]
+  last_episode_to_air?: { season_number: number; episode_number: number } | null
   /** ISO 639-1, e.g. "hi" — what the film or show was made in. */
   original_language?: string
   /** ISO 3166-1 countries the film or show comes from (TMDB gives TV this; movies, `production_countries`). */
@@ -477,7 +473,8 @@ export interface Media {
   }
   images?: {
     logos: { file_path: string; iso_639_1: string | null }[]
-    backdrops: { file_path: string }[]
+    backdrops: { file_path: string; iso_639_1?: string | null }[]
+    posters?: { file_path: string; iso_639_1?: string | null }[]
   }
   release_dates?: {
     results: {
@@ -491,6 +488,7 @@ export interface Media {
       rating: string
     }[]
   }
-  /** Appended to the detail responses (`append_to_response=similar`). */
+  /** Appended to the detail responses (`append_to_response=similar,recommendations`). */
   similar?: { results: Media[] }
+  recommendations?: { results: Media[] }
 }

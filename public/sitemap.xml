@@ -49,6 +49,14 @@
     <priority>0.8</priority>
   </url>
 
+  <!-- Franchises -->
+  <url>
+    <loc>https://stream-vault.site/franchises</loc>
+    <lastmod>2026-12-27</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+
   <!-- Pricing Page -->
   <url>
     <loc>https://stream-vault.site/pricing</loc>

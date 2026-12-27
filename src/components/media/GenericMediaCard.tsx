@@ -1,7 +1,9 @@
 import { useState, useRef } from 'react'
 import { QuickViewModal } from '@/components/modals/QuickViewModal'
-import { cn, shouldHandleCardClick, watchPath } from '@/lib/utils'
-import { CONFIG, type Media } from '@/lib/config'
+import { useHoverPreview } from '@/hooks/useHoverPreview'
+import { cn, shouldHandleCardClick } from '@/lib/utils'
+import type { Media } from '@/lib/config'
+import { CardCaption } from './CardCaption'
 import { getImageUrl, getImageSrcSet } from '@/lib/api'
 
 export interface GenericMediaCardProps {
@@ -28,6 +30,8 @@ export interface GenericMediaCardProps {
 
   // Handlers
   onClick?: () => void
+  /** Play in the hover preview; without one it opens the title, like a click. */
+  onPlay?: () => void
   onDislike?: (e: React.MouseEvent) => void
 
   // Additional props
@@ -57,29 +61,15 @@ export function GenericMediaCard({
   bottomLeftOverlay,
   bottomOverlay,
   onClick,
+  onPlay,
   role = 'button',
   tabIndex = 0,
   ariaLabel,
   rawMedia
 }: GenericMediaCardProps) {
   const [imgError, setImgError] = useState(false)
-  const [showQuickView, setShowQuickView] = useState(false)
-  const hoverTimeout = useRef<NodeJS.Timeout | null>(null)
+  const { open: showQuickView, close: closePreview, hoverProps } = useHoverPreview()
   const cardRef = useRef<HTMLDivElement>(null)
-
-  const handleMouseEnter = () => {
-    if (window.innerWidth < 768) return
-    // Hover intent — see MediaCard
-    const startY = window.scrollY
-    hoverTimeout.current = setTimeout(() => {
-      if (Math.abs(window.scrollY - startY) < 4) setShowQuickView(true)
-    }, CONFIG.QUICK_VIEW_HOVER_DELAY_MS)
-  }
-
-  const handleMouseLeave = () => {
-    if (hoverTimeout.current) clearTimeout(hoverTimeout.current)
-    setShowQuickView(false)
-  }
 
   const imgSrc = !imgError && posterPath
     ? getImageUrl(posterPath, 'poster')
@@ -108,8 +98,7 @@ export function GenericMediaCard({
   return (
     <div
       ref={cardRef}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
+      {...hoverProps}
       onKeyDown={handleCardKeyDown}
       className={cn(
         'group relative flex-shrink-0 cursor-pointer rounded-lg text-left outline-none',
@@ -123,7 +112,7 @@ export function GenericMediaCard({
       }}
       role={role}
       tabIndex={tabIndex}
-      aria-label={ariaLabel || `Open ${title}`}
+      aria-label={ariaLabel || (voteAverage ? `Open ${title}, rated ${voteAverage.toFixed(1)}` : `Open ${title}`)}
     >
       <div
         className={cn(
@@ -166,19 +155,21 @@ export function GenericMediaCard({
         {bottomLeftOverlay}
       </div>
 
-      {bottomOverlay ?? (
-        // Title + one meta line under the art, like MediaCard
-        <div className="px-0.5 pt-2" aria-hidden="true">
-          {/* A real link for crawlers and new tabs; the card is the control */}
-          <a href={watchPath(mediaType, id, title)} tabIndex={-1} className="block truncate text-[13px] font-medium leading-tight text-foreground/75 transition-colors md:text-sm md:group-hover:text-foreground">{title}</a>
-        </div>
-      )}
+      {bottomOverlay ?? <CardCaption kind={mediaType} id={id} title={title} date={releaseDate} rating={voteAverage} />}
 
       {showQuickView && (
         <QuickViewModal
           media={quickViewMedia}
-          onClose={() => setShowQuickView(false)}
-          onPlay={() => onClick?.()}
+          onClose={closePreview}
+          onPlay={() => {
+            closePreview()
+            if (onPlay) onPlay()
+            else onClick?.()
+          }}
+          onOpen={() => {
+            closePreview()
+            onClick?.()
+          }}
           triggerRef={cardRef}
         />
       )}

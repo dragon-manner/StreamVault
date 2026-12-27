@@ -1,16 +1,12 @@
 /**
  * The website's F1 archive pieces, shared by its three pages (pages/F1,
- * F1Race, F1Watch): the page chrome, the season picker, the results switch
- * and the race card. The app draws its own (app/src/screens/F1*).
+ * F1Race, F1Watch): the season picker, the results switch and the race card. The app draws its own (app/src/screens/F1*).
  */
 
-import { useEffect, useState, type ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ChevronRight, Eye, EyeOff, Play, Timer, Trophy } from 'lucide-react'
-import { Header } from '@/components/layout/Header'
-import { MobileNav } from '@/components/layout/MobileNav'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { MODE_PATHS } from '@/lib/config'
 import { cn } from '@/lib/utils'
 import {
   countdown,
@@ -29,25 +25,6 @@ import {
 } from '@/lib/f1'
 
 export const f1Gutter = 'mx-auto w-full max-w-[1400px] px-[var(--sv-gutter)]'
-
-/** The site's header and phone tab bar around an F1 page. */
-export function F1Chrome({ children }: { children: ReactNode }) {
-  const navigate = useNavigate()
-  return (
-    <div className="flex min-h-screen flex-col">
-      <Header
-        onModeChange={(m) => navigate(MODE_PATHS[m])}
-        // The header searches every title — the home page shows the results
-        onSearch={(q) => navigate('/', { state: { search: q } })}
-        searchQuery=""
-        onClearSearch={() => {}}
-        onLogoClick={() => navigate('/')}
-      />
-      <MobileNav onModeChange={(m) => navigate(MODE_PATHS[m])} />
-      {children}
-    </div>
-  )
-}
 
 export function SeasonSelect({ year, onChange }: { year: number; onChange: (year: number) => void }) {
   return (

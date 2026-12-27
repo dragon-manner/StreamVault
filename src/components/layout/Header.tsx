@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Clapperboard, Github, Heart, Search, X } from 'lucide-react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { GITHUB_REPO_URL, MediaMode, MODE_PATHS } from '@/lib/config'
+import { FRANCHISES_PATH } from '@/lib/franchises'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/hooks/useIsMobile'
 import { ThemeToggle } from './ThemeToggle'
@@ -36,8 +37,12 @@ const NAV_ITEMS: Array<{ label: string; value: MediaMode }> = [
   { label: 'Docs', value: 'documentary' },
 ]
 
-/** The F1 archive — a section of its own beside the browse tabs, not one of them. */
-const F1_PATH = '/f1'
+/** Sections of their own beside the browse tabs, not one of them. */
+const SECTION_LINKS: Array<{ label: string; to: string; isIn: (pathname: string) => boolean; className?: string }> = [
+  // Only where there's room beside the pills, search and sign-in; the home page's row leads there too
+  { label: 'Franchises', to: FRANCHISES_PATH, isIn: (p) => p === FRANCHISES_PATH || p.startsWith('/franchise/'), className: 'max-xl:hidden' },
+  { label: 'F1', to: '/f1', isIn: (p) => p === '/f1' || p.startsWith('/f1/') },
+]
 
 /** Category pills shown on mobile. */
 const MOBILE_NAV_ITEMS: Array<{ label: string; value: MediaMode }> = [
@@ -63,7 +68,6 @@ export function Header({
   const isMobile = useIsMobile()
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const inF1 = pathname === F1_PATH || pathname.startsWith(`${F1_PATH}/`)
   const { isAuthenticated } = useAuth0()
 
   // Mobile search state is controlled when the page passes it down.
@@ -282,17 +286,24 @@ export function Header({
                 </Link>
               )
             })}
-            <Link
-              to={F1_PATH}
-              aria-current={inF1 ? 'page' : undefined}
-              className={cn(
-                'relative whitespace-nowrap rounded-full px-2.5 py-2 text-[13px] font-medium lg:px-4 lg:text-sm',
-                inF1 ? 'text-foreground' : mutedInteractiveClass
-              )}
-            >
-              {inF1 && <div className="absolute inset-0 rounded-full bg-primary/15" />}
-              <span className="relative z-10">F1</span>
-            </Link>
+            {SECTION_LINKS.map(({ label, to, isIn, className }) => {
+              const isActive = isIn(pathname)
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={cn(
+                    'relative whitespace-nowrap rounded-full px-2.5 py-2 text-[13px] font-medium lg:px-4 lg:text-sm',
+                    isActive ? 'text-foreground' : mutedInteractiveClass,
+                    className
+                  )}
+                >
+                  {isActive && <div className="absolute inset-0 rounded-full bg-primary/15" />}
+                  <span className="relative z-10">{label}</span>
+                </Link>
+              )
+            })}
           </nav>
 
           {/* Right side: icons for the quiet things, one button for the one ask */}
@@ -475,41 +486,47 @@ export function Header({
               <div
                 ref={pillsRef}
                 className="edge-row items-center gap-2 px-3 pb-2.5"
-                role="tablist"
-                aria-label="Browse categories"
               >
-                {MOBILE_NAV_ITEMS.map((item) => {
-                  const isActive = mode === item.value
+                <div role="tablist" aria-label="Browse categories" className="contents">
+                  {MOBILE_NAV_ITEMS.map((item) => {
+                    const isActive = mode === item.value
+                    return (
+                      <button
+                        key={item.value}
+                        role="tab"
+                        aria-selected={isActive}
+                        data-active={isActive}
+                        onClick={() => onModeChange(item.value)}
+                        className={cn(
+                          'h-9 shrink-0 rounded-full border px-4 text-[13px] font-semibold whitespace-nowrap tap-scale',
+                          isActive
+                            ? 'border-transparent bg-foreground text-background'
+                            : 'border-border/60 bg-secondary/40 text-muted-foreground'
+                        )}
+                      >
+                        {item.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                {/* Pages of their own, not tabs of this one */}
+                {SECTION_LINKS.map(({ label, to, isIn }) => {
+                  const isActive = isIn(pathname)
                   return (
-                    <button
-                      key={item.value}
-                      role="tab"
-                      aria-selected={isActive}
+                    <Link
+                      key={to}
+                      to={to}
+                      aria-current={isActive ? 'page' : undefined}
                       data-active={isActive}
-                      onClick={() => onModeChange(item.value)}
                       className={cn(
-                        'h-9 shrink-0 rounded-full border px-4 text-[13px] font-semibold whitespace-nowrap tap-scale',
-                        isActive
-                          ? 'border-transparent bg-foreground text-background'
-                          : 'border-border/60 bg-secondary/40 text-muted-foreground'
+                        'flex h-9 shrink-0 items-center rounded-full border px-4 text-[13px] font-semibold whitespace-nowrap tap-scale',
+                        isActive ? 'border-transparent bg-foreground text-background' : 'border-border/60 bg-secondary/40 text-muted-foreground'
                       )}
                     >
-                      {item.label}
-                    </button>
+                      {label}
+                    </Link>
                   )
                 })}
-                <button
-                  role="tab"
-                  aria-selected={inF1}
-                  data-active={inF1}
-                  onClick={() => navigate(F1_PATH)}
-                  className={cn(
-                    'h-9 shrink-0 rounded-full border px-4 text-[13px] font-semibold whitespace-nowrap tap-scale',
-                    inF1 ? 'border-transparent bg-foreground text-background' : 'border-border/60 bg-secondary/40 text-muted-foreground'
-                  )}
-                >
-                  F1
-                </button>
               </div>
             </>
           )}

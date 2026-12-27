@@ -83,11 +83,11 @@ export function MediaGrid({
   // Slot gap in px (matches Tailwind gap-2/gap-3/gap-4 at each breakpoint)
   const gap = containerWidth >= 768 ? 16 : containerWidth >= 640 ? 12 : 8
 
-  // Poster is 2:3, plus the title line under it (~28px). The row is
+  // Poster is 2:3, plus the title and year/rating lines under it (~46px). The row is
   // measured once rendered; this estimate only has to be close so the first
   // paint doesn't jump.
   const cardWidth  = (containerWidth - gap * (cols - 1)) / cols
-  const rowHeight  = Math.round((cardWidth / 2) * 3) + 28
+  const rowHeight  = Math.round((cardWidth / 2) * 3) + 46
 
   // Chunk media into rows of `cols`
   const rows = useMemo(() => {

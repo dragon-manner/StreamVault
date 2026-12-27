@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Info, Pause, Play, Star } from 'lucide-react'
-import { Media, MediaMode } from '@/lib/config'
-import { fetchMediaDetails, getImageSrcSet, getImageUrl } from '@/lib/api'
+import type { Media } from '@/lib/config'
+import { getImageSrcSet, getImageUrl } from '@/lib/api'
+import { mediaDetailsQuery } from '@/lib/mediaDetails'
 import { pickLogo } from '@/lib/mediaDisplay'
 import { genreNames } from '@/lib/genres'
 import { cn } from '@/lib/utils'
@@ -55,6 +56,15 @@ export function HeroCarousel({ items, onMediaClick }: HeroCarouselProps) {
     }
   }, [startTimer])
 
+  // The next slide's details ahead of it, so it comes up with its art and logo in place
+  const queryClient = useQueryClient()
+  const upcoming = count > 1 ? displayItems[(currentIndex + 1) % count] : undefined
+  const upcomingId = upcoming?.id
+  useEffect(() => {
+    if (upcoming) void queryClient.prefetchQuery(heroDetails(upcoming))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the title is what matters, not the list's identity
+  }, [upcomingId, queryClient])
+
   const goTo = useCallback((index: number) => {
     setCurrentIndex(index)
     startTimer()
@@ -103,8 +113,9 @@ export function HeroCarousel({ items, onMediaClick }: HeroCarouselProps) {
         {`Slide ${currentIndex + 1} of ${count}: ${current?.title || current?.name || ''}`}
       </div>
 
+      {/* Dark in the light theme too: fading its white text and buttons into a white page lost them */}
       <div
-        className={cn('relative isolate overflow-hidden bg-background', heroHeightClass)}
+        className={cn('dark relative isolate overflow-hidden bg-background', heroHeightClass)}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
@@ -166,6 +177,9 @@ function mediaTypeOf(media: Media): 'movie' | 'tv' {
   return media.release_date && !media.first_air_date ? 'movie' : 'tv'
 }
 
+/** Logo art, posters and the rest: the title page's query, so opening the title afterwards is instant too. */
+const heroDetails = (media: Media) => mediaDetailsQuery(mediaTypeOf(media), media.id)
+
 interface HeroSlideProps {
   media: Media
   rank: number
@@ -179,21 +193,17 @@ function HeroSlide({ media, rank, onMediaClick }: HeroSlideProps) {
   const year = (media.release_date || media.first_air_date || '').slice(0, 4)
   const genres = genreNames(media.genre_ids, 2)
 
-  // The title's logo art. Same query the title page uses, so opening this
-  // title afterwards is instant too.
-  const { data: details } = useQuery({
-    queryKey: ['mediaDetails', type, String(media.id)],
-    queryFn: () => fetchMediaDetails(type as MediaMode, media.id),
-    staleTime: 30 * 60 * 1000,
-  })
+  const { data: details } = useQuery(heroDetails(media))
   const logo = details ? pickLogo(details) : null
   const [logoFailed, setLogoFailed] = useState(false)
   const showLogo = !!logo && !logoFailed
 
   const backdrop = getImageUrl(media.backdrop_path || media.poster_path, 'hero')
   // Phones are portrait: a 16:9 backdrop cropped to a tall hero loses the
-  // subject entirely, so mobile gets the poster art instead.
-  const mobileArtPath = media.poster_path || media.backdrop_path
+  // subject entirely, so mobile gets the poster art instead — one without
+  // the title printed on it when there is one, as the title goes over it.
+  const textless = details?.images?.posters?.find((p) => !p.iso_639_1)?.file_path
+  const mobileArtPath = textless || media.poster_path || media.backdrop_path
 
   const play = (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -344,7 +354,7 @@ function MetaLine({
     <div className={cn('relative flex flex-wrap items-center gap-x-2.5 gap-y-1 font-medium text-white/90', className)}>
       {rating && (
         <span className="flex items-center gap-1.5">
-          <Star className="h-[1em] w-[1em] fill-primary text-primary" aria-hidden="true" />
+          <Star className="h-[1em] w-[1em] fill-amber-400 text-amber-400" aria-hidden="true" />
           <span>{rating}</span>
         </span>
       )}
