@@ -25,7 +25,7 @@ import { appConvertsAudio } from './localStream'
 import { estimateConnection, knownThroughput } from './connection'
 import { findPremiumReleases, type PremiumSearchTarget } from './premiumSearch'
 import { DEFAULT_AUDIO_LANGUAGE, withAudioLanguage } from './audioLanguage'
-import { readResumePosition, resumeKey } from './playbackPosition'
+import { readResumePosition, titleResumeKey } from './playbackPosition'
 import { prerollPremium } from './premiumPreroll'
 import { mediaWaitOption } from './premiumMedia'
 import { preferQuality, readQualityPreference, type QualityPreference } from './qualityPreference'
@@ -317,7 +317,7 @@ export function warmPremiumTitle(target: PremiumSearchTarget, token: string | un
     releases: () => findPremiumReleases(target, token),
     file: tv ? { season: target.season, episode: target.episode } : {},
     // As the player keys it (DebridPlayerPane's storageKey)
-    resumeKey: resumeKey(target.imdbId || `${target.title}:${target.year ?? ''}`, tv ? target.season : undefined, tv ? target.episode : undefined),
+    resumeKey: titleResumeKey(target, tv ? target.season : undefined, tv ? target.episode : undefined),
     token,
     durationS: known ?? (tv ? 45 : 120) * 60,
     knownDurationS: known,

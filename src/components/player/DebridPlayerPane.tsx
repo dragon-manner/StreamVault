@@ -80,7 +80,7 @@ import { settlePendingPlayback } from '@/lib/premiumPreroll'
 import { useDebridToken } from '@/hooks/useDebridToken'
 import { useSubtitles } from '@/hooks/useSubtitles'
 import { useSkipSegments } from '@/hooks/useSkipSegments'
-import { formatPlayerTime, readResumePosition, resumeKey, saveResumePosition } from '@/lib/playbackPosition'
+import { formatPlayerTime, readResumePosition, saveResumePosition, titleResumeKey } from '@/lib/playbackPosition'
 import { useQueryClient } from '@tanstack/react-query'
 import { clearAdminToken } from '@/lib/api'
 import { MY_ACCESS_QUERY_KEY, usePremiumAccess } from '@/hooks/usePremiumAccess'
@@ -479,8 +479,8 @@ export function DebridPlayerPane({
   /** Resume-point key for this title, or this episode. */
   const storageKey = useMemo(
     () =>
-      resumeKey(
-        releaseSourceKey || imdbId || `${title}:${year ?? ''}`,
+      titleResumeKey(
+        { imdbId: releaseSourceKey || imdbId, title, year },
         mediaType === 'tv' ? season : undefined,
         mediaType === 'tv' ? episode : undefined
       ),

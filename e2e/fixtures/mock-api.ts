@@ -496,6 +496,12 @@ export class MockApi {
       })
     })
     this.on('POST', '/me/profile', requireAuth(() => ({ status: 204 })))
+    // — Staying signed in when Auth0 ends the sign-in (backend/src/lib/accountSession.ts) —
+    const session = ok({ token: 'mock-account-session', expiresAt: '2030-01-01T00:00:00.000Z' })
+    this.on('POST', '/me/session', requireAuth(() => session))
+    this.on('POST', '/me/session/restore', ({ body }) =>
+      (body as { idToken?: string } | null)?.idToken ? session : { status: 400, json: { error: 'idToken is required' } }
+    )
 
     // — Admin: users and the site-wide Premium switch —
     const adminOnly =

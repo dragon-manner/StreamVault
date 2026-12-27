@@ -9,7 +9,7 @@ import {
   updateContinueWatching,
   type ContinueWatchingItem,
 } from './api'
-import type { Media } from './config'
+import { BEAMCUBE_SERVER_ID, DEBRID_SERVER_ID, type Media } from './config'
 import { nextEpisode } from './episodeNavigation'
 
 /**
@@ -211,6 +211,15 @@ export function rememberedItems(account: WatchingAccount): WatchedItem[] {
   if (!account.getToken) return [...getGuestProgress()].reverse()
   const { list, waiting } = keptFor(account.key)
   return mergeWatching(list, waiting)
+}
+
+/** Until 2026-12-28 a title on an embedded server was put down as 0.1 once it had been open half a minute, and 0.5 on the way out. */
+const isGuess = ({ progress, server }: WatchedItem) => progress === 0.1 || (progress === 0.5 && server !== BEAMCUBE_SERVER_ID && server !== DEBRID_SERVER_ID)
+
+/** How far in (0–1) a player that can be told should start this film, or this episode: 0 when it's from the top, or nobody really knows. Pure. */
+export function placeToResume(left: WatchedItem | undefined, at?: { season: number; episode: number }): number {
+  if (!left || left.progress >= FINISHED || isGuess(left)) return 0
+  return at && ((left.season ?? 1) !== at.season || (left.episode ?? 1) !== at.episode) ? 0 : left.progress
 }
 
 /** The episode after one watched to its end — null when it isn't finished, or nothing further is out yet. Pure. */

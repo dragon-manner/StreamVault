@@ -42,8 +42,9 @@ app/
   (`spatialNav.ts`, tested), and rings whatever is focused (`app.css`
   `.sv-tv`). Screens open on `[data-tv-autofocus]` (Play) and Back returns to
   the card you left. The Premium player starts with nothing focused — OK
-  plays/pauses, ← → seek, ↑ ↓ bring its controls; an embed's frame gets the
-  remote, and Back brings our bar over it. A TV has no browser, so it signs in
+  plays/pauses, ← → seek, ↑ ↓ bring its controls. Earth, which plays in a
+  frame, goes by the same keys: the app keeps them and tells Earth's player
+  what to do (`src/lib/useEarthKeys.ts`). A TV has no browser, so it signs in
   through the viewer's phone: `TvSignInScreen` starts an Auth0 sign-in, puts
   its address behind a short code (`backend/src/routes/tvLink.ts`) and the
   phone signs in at `stream-vault.site/activate`; links that would open a
@@ -99,8 +100,8 @@ window (snapped beside another, split screen) gets a slim title strip instead,
 and the players carry the window's buttons too (`WindowControls.tsx`): a film
 plays in the window — move it, resize it, minimize it, or pin it on top of
 other windows — and goes full screen only from its button, F11 or the
-"Open the player in full screen" setting (Escape leaves it). On embed
-servers, in a window, the film plays *below* a title bar of its own
+"Open the player in full screen" setting (Escape leaves it). On Earth
+(the free server, an embed), in a window, the film plays *below* a title bar of its own
 (`PlayerScreen.tsx`: Back, the title, server, episodes, brightness, full
 screen, then minimize / maximize / close; it drags the window and a
 double-click maximizes). An embed's frame keeps every mouse move to itself,

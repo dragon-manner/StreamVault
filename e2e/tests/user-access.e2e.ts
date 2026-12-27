@@ -12,7 +12,7 @@
 import { expect, type Screen } from 'e2e'
 import type { Browser } from '@e2e-dev/web'
 import { adminTest, signedInTest, SIGNED_IN } from './fixtures'
-import { MOVIE, watchPath } from '../fixtures/data'
+import { MOVIE, SHOW, watchPath } from '../fixtures/data'
 import type { MockApi } from '../fixtures/mock-api'
 
 const OTHER = 'sam@streamvault.test'
@@ -227,15 +227,36 @@ async function startPremium(app: { open(path: string): Promise<unknown> }, scree
   await screen.getByRole('button', /^Play( Now)?$/).first().tap()
 }
 
-signedInTest('a member whose sign-in has run out is asked to sign in again, not told they have no Premium', async ({ app, screen, browser, mockApi }) => {
+/** Auth0 ends the saved sign-in, as it does after a while: the device still has the account, and no token for it. */
+const endSignIn = (browser: Browser) =>
+  browser.addInitScript(() => localStorage.setItem('e2e_mock_sign_in_over', 'true'))
+
+signedInTest('a member stays signed in when Auth0 ends the sign-in: Premium, My List and their place go on', async ({ app, screen, browser, mockApi }) => {
   account(mockApi, SIGNED_IN.sub).premiumAccess = 'granted'
   mockApi.state.asApp = true
-  await browser.addInitScript(() => localStorage.setItem('e2e_mock_sign_in_over', 'true'))
-  await startPremium(app, screen)
+  mockApi.state.favorites = [{ id: 'fav-1', tmdbId: MOVIE.id, mediaType: 'movie', addedAt: '2026-01-01T00:00:00' }]
+  mockApi.state.continueWatching = [{ tmdbId: SHOW.id, mediaType: 'tv', season: 2, episode: 3, progress: 0.4, updatedAt: '2026-01-01T00:00:00' }]
+  await endSignIn(browser)
 
-  await expect(screen.getByText('Sign in again to watch with Premium')).toBeVisible()
-  await expect(screen.getByRole('button', 'Sign in again')).toBeVisible()
-  await expect(screen.getByText('Premium is invite-only')).toBeHidden()
+  await app.open('/')
+  await expect(screen.getByRole('heading', 'Continue Watching')).toBeVisible()
+  await startPremium(app, screen)
+  await expect(screen.getByTestId('debrid-video')).toBeVisible()
+
+  await expect(screen.getByText(/sign in again/i)).toBeHidden()
+  // The account's own calls, answered by the account's own data
+  expect(mockApi.calls('GET', '/favorites').some((c) => c.authenticated)).toBe(true)
+  expect(mockApi.calls('GET', '/continue-watching').every((c) => c.authenticated)).toBe(true)
+  // Asked for once, and kept
+  expect(mockApi.calls('POST', '/me/session/restore').length).toBe(1)
+})
+
+signedInTest('an account that can’t be kept shows as signed out', async ({ app, screen, browser, mockApi }) => {
+  mockApi.on('POST', '/me/session/restore', { status: 401, json: { error: 'Your sign-in has run out.' } })
+  await endSignIn(browser)
+  await app.open(watchPath(MOVIE))
+  await expect.poll(() => browser.evaluate(() => localStorage.getItem('e2e_mock_authenticated'))).toBe(null)
+  await expect(screen.getByText(/sign-in has ended|sign in again/i)).toBeHidden()
 })
 
 signedInTest('a member whose access couldn’t be checked can try again, and plays', async ({ app, screen, mockApi }) => {

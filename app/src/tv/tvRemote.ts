@@ -295,8 +295,7 @@ function wake(controls: HTMLElement): void {
 /**
  * Our own player (Premium, offline): ← → seek and OK plays/pauses while its
  * controls are away; ↑ ↓ bring them up, and then the arrows move between
- * them. The embeds (other servers) play in a frame: ↓ hands the remote to
- * it, and Back brings our bar back (App.tsx).
+ * them. Earth plays in a frame, and goes by the same rules (lib/useEarthKeys).
  */
 function handlePlayer(e: KeyboardEvent, direction: Direction | undefined, active: HTMLElement | null): boolean {
   const player = document.querySelector<HTMLElement>('.app-player')
@@ -360,20 +359,27 @@ function handlePlayer(e: KeyboardEvent, direction: Direction | undefined, active
     }
   }
 
-  // An embed: our bar over its frame
-  const frame = player.querySelector<HTMLIFrameElement>('iframe')
-  if (!frame) return false
-  // Our bar faded away with the focus on it: OK hands the remote back to the embed
-  if (e.key === 'Enter' && (!active || active === document.body)) {
-    e.preventDefault()
-    frame.focus()
-    return true
-  }
-  if (!direction) return false
+  // Earth: the film's own keys come first (lib/useEarthKeys). ↑ ↓ bring our bar over it, and ↓ from there goes back to the film
+  if (!direction || !player.querySelector('iframe')) return false
   e.preventDefault()
-  const moved = moveFocus(direction, player)
-  if (!moved && direction === 'down') frame.focus()
+  if (!active || active === document.body) focusEmbedBar(player)
+  else if (!moveFocus(direction, player) && direction === 'down') active.blur()
   return true
+}
+
+/** Earth: our bar over its film, and the remote on it. */
+export function focusEmbedBar(player: HTMLElement): void {
+  // PlayerScreen shows it on Escape
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  // It fades in: not there to be focused in its first frame or two
+  const until = performance.now() + 800
+  const focus = () => {
+    const buttons = Array.from(player.querySelectorAll<HTMLElement>('button')).filter(isNavigable)
+    const first = buttons.find((b) => b.matches('[data-tv-initial]')) ?? buttons[0]
+    if (first) first.focus()
+    else if (performance.now() < until) requestAnimationFrame(focus)
+  }
+  requestAnimationFrame(focus)
 }
 
 function seekVideo(video: HTMLVideoElement, seconds: number): void {
@@ -507,7 +513,7 @@ export function focusScreen(): () => void {
     }
     if (!chosen || !chosen.isConnected) {
       // Our own player opens with nothing chosen: OK plays/pauses and ← → seek until ↑ ↓ bring its controls
-      const list = elements(candidates(scope, scope === document.body)).filter((el) => !el.closest('.player-controls'))
+      const list = elements(candidates(scope, scope === document.body)).filter((el) => !el.closest('.player-controls, [data-tv-quiet]'))
       const inMain = scope === document.body ? list.filter((el) => el.closest('main')) : list
       const target = firstInView(inMain.length || elapsed < 2500 ? inMain : list)
       if (target) {

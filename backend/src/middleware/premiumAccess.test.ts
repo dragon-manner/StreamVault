@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
 import type { Server } from 'http'
 import type { AddressInfo } from 'net'
+import { issueAccountSession } from '../lib/accountSession'
 
 process.env.ADMIN_TOTP_SECRET ||= 'test-totp-secret'
 process.env.ADMIN_JWT_SECRET ||= 'test-jwt-secret'
@@ -24,6 +25,8 @@ const from = (table: string) => {
   let key = ''
   const query = {
     select: () => query,
+    // "Last seen", noted and not waited for
+    update: () => ({ eq: async () => ({ error: null }) }),
     eq: (_column: string, value: string) => {
       key = value
       return query
@@ -84,6 +87,37 @@ describe('a sign-in that has run out', () => {
     expect(await ask({ token: 'a-token-nobody-can-verify', app: false })).toBe(401)
     promoRunning = false
     expect(await ask({ token: 'a-token-nobody-can-verify' })).toBe(401)
+  })
+})
+
+describe('an account signed in with a token of ours', () => {
+  const ours = (daysAgo = 0) => {
+    const at = Date.now() - daysAgo * DAY
+    try {
+      setSystemTime(new Date(at))
+      return issueAccountSession('auth0|sam').token
+    } finally {
+      setSystemTime()
+    }
+  }
+
+  it('is that account: Premium in the app when the admin granted it', async () => {
+    promoRunning = false
+    expect(await ask({ token: ours() })).toBe(200)
+    expect(await ask({ token: ours(), app: false })).toBe(403)
+    userAccess.__test.accessCache.clear()
+    account = { premiumAccess: 'none', suspendedAt: null }
+    expect(await ask({ token: ours() })).toBe(403)
+  })
+
+  it('is a guest once that has run out: it plays while Premium is free for everyone, in the app', async () => {
+    expect(await ask({ token: ours(400) })).toBe(200)
+    expect(await ask({ token: ours(400), app: false })).toBe(401)
+  })
+
+  it('... and is refused after that', async () => {
+    promoRunning = false
+    expect(await ask({ token: ours(400) })).toBe(401)
   })
 })
 

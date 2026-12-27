@@ -3,8 +3,9 @@ import '../lib/loadEnv'
 import { auth } from 'express-oauth2-jwt-bearer'
 import type { AuthResult } from 'express-oauth2-jwt-bearer'
 import { Request, Response, NextFunction, RequestHandler } from 'express'
+import { isAccountSession, readAccountSession } from '../lib/accountSession'
 
-let checkJwt: RequestHandler | ((...args: unknown[]) => Promise<void>)
+let checkAuth0: RequestHandler | ((...args: unknown[]) => Promise<void>)
 
 /**
  * Dev fallback when Auth0 issuer/audience are not configured.
@@ -50,7 +51,7 @@ async function attachAuthFromBearerWithoutVerification(req: Request) {
 }
 
 if (process.env.AUTH0_ISSUER_BASE_URL && process.env.AUTH0_AUDIENCE) {
-  checkJwt = auth({
+  checkAuth0 = auth({
     issuerBaseURL: process.env.AUTH0_ISSUER_BASE_URL,
     audience: process.env.AUTH0_AUDIENCE,
   })
@@ -66,23 +67,33 @@ if (process.env.AUTH0_ISSUER_BASE_URL && process.env.AUTH0_AUDIENCE) {
   }
 
   // Dev mode only: skip validation, but still attach `sub` (via /userinfo fallback)
-  checkJwt = async (req: Request, _res: Response, next: NextFunction) => {
+  checkAuth0 = async (req: Request, _res: Response, next: NextFunction) => {
     await attachAuthFromBearerWithoutVerification(req)
     next()
   }
+}
+
+/** Whose request this is: by a token of ours (lib/accountSession), or by Auth0's. */
+const checkJwt: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
+  const token = getBearerToken(req)
+  if (!token || !isAccountSession(token)) return (checkAuth0 as RequestHandler)(req, res, next)
+  const userId = readAccountSession(token)
+  if (!userId) return next(Object.assign(new Error('Your sign-in has run out.'), { status: 401 }))
+  ;(req as Request & { auth?: AuthResult }).auth = { payload: { sub: userId }, header: {}, token } as AuthResult
+  next()
 }
 
 import { getUserId } from '../utils/auth'
 import { getUserAccess, touchUser } from '../lib/userAccess'
 
 /**
- * A signed-in viewer's routes: the Auth0 check, then the admin's controls —
+ * A signed-in viewer's routes: the sign-in check, then the admin's controls —
  * a suspended account is refused (403, `code: 'account_suspended'`) — and
  * the account's "last seen" for the dashboard.
  */
 function signedInUser({ allowSuspended }: { allowSuspended: boolean }): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
-    ;(checkJwt as RequestHandler)(req, res, (err?: unknown) => {
+    checkJwt(req, res, (err?: unknown) => {
       if (err) return next(err)
       const userId = getUserId(req)
       if (!userId) return res.status(401).json({ error: 'Unauthorized' })

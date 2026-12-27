@@ -4,12 +4,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Play, X } from 'lucide-react'
 import { usePremiumHeadStart } from '@app/lib/premiumHeadStart'
 import { CONTINUE_WATCHING_KEY, useContinueWatching, useWatchingAccount } from '@app/lib/useWatching'
-import { forgetLibraryWatching, libraryWatching, removeWatching, watchedAt, type LibraryWatching, type WatchedItem, type WatchingEntry } from '@app/lib/watching'
-import { useAppAuth } from '@app/auth/AppAuthProvider'
+import { forgetLibraryWatching, libraryWatching, removeWatching, watchedAt, type LibraryWatching, type WatchedItem, type WatchingEntry, type WatchingState } from '@app/lib/watching'
 import { useArtwork } from '@app/library/artwork'
 import { sourceById } from '@app/library/connections'
 import { episodeLabel, libraryWatchPath } from '@app/library/LibraryCard'
-import { Button } from './kit'
 import { FadeImg, Row, titleOf, tmdbImg } from './media'
 
 /** After Home settles, the first card's playback is got ready on Premium. */
@@ -26,8 +24,7 @@ export function ContinueWatchingRow() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const account = useWatchingAccount()
-  const { signIn } = useAppAuth()
-  const { entries, state } = useContinueWatching()
+  const { entries } = useContinueWatching()
   const [library, setLibrary] = useState(stillConnected)
   // Again once it's on screen: the player this came from notes its place as it goes
   useEffect(() => setLibrary(stillConnected()), [])
@@ -59,15 +56,7 @@ export function ContinueWatchingRow() {
   }, [first, headStart])
   useEffect(() => () => clearTimeout(intent.current), [])
 
-  const signInAgain = state === 'signed-out' && (
-    <div className="mx-5 my-6 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[14px] bg-grouped px-5 py-4 lg:mx-12" role="status">
-      <p className="t-subhead min-w-0 flex-1 basis-60 text-label-2">Your sign-in has ended. What you watch is kept on this device until you sign in again.</p>
-      <Button variant="tinted" onClick={() => void signIn({ returnTo: '/' })}>
-        Sign In Again
-      </Button>
-    </div>
-  )
-  if (shown.length === 0) return signInAgain || null
+  if (shown.length === 0) return null
 
   const resume = (item: WatchedItem) => {
     const params = new URLSearchParams()
@@ -82,7 +71,7 @@ export function ContinueWatchingRow() {
 
   const remove = async (item: WatchedItem) => {
     const other = (i: WatchedItem) => !(i.tmdbId === item.tmdbId && i.mediaType === item.mediaType)
-    queryClient.setQueryData<{ entries: WatchingEntry[]; state: typeof state }>([CONTINUE_WATCHING_KEY, account.key, 'app'], (old) => old && { ...old, entries: old.entries.filter((e) => other(e.item)) })
+    queryClient.setQueryData<{ entries: WatchingEntry[]; state: WatchingState }>([CONTINUE_WATCHING_KEY, account.key, 'app'], (old) => old && { ...old, entries: old.entries.filter((e) => other(e.item)) })
     queryClient.setQueryData<WatchedItem[]>([CONTINUE_WATCHING_KEY, account.key, 'all'], (old) => old?.filter(other))
     try {
       await removeWatching(account, item)
@@ -94,46 +83,43 @@ export function ContinueWatchingRow() {
   }
 
   return (
-    <>
-      {signInAgain}
-      <Row title="Continue Watching">
-        {shown.map((s) => {
-          if ('library' in s) {
-            const { item, progress } = s.library
-            return (
-              <LibraryWatchingCard
-                key={`library-${item.sourceId}-${item.id}`}
-                watching={s.library}
-                progress={progress}
-                onResume={() => navigate(libraryWatchPath(item), { state: { item } })}
-                onRemove={() => {
-                  forgetLibraryWatching(item)
-                  setLibrary((all) => all.filter((w) => w !== s.library))
-                }}
-              />
-            )
-          }
-          const { media, item } = s.entry
+    <Row title="Continue Watching">
+      {shown.map((s) => {
+        if ('library' in s) {
+          const { item, progress } = s.library
           return (
-            <WatchingCard
-              key={`${item.mediaType}-${item.tmdbId}`}
-              title={titleOf(media)}
-              image={tmdbImg(media.backdrop_path || media.poster_path, 'w780')}
-              progress={item.progress}
-              line={item.mediaType === 'tv' ? `Season ${item.season ?? 1}, Episode ${item.episode ?? 1}` : undefined}
-              onResume={() => resume(item)}
-              onRemove={() => void remove(item)}
-              onPointerEnter={(e) => {
-                if (e.pointerType === 'mouse') intent.current = setTimeout(() => warm(item), HOVER_INTENT_MS)
+            <LibraryWatchingCard
+              key={`library-${item.sourceId}-${item.id}`}
+              watching={s.library}
+              progress={progress}
+              onResume={() => navigate(libraryWatchPath(item), { state: { item } })}
+              onRemove={() => {
+                forgetLibraryWatching(item)
+                setLibrary((all) => all.filter((w) => w !== s.library))
               }}
-              onPointerLeave={() => clearTimeout(intent.current)}
-              onPointerDown={() => warm(item)}
-              onFocus={() => warm(item)}
             />
           )
-        })}
-      </Row>
-    </>
+        }
+        const { media, item } = s.entry
+        return (
+          <WatchingCard
+            key={`${item.mediaType}-${item.tmdbId}`}
+            title={titleOf(media)}
+            image={tmdbImg(media.backdrop_path || media.poster_path, 'w780')}
+            progress={item.progress}
+            line={item.mediaType === 'tv' ? `Season ${item.season ?? 1}, Episode ${item.episode ?? 1}` : undefined}
+            onResume={() => resume(item)}
+            onRemove={() => void remove(item)}
+            onPointerEnter={(e) => {
+              if (e.pointerType === 'mouse') intent.current = setTimeout(() => warm(item), HOVER_INTENT_MS)
+            }}
+            onPointerLeave={() => clearTimeout(intent.current)}
+            onPointerDown={() => warm(item)}
+            onFocus={() => warm(item)}
+          />
+        )
+      })}
+    </Row>
   )
 }
 

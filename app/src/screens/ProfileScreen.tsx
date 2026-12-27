@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Bookmark, Check, ChevronRight, Gauge, Info, Loader2, LogOut, Maximize, MonitorPlay, RefreshCw, Server, ShieldCheck, Sparkles, UserRound, Wifi, Zap } from 'lucide-react'
-import { CONFIG, DEBRID_SERVER_ID } from '@/lib/config'
+import { DEBRID_SERVER_ID } from '@/lib/config'
+import { serverName } from '@app/lib/servers'
 import { startServer } from '@app/lib/startServer'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
 import { useAccessRequests } from '@/hooks/useAccessRequests'
@@ -47,7 +48,6 @@ export function ProfileScreen() {
   const [streamQuality, setStreamQuality] = useState<StreamQuality>(readQualityPreference)
   const [qualityOpen, setQualityOpen] = useState(false)
   const startsOn = startServer('movie', access.premium, settings)
-  const serverName = startsOn === DEBRID_SERVER_ID ? 'Premium' : CONFIG.PROVIDER_NAMES[startsOn]
   const premiumStatus = access.loading ? 'Checking…' : access.admin ? 'Active' : PREMIUM_LABEL[access.reason] ?? 'Not active'
 
   return (
@@ -129,7 +129,7 @@ export function ProfileScreen() {
                   </IconTile>
                 }
                 label="Default server"
-                value={serverName}
+                value={serverName(startsOn)}
               />
               <ListRow
                 onClick={() => setQualityOpen(true)}

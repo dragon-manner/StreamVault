@@ -43,6 +43,11 @@ export function resumeKey(id: string, season?: number, episode?: number): string
   return season !== undefined && episode !== undefined ? `${id}:s${season}e${episode}` : id
 }
 
+/** Premium's key for a film, or an episode of a show: by its IMDb id, else by name. */
+export function titleResumeKey(of: { imdbId?: string | null; title: string; year?: string | number }, season?: number, episode?: number): string {
+  return resumeKey(of.imdbId || `${of.title}:${of.year ?? ''}`, season, episode)
+}
+
 export function isFinished(position: number, duration: number): boolean {
   if (!(duration > 0)) return false
   if (position >= duration * FINISHED_FRACTION) return true
