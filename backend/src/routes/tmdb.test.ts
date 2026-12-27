@@ -11,6 +11,8 @@ let server: Server
 let base = ''
 
 beforeAll(async () => {
+  // The routes don't load without a key, and CI has none. Nothing here reaches TMDB.
+  process.env.TMDB_API_KEY ||= 'test-key'
   real = { ...(await import('../lib/tmdbFetch')) }
   mock.module('../lib/tmdbFetch', () => ({
     ...real,
