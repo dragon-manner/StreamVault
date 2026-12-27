@@ -47,16 +47,17 @@ export interface StreamProvider {
 
 /**
  * Ordered as they appear in the server dropdown, above ⚡ Premium, which sits
- * last (see serverOptions). The first entry is the default server — what every
- * playback starts on; the rest are fallbacks the user can switch to. The app
- * offers only the first of these plus Premium (app/src/lib/servers.ts).
+ * last (see serverOptions). The first entry is the default server — what a
+ * playback starts on, unless the title is one it's no good at (startingServer);
+ * the rest are fallbacks the user can switch to. The app offers only the first
+ * of these, under the name Earth, plus Premium (app/src/lib/servers.ts).
  *
  * Lineup and order come from a real-playback test on 2026-11-23/24: 21
  * servers played in headed Chromium, framed from the production origin, across
  * 11 titles (Fight Club, Sinners, 3 Idiots, Laapataa Ladies, Tokyo Story,
  * Breaking Bad, Severance S2, Panchayat, Frieren), reading the <video> element
  * itself (shadow DOM included) for start time, resolution, smoothness and seek
- * recovery. VidFast played all 11 in 1080p and starts fastest, so it leads.
+ * recovery. Beamcube came later (2026-12-27) and leads since 2026-12-28.
  * Ids are kept for servers that stayed, so saved continue-watching rows still
  * resume on them.
  *
@@ -74,9 +75,36 @@ export interface StreamProvider {
  */
 export const STREAM_PROVIDER_LIST: readonly StreamProvider[] = [
   {
-    // Default server since 2026-11-24 and the app's one embed server: 11 of 11
-    // test titles, all 1080p, ~7s to a picture, autoplays. Also what hover
-    // previews play — it must autoplay (see HoverVideoPlayer).
+    // Beamcube (embed.beamcube.top), the player behind fli.cx: no pop-ups, up
+    // to 4K, 3–9s to a picture. The default since 2026-12-28, and the app's one
+    // embed ("Earth"). Its check knew 212 of 214 titles off the home screens'
+    // lists that day; it names a quality for the ones it holds itself (nearly
+    // all films, series that are out now), and those play. For the rest — anime
+    // and Hindi serials mostly — it looks elsewhere as they start: 14 of 24
+    // played. Anime comes from ani.pm inside it, 16–19s, and may ignore a seek;
+    // Naruto, One Piece, Dragon Ball Z, Spirited Away and Your Name didn't play
+    // (they do on Sirius), so anime doesn't start here (startingServer).
+    // Options: autoplay=1, start=<sec>, sub=<lang|off>, color=<hex>, next=0,
+    // episodes=0. Posts `{ player: 'beamcube', event, season, episode, time,
+    // duration }` events and accepts commands via postMessage. `next=0` and
+    // `episodes=0` keep episode navigation under StreamVault's control.
+    // Availability and quality are checked via backend GET /beamcube/check,
+    // which says yes to an episode that doesn't exist (with no quality); its
+    // player then says 'ready' and nothing more (see lib/playerReport).
+    id: 'beamcube',
+    name: 'Altair',
+    tv: 'https://embed.beamcube.top/embed/tv/{tmdbId}/{season}/{episode}?autoplay=1&color=2563EB&sub=en&next=0&episodes=0',
+    movie: 'https://embed.beamcube.top/embed/movie/{tmdbId}?autoplay=1&color=2563EB&sub=en',
+    quality: '4K, 1080p',
+    badge: '4K',
+    seekSupport: 'excellent',
+    description: 'Beamcube — up to 4K, quick to start, resumes where you left off',
+    messageOrigins: ['https://embed.beamcube.top'],
+    reportsPlayback: true,
+  },
+  {
+    // 11 of 11 test titles, all 1080p, ~7s to a picture, autoplays. The default
+    // until 2026-12-28; still where a title Altair is no good at starts.
     id: 'vidfast_pro',
     name: 'Sirius',
     tv: 'https://vidfast.vc/tv/{tmdbId}/{season}/{episode}?autoPlay=true',
@@ -96,7 +124,7 @@ export const STREAM_PROVIDER_LIST: readonly StreamProvider[] = [
     // directly. Flags: `color` is the accent (hex, no #), `autoplay=true`
     // starts with sound once a stream is found. It posts MEDIA_DATA about once
     // a second (JSON strings) while it plays. 10 of 11, but slower to start
-    // (~10–13s) than VidFast, so it's second.
+    // (~10–13s) than VidFast, so it comes after it.
     id: 'vidy',
     name: 'Sol',
     tv: 'https://www.vidy.st/tv/{tmdbId}/{season}/{episode}?autoplay=true&color=2563EB',
@@ -106,29 +134,6 @@ export const STREAM_PROVIDER_LIST: readonly StreamProvider[] = [
     seekSupport: 'excellent',
     description: 'Vidy — up to 4K, pick quality, location, audio and subtitles in the player',
     messageOrigins: ['https://www.vidy.st'],
-    reportsPlayback: true,
-  },
-  {
-    // Beamcube (embed.beamcube.top), the player behind fli.cx. Tested
-    // 2026-12-27, framed from another origin: 9 of 9 titles played (3 Idiots,
-    // Panchayat and Severance S2 among them), no pop-ups, ~3–6s to a picture.
-    // Anime comes from ani.pm inside it: 16–19s, and it may ignore a seek.
-    // Options: autoplay=1, start=<sec>, sub=<lang|off>, color=<hex>, next=0,
-    // episodes=0. Posts `{ player: 'beamcube', event, season, episode, time,
-    // duration }` events and accepts commands via postMessage. `next=0` and
-    // `episodes=0` keep episode navigation under StreamVault's control.
-    // Availability and quality are checked via backend GET /beamcube/check,
-    // which says yes to an episode that doesn't exist (with no quality); its
-    // player then says 'ready' and nothing more (see lib/playerReport).
-    id: 'beamcube',
-    name: 'Altair',
-    tv: 'https://embed.beamcube.top/embed/tv/{tmdbId}/{season}/{episode}?autoplay=1&color=2563EB&sub=en&next=0&episodes=0',
-    movie: 'https://embed.beamcube.top/embed/movie/{tmdbId}?autoplay=1&color=2563EB&sub=en',
-    quality: '4K, 1080p',
-    badge: '4K',
-    seekSupport: 'excellent',
-    description: 'Beamcube — up to 4K, quick to start, resumes where you left off',
-    messageOrigins: ['https://embed.beamcube.top'],
     reportsPlayback: true,
   },
   {
@@ -254,9 +259,9 @@ export const CONFIG = {
   ) as Record<string, string>,
 
   /**
-   * The default embed server — what every playback starts on (see
-   * defaultServer); everything else in PROVIDER_NAMES is a fallback the user
-   * can switch to from the server dropdown.
+   * The default embed server — what a playback starts on (see defaultServer
+   * and startingServer); everything else in PROVIDER_NAMES is a fallback the
+   * user can switch to from the server dropdown.
    */
   DEFAULT_PROVIDER: STREAM_PROVIDER_LIST[0].id,
 
@@ -391,11 +396,11 @@ export const BEAMCUBE_ORIGIN = 'https://embed.beamcube.top'
 /** One entry in the server dropdown. */
 export interface ServerOption {
   id: string
-  /** "Premium", "Sirius" */
+  /** "Premium", "Altair" */
   name: string
   /** The whole entry as plain text, for places that can't style parts of it (a native <select>). */
   label: string
-  /** What it streams in — Premium's "4K/1080p", Sol's "4K", Sirius's "HD". */
+  /** What it streams in — Premium's "4K/1080p", Altair's "4K", Sirius's "HD". */
   detail?: string
   /** Premium only: it won't play for this viewer (not the admin, not an approved account). */
   locked?: boolean
@@ -407,7 +412,7 @@ export interface ServerOption {
  * Torrentio) rather than fuzzy title text, so season packs vs per-episode
  * releases aren't the reliability problem they'd be with title matching alone.
  *
- * It always comes last — Sirius (VidFast) first, then the rest, then Premium —
+ * It always comes last — Altair (Beamcube) first, then the rest, then Premium —
  * for everyone. Premium plays for the admin and for accounts the admin
  * approved (the backend enforces it); everyone else sees it with a lock.
  */
@@ -432,10 +437,7 @@ export function serverOptions(
   return [...providers, premium]
 }
 
-/**
- * The server a playback starts on when nothing picked one: the first in the
- * dropdown — Sirius (VidFast) everywhere.
- */
+/** The server a playback starts on when nothing picked one: the first in the dropdown — Altair (Beamcube). */
 export function defaultServer(mode: MediaMode): string {
   return serverOptions(mode)[0].id
 }

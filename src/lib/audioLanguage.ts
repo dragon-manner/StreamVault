@@ -43,7 +43,7 @@ interface TitleLanguageInfo {
   genre_ids?: number[]
 }
 
-function isAnime(media: TitleLanguageInfo): boolean {
+export function isAnime(media: TitleLanguageInfo): boolean {
   const genres = media.genres?.map((g) => g.id) ?? media.genre_ids ?? []
   return genres.includes(ANIMATION_GENRE) && media.original_language === 'ja'
 }

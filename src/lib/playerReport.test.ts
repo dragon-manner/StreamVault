@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { BEAMCUBE_ORIGIN, playbackWatcher, readBeamcubeEvent, readPlayerPosition, sendBeamcubeCommand } from './playerReport'
+import { BEAMCUBE_ORIGIN, playbackWatcher, readBeamcubeEvent, readPlayerMessage, readPlayerPosition, sendBeamcubeCommand } from './playerReport'
 
 const film = { tmdbId: 155 }
 const episode = { tmdbId: 1396, season: 2, episode: 3 }
@@ -31,6 +31,14 @@ describe('where an embedded player says it is', () => {
       expect(readPlayerPosition({ type: 'PLAYER_EVENT', data }, film)).toBeNull()
     }
     expect(readPlayerPosition(undefined, film)).toBeNull()
+  })
+})
+
+describe('what a player posted', () => {
+  test('comes as an object or as JSON, and anything else is nothing', () => {
+    expect(readPlayerMessage({ type: 'PLAYER_EVENT' })).toEqual({ type: 'PLAYER_EVENT' })
+    expect(readPlayerMessage('{"type":"MEDIA_DATA"}')).toEqual({ type: 'MEDIA_DATA' })
+    for (const other of ['{', 'hello', '42', 'null', null, undefined, 7]) expect(readPlayerMessage(other)).toBeNull()
   })
 })
 
@@ -96,6 +104,19 @@ describe('beamcube player messages and commands', () => {
       [{ player: 'beamcube', command: 'play' }, BEAMCUBE_ORIGIN],
       [{ player: 'beamcube', command: 'seek', time: 90 }, BEAMCUBE_ORIGIN],
       [{ player: 'beamcube', command: 'volume', volume: 1 }, BEAMCUBE_ORIGIN],
+    ])
+  })
+
+  test('and to the player of another site in its page, for what it doesn’t hold itself', () => {
+    const sent: unknown[] = []
+    const inside = { postMessage: (message: unknown, origin: string) => void sent.push([message, origin]) }
+    const frame = { contentWindow: { postMessage: () => {}, length: 1, 0: inside } } as unknown as HTMLIFrameElement
+    sendBeamcubeCommand(frame, { command: 'pause' })
+    sendBeamcubeCommand(frame, { command: 'seek', time: 90 })
+    sendBeamcubeCommand(frame, { command: 'seek', time: NaN })
+    expect(sent).toEqual([
+      [{ type: 'cinesrc:command', command: 'pause', args: [] }, 'https://cinesrc.st'],
+      [{ type: 'cinesrc:command', command: 'seek', args: [90] }, 'https://cinesrc.st'],
     ])
   })
 })

@@ -49,6 +49,19 @@ export interface PlayingTitle {
 type Fields = Record<string, unknown>
 const fields = (value: unknown): Fields | null => (value && typeof value === 'object' ? (value as Fields) : null)
 
+/** What a player posted, whether as an object or as JSON — null when it's neither. */
+export function readPlayerMessage(data: unknown): object | null {
+  let body = data
+  if (typeof data === 'string') {
+    try {
+      body = JSON.parse(data)
+    } catch {
+      return null
+    }
+  }
+  return fields(body)
+}
+
 function finiteNumber(value: unknown): number | undefined {
   if (value == null || value === '') return undefined
   const n = Number(value)
@@ -108,22 +121,31 @@ export function playbackWatcher(): (message: unknown) => boolean {
   }
 }
 
+/**
+ * What Beamcube doesn't hold itself (anime, mostly) plays in this site's player,
+ * in a frame within Beamcube's page. Its time comes through to us, but no
+ * command of ours to it (tried 2026-12-28), so those go to that frame as well.
+ */
+const BEAMCUBE_GUEST_ORIGIN = 'https://cinesrc.st'
+
 /** Send a validated playback command to a Beamcube iframe. */
 export function sendBeamcubeCommand(frame: HTMLIFrameElement | null | undefined, command: BeamcubeCommand): void {
   const win = frame?.contentWindow
   if (!win) return
-  if (command.command === 'seek') {
-    if (!Number.isFinite(command.time) || command.time < 0) return
-    win.postMessage({ player: 'beamcube', command: 'seek', time: command.time }, BEAMCUBE_ORIGIN)
-    return
+  const send = (own: { command: string; time?: number; volume?: number }, guest: { command: string; args: number[] }) => {
+    win.postMessage({ player: 'beamcube', ...own }, BEAMCUBE_ORIGIN)
+    for (let i = 0; i < win.length; i++) win[i].postMessage({ type: 'cinesrc:command', ...guest }, BEAMCUBE_GUEST_ORIGIN)
   }
-  if (command.command === 'volume') {
+  if (command.command === 'seek') {
+    const { time } = command
+    if (Number.isFinite(time) && time >= 0) send({ command: 'seek', time }, { command: 'seek', args: [time] })
+  } else if (command.command === 'volume') {
     if (!Number.isFinite(command.volume)) return
     const volume = Math.min(1, Math.max(0, command.volume))
-    win.postMessage({ player: 'beamcube', command: 'volume', volume }, BEAMCUBE_ORIGIN)
-    return
+    send({ command: 'volume', volume }, { command: 'setVolume', args: [volume] })
+  } else {
+    send({ command: command.command }, { command: command.command, args: [] })
   }
-  win.postMessage({ player: 'beamcube', command: command.command }, BEAMCUBE_ORIGIN)
 }
 
 /** The position in this message, for the title playing — null when it has none, or it's about something else. */
