@@ -30,6 +30,7 @@ import releasesRouter from './routes/releases'
 import f1Router from './routes/f1'
 import tvLinkRouter from './routes/tvLink'
 import skipSegmentsRouter from './routes/skipSegments'
+import beamcubeRouter from './routes/beamcube'
 import meRouter from './routes/me'
 import premiumPromoRouter from './routes/premiumPromo'
 import adminUsersRouter from './routes/adminUsers'
@@ -138,6 +139,7 @@ app.use('/releases', releasesRouter)
 app.use('/f1', f1Router)
 app.use('/tv-link', tvLinkRouter)
 app.use('/skip-segments', skipSegmentsRouter)
+app.use('/beamcube', beamcubeRouter)
 // /sitemap-titles.xml — proxied by the frontend host onto the site's domain
 app.use('/', sitemapRouter)
 

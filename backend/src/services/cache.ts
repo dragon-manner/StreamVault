@@ -179,6 +179,12 @@ export const tvLink = createNamespace('tvlink', 10 * 60)
 export const skipSegments = createNamespace('skip', 7 * 24 * 60 * 60)
 
 /**
+ * Beamcube availability lookups (lib/beamcube.ts): an hour by default;
+ * callers set shorter TTLs for unavailable titles and transient errors.
+ */
+export const beamcube = createNamespace('beamcube', 60 * 60)
+
+/**
  * Clear all caches completely
  */
 export async function clearAllCaches(): Promise<void> {

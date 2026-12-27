@@ -109,6 +109,29 @@ export const STREAM_PROVIDER_LIST: readonly StreamProvider[] = [
     reportsPlayback: true,
   },
   {
+    // Beamcube (embed.beamcube.top), the player behind fli.cx. Tested
+    // 2026-12-27, framed from another origin: 9 of 9 titles played (3 Idiots,
+    // Panchayat and Severance S2 among them), no pop-ups, ~3–6s to a picture.
+    // Anime comes from ani.pm inside it: 16–19s, and it may ignore a seek.
+    // Options: autoplay=1, start=<sec>, sub=<lang|off>, color=<hex>, next=0,
+    // episodes=0. Posts `{ player: 'beamcube', event, season, episode, time,
+    // duration }` events and accepts commands via postMessage. `next=0` and
+    // `episodes=0` keep episode navigation under StreamVault's control.
+    // Availability and quality are checked via backend GET /beamcube/check,
+    // which says yes to an episode that doesn't exist (with no quality); its
+    // player then says 'ready' and nothing more (see lib/playerReport).
+    id: 'beamcube',
+    name: 'Altair',
+    tv: 'https://embed.beamcube.top/embed/tv/{tmdbId}/{season}/{episode}?autoplay=1&color=2563EB&sub=en&next=0&episodes=0',
+    movie: 'https://embed.beamcube.top/embed/movie/{tmdbId}?autoplay=1&color=2563EB&sub=en',
+    quality: '4K, 1080p',
+    badge: '4K',
+    seekSupport: 'excellent',
+    description: 'Beamcube — up to 4K, quick to start, resumes where you left off',
+    messageOrigins: ['https://embed.beamcube.top'],
+    reportsPlayback: true,
+  },
+  {
     // 11 of 11, 720p–1080p, the fewest pop-up ads of any server tested.
     id: 'vidsrc_sh',
     name: 'Canopus',
@@ -360,6 +383,10 @@ export const DEBRID_SERVER_ID = 'debrid'
 
 /** The id Real-Debrid's server had while it was TorBox — still in saved continue-watching rows. */
 export const LEGACY_TORBOX_SERVER_ID = 'torbox'
+
+/** Beamcube embed server id and origin (embed.beamcube.top). */
+export const BEAMCUBE_SERVER_ID = 'beamcube'
+export const BEAMCUBE_ORIGIN = 'https://embed.beamcube.top'
 
 /** One entry in the server dropdown. */
 export interface ServerOption {

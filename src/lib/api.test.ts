@@ -204,13 +204,29 @@ describe('stream provider registry', () => {
       }
     });
   }
+  it('supports Beamcube movie, tv, anime (by AniList id), start time, and subtitle options', () => {
+    expect(buildEmbedUrl('movie', 'beamcube', 550, { startSeconds: 90.8, subtitleLang: 'en' })).toBe(
+      'https://embed.beamcube.top/embed/movie/550?autoplay=1&color=2563EB&sub=en&start=90'
+    )
+    expect(buildEmbedUrl('tv', 'beamcube', 1396, { season: 2, episode: 4, subtitleLang: 'off' })).toBe(
+      'https://embed.beamcube.top/embed/tv/1396/2/4?autoplay=1&color=2563EB&sub=off&next=0&episodes=0'
+    )
+    expect(buildEmbedUrl('anime', 'beamcube', 999, { anilistId: 21, episode: 5 })).toBe(
+      'https://embed.beamcube.top/embed/anime/21/5?autoplay=1&color=2563EB&sub=en&next=0&episodes=0'
+    )
+    // Invalid subtitle value is ignored
+    expect(buildEmbedUrl('movie', 'beamcube', 550, { subtitleLang: 'en&evil=1' })).toBe(
+      'https://embed.beamcube.top/embed/movie/550?autoplay=1&color=2563EB&sub=en'
+    )
+  })
 });
 
 describe('serverOptions', () => {
-  it('starts on Sirius (VidFast), then Sol (Vidy, 4K) and the rest, with Premium last for movies and TV', () => {
+  it('starts on Sirius (VidFast), then Sol (Vidy, 4K), Altair (Beamcube, 4K), and Premium last for movies and TV', () => {
     const options = serverOptions('movie')
     expect(options[0]).toMatchObject({ id: 'vidfast_pro', name: 'Sirius', detail: 'HD', label: 'Sirius (HD)' })
     expect(options[1]).toMatchObject({ id: 'vidy', name: 'Sol', detail: '4K', label: 'Sol (4K)' })
+    expect(options[2]).toMatchObject({ id: 'beamcube', name: 'Altair', detail: '4K', label: 'Altair (4K)' })
     expect(options.at(-1)).toMatchObject({ id: DEBRID_SERVER_ID, name: 'Premium', detail: '4K/1080p' })
     expect(defaultServer('movie')).toBe('vidfast_pro')
     expect(defaultServer('tv')).toBe('vidfast_pro')
