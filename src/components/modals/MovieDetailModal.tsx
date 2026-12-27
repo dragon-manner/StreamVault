@@ -310,6 +310,8 @@ export function MovieDetailModal({
       // an embed-provider iframe — it manages its own loading/error state, so
       // none of the iframe stall-detection below applies to it.
       if (server === DEBRID_SERVER_ID) {
+        // Back on Altair later, it starts from where they are by then
+        beamcubeStartRef.current = null
         setEmbedUrl('')
         setIframeLoaded(false)
         playbackStartedRef.current = false
@@ -421,6 +423,9 @@ export function MovieDetailModal({
       if (beamcubeEvent) {
         if (beamcubeEvent.event === 'error') {
           if (stallTimerRef.current) clearTimeout(stallTimerRef.current)
+          // Mid-film too: offered until the player says it's playing again
+          playbackStartedRef.current = false
+          setPlaybackStarted(false)
           setShowStallPrompt(true)
           return
         }

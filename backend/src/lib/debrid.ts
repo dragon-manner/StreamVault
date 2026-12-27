@@ -988,8 +988,12 @@ async function playbackFrom(
 /**
  * A release's torrent in the account, its video files selected: the one named,
  * the account's own copy of `hash`, or else added now (`addedHere`).
+ * `leaveExisting`: one that was there before is only read. Selecting its files could start a download.
  */
-async function openTorrent(params: { hash?: string; torrentId?: string; name?: string }): Promise<OpenedTorrent> {
+async function openTorrent(
+  params: { hash?: string; torrentId?: string; name?: string },
+  { leaveExisting = false, onAdded }: { leaveExisting?: boolean; onAdded?: (torrentId: string) => Promise<void> } = {}
+): Promise<OpenedTorrent> {
   let torrentId = params.torrentId
   let addedHere = false
   let reused = false
@@ -1002,6 +1006,7 @@ async function openTorrent(params: { hash?: string; torrentId?: string; name?: s
     } else {
       torrentId = await addMagnet(params.hash, params.name)
       addedHere = true
+      await onAdded?.(torrentId)
     }
   }
 
@@ -1018,11 +1023,12 @@ async function openTorrent(params: { hash?: string; torrentId?: string; name?: s
     forgetTorrent(torrentId)
     torrentId = await addMagnet(params.hash, params.name)
     addedHere = true
+    await onAdded?.(torrentId)
     info = await getTorrentInfo(torrentId)
   }
   if (!info) throw new Error('Torrent info unavailable')
 
-  if (info.status === 'waiting_files_selection') {
+  if (info.status === 'waiting_files_selection' && (addedHere || !leaveExisting)) {
     const ids = filesToSelect(info.files)
     await debridFetch<null>(`/torrents/selectFiles/${encodeURIComponent(torrentId)}`, {
       form: { files: ids.length ? ids.join(',') : 'all' },
@@ -1041,7 +1047,14 @@ async function dropTorrent(torrentId: string): Promise<void> {
   forgetTorrent(torrentId)
 }
 
-export type HoldResult = { status: 'held'; torrentId: string; added: boolean } | { status: 'not-cached' }
+export type HoldResult = { status: 'held'; torrentId: string } | { status: 'not-cached' }
+
+/** Told of every torrent holdRelease puts in the account, and of every one it takes out again. */
+export interface HoldOwner {
+  /** Right after it's added, before anything else is done with it. Rejecting undoes the adding. */
+  onAdded?: (torrentId: string) => Promise<void>
+  onDropped?: (torrentId: string) => Promise<void>
+}
 
 /**
  * Have a release waiting in the account, for a play that hasn't been asked for
@@ -1049,26 +1062,46 @@ export type HoldResult = { status: 'held'; torrentId: string; added: boolean } |
  * the link, in place of finding, adding, reading and selecting it first.
  *
  * Only what Real-Debrid already has: a release it would have to download is
- * taken out again. `added` says whether this call put it in the account.
+ * taken out again. A torrent that was in the account before is read, never
+ * changed or removed.
  */
-export async function holdRelease(release: { hash: string; name?: string }): Promise<HoldResult> {
+export async function holdRelease(release: { hash: string; name?: string }, owner: HoldOwner = {}): Promise<HoldResult> {
+  let mine: string | null = null
   const existing = await findTorrentId(release.hash)
   // Asked afresh: one deleted since on Real-Debrid's site has to be noticed here, not at Play
   if (existing) downloadedInfo.delete(existing)
   try {
-    const { torrentId, info, addedHere } = await openTorrent(release)
+    const { torrentId, info } = await openTorrent(release, {
+      leaveExisting: true,
+      onAdded: async (id) => {
+        mine = id
+        await owner.onAdded?.(id)
+      },
+    })
     if (info.status === 'downloaded') {
       downloadedInfo.set(torrentId, info, HELD_INFO_TTL_MS)
-      return { status: 'held', torrentId, added: addedHere }
+      return { status: 'held', torrentId }
     }
-    if (addedHere) await dropTorrent(torrentId)
-    return { status: 'not-cached' }
   } catch (err: unknown) {
-    // Added, then refused at a later step: it mustn't stay behind half-selected
-    const left = knownTorrents.get(release.hash.toLowerCase())
-    if (left && left !== existing) await dropTorrent(left)
+    if (mine) await takeOut(mine, owner)
     throw err
   }
+  if (mine) await takeOut(mine, owner)
+  return { status: 'not-cached' }
+}
+
+/** Undo an adding. When Real-Debrid won't, the owner isn't told it's gone, and still has it down as its own. */
+async function takeOut(torrentId: string, owner: HoldOwner): Promise<void> {
+  try {
+    await deleteTorrent(torrentId)
+  } catch (err: unknown) {
+    if (!(err instanceof DebridError && err.status === 404)) {
+      logger.warn('Could not take a preloaded torrent out again', { torrentId, error: err instanceof Error ? err.message : String(err) })
+      return
+    }
+    forgetTorrent(torrentId)
+  }
+  await owner.onDropped?.(torrentId)
 }
 
 // ---------------------------------------------------------------------------
@@ -1357,7 +1390,12 @@ async function cachedIndexLookup<T>(key: string, fetcher: () => Promise<T[]>, re
   if (hit) return hit
 
   const inflight = inflightIndexLookups.get(key) as Promise<T[]> | undefined
-  if (inflight) return inflight
+  if (inflight) {
+    const results = await inflight
+    // Someone else's lookup, kept for the usual time: kept as long as was asked for here
+    if (renewForS && results.length > 0) await cache.debrid.set(key, results, renewForS)
+    return results
+  }
 
   const lookup = fetcher()
     .then(async (results) => {

@@ -14,20 +14,32 @@ import { MOVIE, SHOW, watchPath } from '../fixtures/data'
 
 const MINUTE = 60
 
-/** Altair's player: 'ready', then (when it `has` the title) the time, from `start` or wherever it's sent. */
+/**
+ * Altair's player: 'ready', then (when it `has` the title) the time, from
+ * `start` or wherever it's sent. Its buttons do what happens mid-film: the
+ * viewer jumps to the middle, the stream breaks, it plays again.
+ */
 async function altair(browser: Browser, { has, duration = 0 }: { has: boolean; duration?: number }) {
   await browser.route(/^https:\/\/embed\.beamcube\.top\//, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'text/html',
-      body: `<!doctype html><p>Loading</p><script>
+      body: `<!doctype html><p>Loading</p><button id="middle">To the middle</button><button id="break">Break</button><button id="mend">Mend</button><script>
+        let broken = false
         let time = Number(new URLSearchParams(location.search).get('start') || 0)
         const say = (event) => parent.postMessage({ player: 'beamcube', event, time, duration: event === 'ready' ? 0 : ${duration} }, '*')
         say('ready')
         addEventListener('message', (e) => {
           if (e.data.player === 'beamcube' && e.data.command === 'seek') time = e.data.time
         })
+        document.querySelector('#middle').onclick = () => (time = ${duration} / 2)
+        document.querySelector('#break').onclick = () => {
+          broken = true
+          say('error')
+        }
+        document.querySelector('#mend').onclick = () => (broken = false)
         if (${has}) setInterval(() => {
+          if (broken) return
           say('time')
           document.querySelector('p').textContent = 'At ' + time
         }, 50)
@@ -78,4 +90,37 @@ signedInTest('a title Altair doesn’t have says so, and offers another server',
   await expect(player(browser).getByText('Loading')).toBeVisible()
   await expect(screen.getByText('This server doesn’t have this title.')).toBeVisible()
   await expect(screen.getByRole('button', 'Try another server')).toBeVisible()
+})
+
+test('a film that breaks midway offers another server, until it plays again', async ({ app, screen, browser }) => {
+  await altair(browser, { has: true, duration: 148 * MINUTE })
+  await app.open(watchPath(MOVIE))
+  await screen.getByRole('combobox', 'Server').tap()
+  await screen.getByRole('option', /^Altair/).tap()
+  await screen.getByRole('button', /^Play/).first().tap()
+  await expect(player(browser).getByText('At 0')).toBeVisible()
+  await expect(screen.getByRole('button', 'Try another server')).toBeHidden()
+
+  await player(browser).getByRole('button', { name: 'Break' }).click()
+  await expect(screen.getByRole('button', 'Try another server')).toBeVisible()
+  await player(browser).getByRole('button', { name: 'Mend' }).click()
+  await expect(screen.getByRole('button', 'Try another server')).toBeHidden()
+})
+
+signedInTest('back from Premium, Altair goes on from where the film is by then', async ({ app, screen, browser, mockApi }) => {
+  mockApi.state.continueWatching = [{ tmdbId: MOVIE.id, mediaType: 'movie', progress: 0.25, server: 'beamcube', updatedAt: '2026-01-01T00:00:00' }]
+  await altair(browser, { has: true, duration: 148 * MINUTE })
+  await app.open(watchPath(MOVIE))
+  test.skip((await browser.evaluate(() => window.innerWidth)) < 768, 'on a phone the player fills the screen: no server list while it plays')
+  await screen.getByRole('button', 'Resume').tap()
+  await expect(player(browser).getByText(`At ${37 * MINUTE}`)).toBeVisible()
+  await player(browser).getByRole('button', { name: 'To the middle' }).click()
+  await expect(player(browser).getByText(`At ${74 * MINUTE}`)).toBeVisible()
+
+  await screen.getByRole('combobox', 'Server').tap()
+  await screen.getByRole('option', /^Premium/).tap()
+  await expect(embed(browser)).toBeHidden()
+  await screen.getByRole('combobox', 'Server').tap()
+  await screen.getByRole('option', /^Altair/).tap()
+  await expect(embed(browser)).toHaveAttribute('src', new RegExp(`[?&]start=${74 * MINUTE}(&|$)`))
 })

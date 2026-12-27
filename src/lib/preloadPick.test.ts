@@ -33,6 +33,9 @@ const NAMES: [string, number, number, string[]?][] = [
   ['Film.2026.XviD-P.avi', 0.7, 50],
   ['Film.2026.2160p.BluRay.REMUX.HEVC.HDR-Q', 39, 350],
   ['Film.2026.1080p.WEB-DL.x264-R', 0, 90, ['in']],
+  ['Film.2026.1080p.WEB-DL.DDP5.1.x265-S', 3, 1100],
+  ['Film.2026.1080p.WEB-DL.AAC.x265-T', 3, 80],
+  ['Film.2026.1080p.WEB-DL.Dual.Audio.AAC.x265-U', 3, 1050],
 ]
 
 const releases = NAMES.map(([name, size, seeders, languages], i) => {
@@ -46,25 +49,27 @@ function* shrinking(list: DebridRelease[]): Generator<DebridRelease[]> {
   for (let rest = list; rest.length > 0; rest = rest.slice(1)) yield rest
 }
 
-/** A device whose player takes the app's converted stream, HEVC included (lib/localStream canFeedConverted). */
+/** Whether the app can hand this device a converted stream with HEVC in it (lib/localStream canFeedConverted). */
+let convertsHevc = true
 const realMediaSource = globalThis.MediaSource
 beforeAll(() => {
-  globalThis.MediaSource = { isTypeSupported: () => true } as unknown as typeof MediaSource
+  globalThis.MediaSource = { isTypeSupported: (type: string) => convertsHevc || !type.includes('hvc1') } as unknown as typeof MediaSource
 })
 afterAll(() => {
   globalThis.MediaSource = realMediaSource
 })
 
 describe("the server's picks for the preload", () => {
-  for (const hevc of [false, true]) {
+  for (const [hevc, converts] of [[false, false], [true, true], [true, false]]) {
     for (const [audioLang, audioBase] of [['en', 'en'], ['hi', 'en'], ['ja', 'ja']]) {
       for (const runtimeS of [undefined, 7200]) {
-        it(`match the app's (HEVC ${hevc}, ${audioLang}, running time ${runtimeS ?? 'unknown'})`, () => {
+        it(`match the app's (HEVC ${hevc}, converted ${converts}, ${audioLang}, running time ${runtimeS ?? 'unknown'})`, () => {
+          convertsHevc = converts
           for (const list of shrinking(releases)) {
             const player = rankReleasesForPlayback(list, { hevc, av1: false }, { durationS: runtimeS, appConvertsAudio: true, audioLang, audioBase })
               .filter((r) => r.cached)
               .map((r) => r.name)
-            const server = appPlayOrder(list, hevc, { audioLang, audioBase, runtimeS }).map((r) => r.name)
+            const server = appPlayOrder(list, { hevc, convertsHevc: converts }, { audioLang, audioBase, runtimeS }).map((r) => r.name)
             expect(server).toEqual(player)
           }
         })

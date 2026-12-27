@@ -67,13 +67,16 @@ async function deleteRedisByPattern(operation: string, pattern: string): Promise
 
 interface NamespaceOptions {
   /**
-   * On a Redis miss, answer from this server's own copy. A value written while
-   * Redis was still connecting (or down) is only there, and would otherwise be
-   * lost the moment Redis is back. Off by default: another server's delete
-   * doesn't reach this copy, so a cache that gets invalidated could serve old data.
+   * On a Redis miss, answer from this server's own copy if Redis never got the
+   * value: written while it was still connecting (or down), it's only here, and
+   * would otherwise be lost the moment Redis is back. A value Redis did have and
+   * no longer does was deleted, maybe by another server, and stays gone.
    */
   localOnMiss?: boolean
 }
+
+/** Marks this server's copy of a key as the only one: Redis didn't take it. */
+const onlyHere = (namespacedKey: string): string => `only-here:${namespacedKey}`
 
 const createNamespace = (namespace: string, defaultTtl: number, { localOnMiss = false }: NamespaceOptions = {}) => ({
   get: async <T>(key: string): Promise<T | undefined> => {
@@ -84,7 +87,7 @@ const createNamespace = (namespace: string, defaultTtl: number, { localOnMiss = 
     })
 
     if (redisData !== undefined) {
-      if (!redisData) return localOnMiss ? getLocalValue<T>(namespacedKey) : undefined
+      if (!redisData) return localOnMiss && getLocalValue(onlyHere(namespacedKey)) ? getLocalValue<T>(namespacedKey) : undefined
 
       try {
         const parsed = JSON.parse(redisData) as T
@@ -111,6 +114,10 @@ const createNamespace = (namespace: string, defaultTtl: number, { localOnMiss = 
 
     // Always keep fallback warm, even when Redis is healthy.
     const localSet = setLocalValue(namespacedKey, value, effectiveTtl)
+    if (localOnMiss) {
+      if (redisSet) delLocalValue(onlyHere(namespacedKey))
+      else setLocalValue(onlyHere(namespacedKey), true, effectiveTtl)
+    }
     return Boolean(redisSet ?? localSet)
   },
 
@@ -122,6 +129,7 @@ const createNamespace = (namespace: string, defaultTtl: number, { localOnMiss = 
     })
 
     const localDeleted = delLocalValue(namespacedKey)
+    if (localOnMiss) delLocalValue(onlyHere(namespacedKey))
     return redisDeleted !== undefined ? redisDeleted : localDeleted
   },
 

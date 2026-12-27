@@ -4,9 +4,9 @@
  *
  * The player chooses on the device (src/lib/releasePlayback
  * rankReleasesForPlayback, src/lib/premiumWarm planPlayback). The device
- * decides one thing the server can't know: whether it decodes HEVC. So there
- * is one order for each case. Both are the app's, which plays Dolby/DTS audio
- * itself, so a release's audio doesn't count here.
+ * decides one thing the server can't know: what it does with HEVC. So there
+ * is one order for each case (DEVICES), all of them the app's, which converts
+ * Dolby/DTS audio itself.
  *
  * What only the viewer's device knows is left out: a slow connection, a chosen
  * quality, the release last played. Those plays start as they did before.
@@ -80,19 +80,56 @@ export function isTheatricalRip(name: string): boolean {
 
 const isRemux = (name: string): boolean => /(\b|BD|UHD)REMUX\b/i.test(name)
 
-/** The film's releases Real-Debrid has, in the order the app tries them on a device that does or doesn't decode HEVC. */
-export function appPlayOrder<T extends PickableRelease>(releases: T[], hevc: boolean, { audioLang = 'en', audioBase = 'en', runtimeS }: PickOptions = {}): T[] {
+/** 0: audio every browser plays. 2: Dolby or DTS. 1: the name doesn't say. */
+function audioRank(name: string): number {
+  if (/\bDTS(-?HD|-?X)?\b|\bTrueHD\b|\bAtmos\b|\bE-?AC-?3\b|\bAC-?3\b|\bDD[P+]?(?:\d(?:\.\d)?)?\b/i.test(name)) return 2
+  if (/\b(AAC|Opus|MP3)(\d(\.\d)?)?\b/i.test(name) || /\b(YTS|YIFY)\b/i.test(name)) return 0
+  return 1
+}
+
+const OTHER_LANGUAGE_RE =
+  /\b(ITA|iTALiAN|FRE|FRENCH|TRUEFRENCH|GER|GERMAN|SPA|SPANISH|ESP|LATINO|RUS|UKR|POL|HIN|Hindi|TAM|Tamil|TEL|Telugu|KOR|JAP|JPN)\b/i
+
+function isMultiAudio(name: string): boolean {
+  if (/\b(Dual|MULTi)([ ._-]?Audio)?\b/i.test(name)) return true
+  return /(\b|\d)(ENG|English)\b/i.test(name) && OTHER_LANGUAGE_RE.test(name.replace(/(\d)x(?=[A-Z])/gi, '$1 '))
+}
+
+/** What a device can do with HEVC: show it, and show it with the app converting its audio. */
+export interface Device {
+  hevc: boolean
+  convertsHevc: boolean
+}
+
+/**
+ * No HEVC (most Linux computers), all of it (Windows, most phones, the TV), and
+ * HEVC from a file only, as some Android web views have it: there a Dolby
+ * or DTS track counts against an HEVC release again.
+ */
+const DEVICES: Device[] = [
+  { hevc: false, convertsHevc: false },
+  { hevc: true, convertsHevc: true },
+  { hevc: true, convertsHevc: false },
+]
+
+/** The film's releases Real-Debrid has, in the order the app tries them on this device. */
+export function appPlayOrder<T extends PickableRelease>(releases: T[], device: Device, { audioLang = 'en', audioBase = 'en', runtimeS }: PickOptions = {}): T[] {
   const key = (r: T): number[] => {
     const size = parseInt(r.size, 10) || 0
     const kbps = runtimeS && size > 0 ? (size * 8) / runtimeS / 1000 : 0
     const video = codec(r.name)
+    const converts = video !== 'hevc' || device.convertsHevc
+    const audio = converts ? 0 : audioRank(r.name)
     return [
-      isUnplayable(r.name) || video === 'av1' || (video === 'hevc' && !hevc) ? 1 : 0,
+      isUnplayable(r.name) || video === 'av1' || (video === 'hevc' && !device.hevc) ? 1 : 0,
       isTheatricalRip(r.name) ? 1 : 0,
       releaseLanguageRank(r.name, r.languages, audioLang, isLikelyNonEnglishRelease(r.name), audioBase),
+      audio === 2 ? 1 : 0,
       RESOLUTION_RANK[quality(r.name)],
+      !converts && isMultiAudio(r.name) ? 1 : 0,
       isRemux(r.name) ? 1 : 0,
       kbps > HEAVY_FILE_KBPS ? 1 : 0,
+      audio,
       isImaxRelease(r.name) ? 0 : 1,
       -(parseInt(r.seeders, 10) || 0),
       size > 0 ? size : Number.MAX_SAFE_INTEGER,
@@ -115,11 +152,9 @@ export function appPlayOrder<T extends PickableRelease>(releases: T[], hevc: boo
  * recording is never worth it, nor one the device can't show.
  */
 export function preloadCandidates<T extends PickableRelease>(releases: T[], options: PickOptions = {}, depth = 3): T[][] {
-  return [false, true]
-    .map((hevc) =>
-      appPlayOrder(releases, hevc, options)
-        .filter((r) => !isTheatricalRip(r.name) && !isUnplayable(r.name) && (hevc || codec(r.name) === 'avc') && codec(r.name) !== 'av1')
-        .slice(0, depth)
-    )
-    .filter((order) => order.length > 0)
+  return DEVICES.map((device) =>
+    appPlayOrder(releases, device, options)
+      .filter((r) => !isTheatricalRip(r.name) && !isUnplayable(r.name) && (device.hevc || codec(r.name) === 'avc') && codec(r.name) !== 'av1')
+      .slice(0, depth)
+  ).filter((order) => order.length > 0)
 }

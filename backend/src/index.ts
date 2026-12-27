@@ -251,7 +251,7 @@ async function shutdown(signal: string) {
   logger.info('Shutdown signal received, draining connections', { signal })
 
   if (warmupTimer) clearTimeout(warmupTimer)
-  stopPopularPreload()
+  const preloadStopped = stopPopularPreload()
 
   // Stop accepting new connections, then wait for in-flight ones to finish.
   const closed = new Promise<void>((resolve) => server.close(() => resolve()))
@@ -271,6 +271,9 @@ async function shutdown(signal: string) {
   try {
     await closed
     logger.info('HTTP connections drained')
+
+    // A torrent being added gets written down first, or nothing would know to remove it later
+    await Promise.race([preloadStopped, delay(5_000)])
 
     // Redis may be mid-reconnect, in which case quit() blocks waiting for a
     // connection that will never arrive. Cap it rather than hang the drain.
