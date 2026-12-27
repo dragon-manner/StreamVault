@@ -65,7 +65,17 @@ async function deleteRedisByPattern(operation: string, pattern: string): Promise
   return deleted ?? 0
 }
 
-const createNamespace = (namespace: string, defaultTtl: number) => ({
+interface NamespaceOptions {
+  /**
+   * On a Redis miss, answer from this server's own copy. A value written while
+   * Redis was still connecting (or down) is only there, and would otherwise be
+   * lost the moment Redis is back. Off by default: another server's delete
+   * doesn't reach this copy, so a cache that gets invalidated could serve old data.
+   */
+  localOnMiss?: boolean
+}
+
+const createNamespace = (namespace: string, defaultTtl: number, { localOnMiss = false }: NamespaceOptions = {}) => ({
   get: async <T>(key: string): Promise<T | undefined> => {
     const namespacedKey = toNamespacedKey(namespace, key)
 
@@ -74,7 +84,7 @@ const createNamespace = (namespace: string, defaultTtl: number) => ({
     })
 
     if (redisData !== undefined) {
-      if (!redisData) return undefined
+      if (!redisData) return localOnMiss ? getLocalValue<T>(namespacedKey) : undefined
 
       try {
         const parsed = JSON.parse(redisData) as T
@@ -169,8 +179,10 @@ export const subtitles = createNamespace('subtitles', 12 * 60 * 60)
 /**
  * TV sign-in links (routes/tvLink.ts): a code, the Auth0 address behind it,
  * and the phone's answer. 10 minutes; each write sets its own remaining time.
+ * These are the only record of a sign-in, not a copy of something kept
+ * elsewhere, so one started while Redis was connecting has to be found after.
  */
-export const tvLink = createNamespace('tvlink', 10 * 60)
+export const tvLink = createNamespace('tvlink', 10 * 60, { localOnMiss: true })
 
 /**
  * Skip times — intro, recap, credits (lib/skipSegments.ts, TheIntroDB): a

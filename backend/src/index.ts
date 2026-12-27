@@ -1,5 +1,6 @@
 import './lib/loadEnv'
 import { warmNetflixTop10 } from './lib/netflixTop10'
+import { startPopularPreload, stopPopularPreload } from './lib/popularPreload'
 
 import express from 'express'
 import compression from 'compression'
@@ -21,7 +22,7 @@ import { httpsEnforcement } from './cybersecurity/httpsEnforcement'
 import favoritesRouter from './routes/favorites'
 import continueWatchingRouter from './routes/continueWatching'
 import { adminAccessRequestRouter, userAccessRequestRouter } from './routes/accessRequests'
-import tmdbRouter from './routes/tmdb'
+import tmdbRouter, { fetchTMDB } from './routes/tmdb'
 import adminRouter from './admin/routes'
 import recommendationsRouter from './routes/recommendations'
 import dislikesRouter from './routes/dislikes'
@@ -222,6 +223,9 @@ const server = app.listen(Number(PORT), HOST, () => {
     // India's Netflix Top 10 is a 30 MB download — fetch it now, not on the first visitor
     warmNetflixTop10('IN')
   }, 3000)
+
+  // Popular films searched and waiting on Real-Debrid before anyone presses Play
+  startPopularPreload(fetchTMDB)
 })
 
 server.on('error', (err: NodeJS.ErrnoException) => {
@@ -247,6 +251,7 @@ async function shutdown(signal: string) {
   logger.info('Shutdown signal received, draining connections', { signal })
 
   if (warmupTimer) clearTimeout(warmupTimer)
+  stopPopularPreload()
 
   // Stop accepting new connections, then wait for in-flight ones to finish.
   const closed = new Promise<void>((resolve) => server.close(() => resolve()))

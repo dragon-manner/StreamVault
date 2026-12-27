@@ -45,9 +45,15 @@ export interface PremiumSearchTarget {
   audioBase?: string
 }
 
+/** How the backend is asked for a title. Its preload of popular films asks in the same words (backend/src/lib/preloadPick premiumQueryTitle). */
+export function premiumQueryTitle(title: string, year?: string | number): string {
+  const clean = title.replace(/[^a-zA-Z0-9\s]/g, ' ').trim()
+  return year ? `${clean} ${year}` : clean
+}
+
 /** A search reused for this long; the releases themselves change far more slowly. */
 const SEARCH_TTL_MS = 10 * 60_000
-const SEARCH_LIMIT = 25
+export const SEARCH_LIMIT = 25
 
 const searches = new Map<string, { at: number; releases: Promise<DebridRelease[]> }>()
 
@@ -80,9 +86,7 @@ export function findPremiumReleases(
   if (hit && !fresh && Date.now() - hit.at < SEARCH_TTL_MS) return hit.releases
 
   const { title, year, imdbId, mediaType, season, episode, audioLang, audioBase } = target
-  const cleanTitle = title.replace(/[^a-zA-Z0-9\s]/g, ' ').trim()
-  const queryTitle = year ? `${cleanTitle} ${year}` : cleanTitle
-  const releases = searchDebridMedia(queryTitle, imdbId ?? undefined, mediaType, token, {
+  const releases = searchDebridMedia(premiumQueryTitle(title, year), imdbId ?? undefined, mediaType, token, {
     season: mediaType === 'tv' ? season : undefined,
     episode: mediaType === 'tv' ? episode : undefined,
     limit: SEARCH_LIMIT,

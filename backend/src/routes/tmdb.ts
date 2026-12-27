@@ -113,10 +113,13 @@ const rateLimitedNetworkFetch = withTmdbRateLimit((url: string) =>
   tmdbFetch(url, { signal: AbortSignal.timeout(TMDB_TIMEOUT_MS) })
 )
 
+/** Concurrent uncached TMDB lookups share one upstream request instead of queuing duplicates. */
+const inflightTmdb = new Map<string, Promise<unknown>>()
+
 /**
- * Fetch from TMDB with caching, retry logic, and rate limit handling
+ * Fetch from TMDB with caching, in-flight deduplication, retry logic, and rate limit handling
  */
-async function fetchTMDB(endpoint: string, retries = 3): Promise<unknown> {
+export async function fetchTMDB(endpoint: string, retries = 3): Promise<unknown> {
   const cacheKey = cache.generateCacheKey('tmdb', endpoint)
   const cached = await cache.tmdb.get(cacheKey)
 
@@ -124,72 +127,82 @@ async function fetchTMDB(endpoint: string, retries = 3): Promise<unknown> {
     return cached
   }
 
-  const url = `${TMDB_BASE_URL}${endpoint}${endpoint.includes('?') ? '&' : '?'}api_key=${TMDB_API_KEY}`
-
-  for (let attempt = 1; attempt <= retries; attempt++) {
-    try {
-      // Without a deadline a stalled upstream connection pins an Express
-      // handler (and its TMDB rate-limit slot) open indefinitely.
-      const response = await rateLimitedNetworkFetch(url)
-
-      // Handle rate limiting (429 Too Many Requests)
-      if (response.status === 429) {
-        const isLastAttempt = attempt === retries
-
-        if (!isLastAttempt) {
-          // Exponential backoff for rate limits: 5s, 10s, 20s
-          const delay = Math.min(5000 * Math.pow(2, attempt - 1), 20000)
-          logger.warn('TMDB rate limit hit, backing off', {
-            attempt,
-            maxRetries: retries,
-            delayMs: delay,
-            endpoint
-          })
-          await new Promise(resolve => setTimeout(resolve, delay))
-          continue
-        } else {
-          logger.error('TMDB rate limit exceeded, max retries reached', { endpoint })
-          // Return empty data instead of crashing
-          return { results: [], total_pages: 0 }
-        }
-      }
-
-      if (!response.ok) {
-        const errorText = await response.text()
-        logger.error('TMDB API error', { status: response.status, error: errorText, endpoint })
-        throw new Error(`TMDB API error: ${response.status} ${response.statusText}`)
-      }
-
-      const data = await response.json()
-      // Extended cache TTL to 2 hours to reduce API calls
-      await cache.tmdb.set(cacheKey, data, 7200)
-      return data
-    } catch (error: unknown) {
-      const isLastAttempt = attempt === retries
-      const errObj = error as Record<string, unknown>
-      const isConnectionError = errObj?.code === 'ECONNRESET' || errObj?.errno === 0 || (errObj?.message && typeof errObj.message === 'string' && errObj.message.includes('socket connection was closed unexpectedly'))
-
-      if (isConnectionError && !isLastAttempt) {
-        // Wait before retrying (exponential backoff, max 3s)
-        const delay = Math.min(1000 * Math.pow(2, attempt - 1), 3000)
-        logger.warn('TMDB connection reset, retrying', { attempt, maxRetries: retries, delayMs: delay })
-        await new Promise(resolve => setTimeout(resolve, delay))
-        continue
-      }
-
-      logger.error('TMDB fetch error', { endpoint, error: error instanceof Error ? error.message : String(error) })
-
-      // Last attempt failed - return empty data gracefully
-      if (isLastAttempt) {
-        return { results: [], total_pages: 0 }
-      }
-
-      throw error
-    }
+  const inflight = inflightTmdb.get(cacheKey)
+  if (inflight) {
+    return inflight
   }
 
-  // Fallback (should never reach here)
-  return { results: [], total_pages: 0 }
+  const request = (async () => {
+    const url = `${TMDB_BASE_URL}${endpoint}${endpoint.includes('?') ? '&' : '?'}api_key=${TMDB_API_KEY}`
+
+    for (let attempt = 1; attempt <= retries; attempt++) {
+      try {
+        // Without a deadline a stalled upstream connection pins an Express
+        // handler (and its TMDB rate-limit slot) open indefinitely.
+        const response = await rateLimitedNetworkFetch(url)
+
+        // Handle rate limiting (429 Too Many Requests)
+        if (response.status === 429) {
+          const isLastAttempt = attempt === retries
+
+          if (!isLastAttempt) {
+            // Exponential backoff for rate limits: 5s, 10s, 20s
+            const delay = Math.min(5000 * Math.pow(2, attempt - 1), 20000)
+            logger.warn('TMDB rate limit hit, backing off', {
+              attempt,
+              maxRetries: retries,
+              delayMs: delay,
+              endpoint
+            })
+            await new Promise(resolve => setTimeout(resolve, delay))
+            continue
+          } else {
+            logger.error('TMDB rate limit exceeded, max retries reached', { endpoint })
+            // Return empty data instead of crashing
+            return { results: [], total_pages: 0 }
+          }
+        }
+
+        if (!response.ok) {
+          const errorText = await response.text()
+          logger.error('TMDB API error', { status: response.status, error: errorText, endpoint })
+          throw new Error(`TMDB API error: ${response.status} ${response.statusText}`)
+        }
+
+        const data = await response.json()
+        // Extended cache TTL to 2 hours to reduce API calls
+        await cache.tmdb.set(cacheKey, data, 7200)
+        return data
+      } catch (error: unknown) {
+        const isLastAttempt = attempt === retries
+        const errObj = error as Record<string, unknown>
+        const isConnectionError = errObj?.code === 'ECONNRESET' || errObj?.errno === 0 || (errObj?.message && typeof errObj.message === 'string' && errObj.message.includes('socket connection was closed unexpectedly'))
+
+        if (isConnectionError && !isLastAttempt) {
+          // Wait before retrying (exponential backoff, max 3s)
+          const delay = Math.min(1000 * Math.pow(2, attempt - 1), 3000)
+          logger.warn('TMDB connection reset, retrying', { attempt, maxRetries: retries, delayMs: delay })
+          await new Promise(resolve => setTimeout(resolve, delay))
+          continue
+        }
+
+        logger.error('TMDB fetch error', { endpoint, error: error instanceof Error ? error.message : String(error) })
+
+        // Last attempt failed - return empty data gracefully
+        if (isLastAttempt) {
+          return { results: [], total_pages: 0 }
+        }
+
+        throw error
+      }
+    }
+
+    // Fallback (should never reach here)
+    return { results: [], total_pages: 0 }
+  })().finally(() => inflightTmdb.delete(cacheKey))
+
+  inflightTmdb.set(cacheKey, request)
+  return request
 }
 
 /**

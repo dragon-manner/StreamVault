@@ -203,6 +203,7 @@ AUTH0_AUDIENCE=             # Auth0 audience
 RESEND_API_KEY=             # Resend key: "you have Premium" emails (lib/premiumEmail); unset = none sent
 MAIL_FROM=                  # optional, default "StreamVault <premium@stream-vault.site>" (domain verified in Resend)
 MAIL_REPLY_TO=              # optional
+PREMIUM_PRELOAD=            # optional: off = don't get popular films ready ahead (on = do it outside production too)
 ```
 
 ### MCP Servers (.env.local - optional)
@@ -346,6 +347,22 @@ Real-Debrid, from search to the first playable bytes: 2.7–4.3 s. That
 removes the media-info wait (~2 s), the apibay wait (0.5–2.5 s) and
 ffmpeg's jump to the index (~1.2 s). Production adds Render's round trips
 (0.25–0.8 s each, from India). The user had seen 7–8 s there.
+
+### Popular films are preloaded
+The backend gets the films on the home screens' first rows (trending, India's
+Netflix Top 10, popular, Hindi hits) ready before anyone opens them
+(`backend/src/lib/popularPreload.ts`, 20 s after the server starts, then every
+2 h; production only, `PREMIUM_PRELOAD=off`/`on` overrides). The release search
+of 40 films stays in the cache (`searchMediaReleases` with `renewForS`; a cold
+one took 0.4-4 s, 2026-12-27), and the releases the app would play first of the
+top 20 wait in the Real-Debrid account (`holdRelease`), so Play asks for the
+link only. It adds nothing Real-Debrid doesn't already have, never a cinema
+recording, and stops for the round when Real-Debrid is busy or refuses the
+account. The torrents it added are listed in `AppSetting` 'premium-preload' (no
+migration) and removed after 3 days off the lists; one that was in the account
+before is never listed, so never removed. `lib/preloadPick.ts` mirrors the
+player's ranking and search words: change `rankReleasesForPlayback` or
+`premiumQueryTitle` and `src/lib/preloadPick.test.ts` fails until both agree.
 
 ### Premium for series: the episode's copy
 What a series' episode plays from (2026-12-20, measured on live searches):
