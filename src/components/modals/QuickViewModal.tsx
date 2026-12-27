@@ -2,8 +2,8 @@ import { useLayoutEffect, useState, type CSSProperties, type ReactNode, type Ref
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Check, ChevronDown, Play, Plus, Star, ThumbsDown } from 'lucide-react'
-import type { Media, MediaMode } from '@/lib/config'
-import { fetchMediaDetails } from '@/lib/api'
+import type { Media } from '@/lib/config'
+import { mediaDetailsQuery } from '@/lib/mediaDetails'
 import { deriveMediaDisplay } from '@/lib/mediaDisplay'
 import { cn, genreIdsOf } from '@/lib/utils'
 import { TrailerGlimpse } from '@/components/media/TrailerGlimpse'
@@ -33,12 +33,7 @@ export function QuickViewModal({ media, onClose, onPlay, onOpen, triggerRef }: Q
   const { isDisliked, toggleDislike } = useDislikes()
 
   const kind = media.media_type === 'tv' || (media.media_type !== 'movie' && media.first_air_date) ? 'tv' : 'movie'
-  // The title page's own query, so opening it from here is instant
-  const { data: details } = useQuery({
-    queryKey: ['mediaDetails', kind, String(media.id)],
-    queryFn: () => fetchMediaDetails(kind as MediaMode, media.id),
-    staleTime: 2 * 60 * 60 * 1000,
-  })
+  const { data: details } = useQuery(mediaDetailsQuery(kind, media.id))
   const display = deriveMediaDisplay({ ...media, ...details }, kind)
   const favorited = isFavorited(media.id, kind)
   const disliked = isDisliked(media.id, kind)

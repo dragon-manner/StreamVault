@@ -29,6 +29,28 @@ test('a title without a trailer offers none', async ({ app, screen, mockApi }) =
   await expect(screen.getByRole('button', 'Trailer')).toBeHidden()
 })
 
+test('a refresh that fails leaves the title on screen, and playing', async ({ app, screen, browser, mockApi }) => {
+  await app.open(watchPath(MOVIE))
+  await screen.getByRole('button', /^Play/).first().tap()
+  const player = browser.locator('.player-frame iframe')
+  await expect(player).toBeVisible()
+  const DETAILS = '/tmdb/:type(movie|tv)/:id(\\d+)'
+  const asked = mockApi.calls('GET', DETAILS).length
+  mockApi.on('GET', DETAILS, { status: 503, json: {} })
+  // Hours in, the connection drops and comes back
+  await browser.evaluate(() => {
+    const now = Date.now
+    Date.now = () => now() + 3 * 60 * 60 * 1000
+    window.dispatchEvent(new Event('offline'))
+    window.dispatchEvent(new Event('online'))
+    return null
+  })
+  // The first try and the retry
+  await expect.poll(() => mockApi.calls('GET', DETAILS).length).toBe(asked + 2)
+  await expect(player).toBeVisible()
+  await expect(screen.getByRole('heading', /Couldn.t load/)).toBeHidden()
+})
+
 test('episodes are listed with their ratings, once enough people have voted', async ({ app, screen }) => {
   await app.open(watchPath(SHOW))
   const episodes = screen.getByRole('region', 'Episodes')
@@ -53,6 +75,23 @@ test('a show is browsed by season', async ({ app, screen, browser }) => {
     await screen.getByRole('option', 'Episode 13').tap()
   }
   await expect(episodes.getByRole('listitem')).toHaveCount(13)
+})
+
+test('the franchises are on the film tab, whichever tab was opened first', async ({ app, screen, browser }) => {
+  await app.open('/tv')
+  const banner = screen.getByRole('banner')
+  await banner.getByRole((await isPhone(browser)) ? 'tab' : 'link', 'Movies').tap()
+  await expect(browser).toHaveURL(/\/movies$/)
+  // Down the page as a reader goes: the row loads as it comes near
+  await expect
+    .poll(() =>
+      browser.evaluate(() => {
+        window.scrollBy(0, 300)
+        return !!document.querySelector('a[href="/franchises"] svg')
+      })
+    )
+    .toBe(true)
+  await expect(screen.getByRole('region', 'Franchises').getByRole('link', new RegExp(FRANCHISE.name))).toBeVisible()
 })
 
 test('a film leads to its franchise: everything in it, in order', { tags: ['smoke'] }, async ({ app, screen, browser }) => {

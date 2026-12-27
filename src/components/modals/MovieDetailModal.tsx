@@ -440,6 +440,7 @@ export function MovieDetailModal({
   // Episode navigation within and across seasons
   const goToEpisode = (target: EpisodePosition | null) => {
     if (!target) return // already at the first/last episode
+    setPicked(true)
     setSeason(target.season)
     setEpisode(target.episode)
   }

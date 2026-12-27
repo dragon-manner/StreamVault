@@ -112,7 +112,7 @@ export function GenericMediaCard({
       }}
       role={role}
       tabIndex={tabIndex}
-      aria-label={ariaLabel || `Open ${title}`}
+      aria-label={ariaLabel || (voteAverage ? `Open ${title}, rated ${voteAverage.toFixed(1)}` : `Open ${title}`)}
     >
       <div
         className={cn(

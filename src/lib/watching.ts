@@ -102,19 +102,43 @@ export function mergeWatching(list: WatchedItem[], waiting: WatchedItem[]): Watc
   return [...newer, ...list.filter((i) => !newer.some((w) => idOf(w) === idOf(i)))]
 }
 
+const sameSave = (a: WatchedItem, b: WatchedItem) => idOf(a) === idOf(b) && a.savedAt === b.savedAt
+
+const lines = new Map<string, Promise<void>>()
+/**
+ * The account hears about a title one thing at a time, in the order it
+ * happened: an older place sent again mustn't land on top of a newer one, nor
+ * bring back a title that was taken off the row.
+ */
+function inTurn(account: WatchingAccount, item: Pick<ContinueWatchingItem, 'mediaType' | 'tmdbId'>, act: () => Promise<void>): Promise<void> {
+  const line = `${account.key}|${idOf(item)}`
+  const turn = (lines.get(line) ?? Promise.resolve()).then(act)
+  const over = turn
+    .catch(() => {})
+    .then(() => {
+      if (lines.get(line) === over) lines.delete(line)
+    })
+  lines.set(line, over)
+  return turn
+}
+
 const sending = new Set<string>()
-/** Send one to the account; it stops waiting once it's there. */
-async function send(account: WatchingAccount, item: WatchedItem): Promise<void> {
-  const mark = `${account.key}|${idOf(item)}|${item.savedAt}`
-  if (!account.getToken || sending.has(mark)) return
+/** Send one to the account; it stops waiting once it's there. `again`: one that waited, which may be out of date by its turn. */
+async function send(account: WatchingAccount, item: WatchedItem, again = false): Promise<void> {
+  const { key, getToken } = account
+  const mark = `${key}|${idOf(item)}|${item.savedAt}`
+  if (!getToken || sending.has(mark)) return
   sending.add(mark)
   try {
-    const { savedAt, updatedAt: _dated, ...body } = item
-    await updateContinueWatching(await account.getToken(), body)
-    keep(account.key, ({ list, waiting }) => ({
-      list: [item, ...without(list, idOf(item))].slice(0, KEPT),
-      waiting: waiting.filter((w) => !(idOf(w) === idOf(item) && w.savedAt === savedAt)),
-    }))
+    await inTurn(account, item, async () => {
+      if (again && !keptFor(key).waiting.some((w) => sameSave(w, item))) return
+      const { savedAt: _saved, updatedAt: _dated, ...body } = item
+      await updateContinueWatching(await getToken(), body)
+      keep(key, ({ list, waiting }) => ({
+        list: [item, ...without(list, idOf(item))].slice(0, KEPT),
+        waiting: waiting.filter((w) => !sameSave(w, item)),
+      }))
+    })
   } catch {
     // Kept here, and sent the next time the list is read
   } finally {
@@ -160,11 +184,12 @@ export async function readWatching(account: WatchingAccount): Promise<{ items: W
     return fallback('offline')
   }
   const items = mergeWatching(list, before)
-  const due = before.filter((w) => items.includes(w))
-  keep(account.key, ({ waiting }) => ({ list, waiting: waiting.filter((w) => due.some((d) => idOf(d) === idOf(w)) || !before.some((b) => idOf(b) === idOf(w))) }))
+  // Another device went further: those stop waiting. One saved here since the list was asked for doesn't.
+  const outdone = before.filter((w) => !items.includes(w))
+  keep(account.key, ({ waiting }) => ({ list, waiting: waiting.filter((w) => !outdone.some((o) => sameSave(o, w))) }))
   // Oldest first: the account orders by when each arrives
   const waiting = keptFor(account.key).waiting
-  if (waiting.length) void trackProgressSave(waiting.reduceRight((sent, item) => sent.then(() => send(account, item)), Promise.resolve()))
+  if (waiting.length) void trackProgressSave(waiting.reduceRight((sent, item) => sent.then(() => send(account, item, true)), Promise.resolve()))
   return { items, state: 'ok' }
 }
 
@@ -243,7 +268,15 @@ export function rememberedWatching(account: WatchingAccount, options: RowOptions
 }
 
 export async function removeWatching(account: WatchingAccount, item: ContinueWatchingItem): Promise<void> {
-  if (!account.getToken) return removeGuestProgress(item.tmdbId, item.mediaType)
-  keep(account.key, ({ list, waiting }) => ({ list: without(list, idOf(item)), waiting: without(waiting, idOf(item)) }))
-  await removeContinueWatching(await account.getToken(), item.tmdbId, item.mediaType)
+  const { key, getToken } = account
+  if (!getToken) return removeGuestProgress(item.tmdbId, item.mediaType)
+  keep(key, ({ list, waiting }) => ({ list: without(list, idOf(item)), waiting: without(waiting, idOf(item)) }))
+  // Tracked like a save: a list read before it's gone would show it again
+  await trackProgressSave(
+    inTurn(account, item, async () => {
+      await removeContinueWatching(await getToken(), item.tmdbId, item.mediaType)
+      // A save that was on its way when it was taken off has listed it again
+      keep(key, ({ list, waiting }) => ({ list: without(list, idOf(item)), waiting }))
+    })
+  )
 }

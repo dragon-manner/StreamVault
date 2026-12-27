@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Info, Pause, Play, Star } from 'lucide-react'
-import { Media, MediaMode } from '@/lib/config'
-import { fetchMediaDetails, getImageSrcSet, getImageUrl } from '@/lib/api'
+import type { Media } from '@/lib/config'
+import { getImageSrcSet, getImageUrl } from '@/lib/api'
+import { mediaDetailsQuery } from '@/lib/mediaDetails'
 import { pickLogo } from '@/lib/mediaDisplay'
 import { genreNames } from '@/lib/genres'
 import { cn } from '@/lib/utils'
@@ -176,15 +177,8 @@ function mediaTypeOf(media: Media): 'movie' | 'tv' {
   return media.release_date && !media.first_air_date ? 'movie' : 'tv'
 }
 
-/** Logo art, posters and the rest — the query the title page uses, so opening the title afterwards is instant too. */
-const heroDetails = (media: Media) => {
-  const type = mediaTypeOf(media)
-  return queryOptions({
-    queryKey: ['mediaDetails', type, String(media.id)],
-    queryFn: () => fetchMediaDetails(type as MediaMode, media.id),
-    staleTime: 30 * 60 * 1000,
-  })
-}
+/** Logo art, posters and the rest: the title page's query, so opening the title afterwards is instant too. */
+const heroDetails = (media: Media) => mediaDetailsQuery(mediaTypeOf(media), media.id)
 
 interface HeroSlideProps {
   media: Media

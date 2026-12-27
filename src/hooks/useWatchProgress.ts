@@ -25,8 +25,8 @@ interface Playing {
 /**
  * Keeps the viewer's place while something plays: half a minute in, every
  * minute after, and on every way out — the back button, the browser's Back, a
- * closed tab, a phone switched to another app. The player's own position is
- * used when it reports one (`report`).
+ * closed tab, a phone switched to another app, another server. The player's own
+ * position is used when it reports one (`report`).
  */
 export function useWatchProgress(playing: Playing): { report: (at: PlayerPosition) => void } {
   const account = useWatchingAccount()
@@ -35,7 +35,7 @@ export function useWatchProgress(playing: Playing): { report: (at: PlayerPositio
   now.current = { playing, account }
   const clock = useRef<WatchClock | null>(null)
 
-  const { isPlaying, season, episode, kind } = playing
+  const { isPlaying, season, episode, kind, server } = playing
   const id = playing.media.id
 
   useEffect(() => {
@@ -53,7 +53,7 @@ export function useWatchProgress(playing: Playing): { report: (at: PlayerPositio
     const save = (fraction: number | null) => {
       if (fraction === null || (last !== null && Math.abs(fraction - last) < 0.002)) return
       last = fraction
-      const { media, server } = now.current.playing
+      const { media } = now.current.playing
       void saveWatching(now.current.account, { tmdbId: id, mediaType: kind, ...(kind === 'tv' ? { season, episode } : {}), progress: fraction, server }, media)
     }
     const saveNow = () => save(clock.current && watchedFraction(clock.current, kind, Date.now()))
@@ -78,7 +78,8 @@ export function useWatchProgress(playing: Playing): { report: (at: PlayerPositio
       else saveNow()
       void queryClient.invalidateQueries({ queryKey: [CONTINUE_WATCHING_KEY] })
     }
-  }, [isPlaying, id, kind, season, episode, queryClient])
+    // A server of its own sitting: what the last one reported says nothing about this one
+  }, [isPlaying, id, kind, season, episode, server, queryClient])
 
   const report = useCallback((at: PlayerPosition) => {
     if (clock.current) clock.current.reported = at

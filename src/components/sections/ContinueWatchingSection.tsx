@@ -32,6 +32,10 @@ export function ContinueWatchingSection({ onMediaClick }: Props) {
       [CONTINUE_WATCHING_KEY, account.key, 'site'],
       (old) => old && { ...old, entries: old.entries.filter(others) }
     )
+    // Its page doesn't offer to resume it either
+    queryClient.setQueryData<WatchedItem[]>([CONTINUE_WATCHING_KEY, account.key, 'all'], (old) =>
+      old?.filter((i) => !(i.tmdbId === item.tmdbId && i.mediaType === item.mediaType))
+    )
     try {
       await removeWatching(account, item)
       toast.success('Removed from Continue Watching')

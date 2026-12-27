@@ -29,6 +29,8 @@ export interface FranchisePage {
   /** In the order they came out. */
   titles: FranchiseTitle[]
   minutes: number
+  /** Some of it couldn't be looked up just now, and is missing. */
+  partial?: boolean
 }
 
 export const FRANCHISES_PATH = '/franchises'
@@ -51,7 +53,9 @@ export const franchiseQuery = (slug: string) =>
   queryOptions({
     queryKey: ['franchise', slug],
     queryFn: () => getJson<FranchisePage>(`/tmdb/franchises/${encodeURIComponent(slug)}`),
-    staleTime: 60 * 60 * 1000,
+    // One with titles missing is asked for again the next time it's opened
+    staleTime: (query) => (query.state.data?.partial ? 0 : 60 * 60 * 1000),
+    refetchOnMount: true,
     retry: 1,
   })
 

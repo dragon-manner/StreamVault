@@ -302,12 +302,11 @@ const Index = () => {
             )}
           </div>
 
-          {/* Franchises — film and series worlds, on the home and film tabs */}
-          {(mode === 'home' || mode === 'movie') && (
-            <div ref={franchisesRef} className="below-fold-section">
-              {!searchQuery && franchisesVisible && <FranchiseRow />}
-            </div>
-          )}
+          {/* Franchises — film and series worlds, on the home and film tabs. The
+              wrapper stays on every tab: useInView watches what's there at first */}
+          <div ref={franchisesRef} className="below-fold-section">
+            {!searchQuery && franchisesVisible && (mode === 'home' || mode === 'movie') && <FranchiseRow />}
+          </div>
 
           {/* Recently Added — lazy, only when provider selected */}
           <div ref={recentlyRef}>

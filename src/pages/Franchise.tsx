@@ -24,8 +24,8 @@ const Franchise = () => {
   const { slug = '' } = useParams<{ slug: string }>()
   const location = useLocation()
   const navigate = useNavigate()
-  const [kind, setKind] = useState<(typeof KINDS)[number]['id']>('all')
-  const { data: page, isPending, isError, refetch } = useQuery(franchiseQuery(slug))
+  const [chosen, setChosen] = useState<(typeof KINDS)[number]['id']>('all')
+  const { data: page, isPending, isLoadingError: isError, refetch } = useQuery(franchiseQuery(slug))
   // The name and the picture are known from the list, before the titles are
   const { data: all } = useQuery(franchisesQuery)
   const about = page ?? all?.find((f) => f.slug === slug)
@@ -40,6 +40,8 @@ const Franchise = () => {
 
   const titles = page?.titles ?? []
   const kinds = KINDS.filter(({ id }) => id === 'all' || titles.some((t) => t.media_type === id))
+  // What was chosen may be gone from a later answer
+  const kind = kinds.some(({ id }) => id === chosen) ? chosen : 'all'
   const eras = byEra(titles.filter((t) => kind === 'all' || t.media_type === kind))
   const facts = page ? franchiseFacts(page) : []
 
@@ -111,7 +113,7 @@ const Franchise = () => {
                       key={id}
                       type="button"
                       aria-pressed={kind === id}
-                      onClick={() => setKind(id)}
+                      onClick={() => setChosen(id)}
                       className={cn(
                         'h-9 rounded-full px-4 text-[13px] font-semibold transition-colors',
                         kind === id ? 'bg-foreground text-background' : 'bg-foreground/[0.07] text-foreground/75 hover:text-foreground'

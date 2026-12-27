@@ -14,20 +14,28 @@ import { MOVIE, SHOW, watchPath } from '../fixtures/data'
 
 const MINUTE = 60
 
-/** The default server's player, saying it is `position` seconds into `duration`. */
+/**
+ * The default server's player, saying it is `position` seconds into `duration`.
+ * It says "Playing" once it has told the page a few times: seen, the page knows.
+ */
 async function playerAt(browser: Browser, position: number, duration: number) {
   await browser.route(/^https:\/\/vidfast\.vc\//, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'text/html',
-      body: `<!doctype html><p>Playing</p><script>
+      body: `<!doctype html><p></p><script>
         const data = { event: 'timeupdate', currentTime: ${position}, duration: ${duration} }
-        setInterval(() => parent.postMessage({ type: 'PLAYER_EVENT', data }, '*'), 50)
+        let told = 0
+        setInterval(() => {
+          parent.postMessage({ type: 'PLAYER_EVENT', data }, '*')
+          if (++told === 3) document.querySelector('p').textContent = 'Playing'
+        }, 50)
       </script>`,
     })
   )
 }
 const playing = (browser: Browser) => browser.frameLocator('.player-frame iframe').getByText('Playing')
+const isPhone = async (browser: Browser) => (await browser.evaluate(() => window.innerWidth)) < 768
 
 test('a guest leaves a film with the browser’s Back, and picks it up where it was', { tags: ['smoke'] }, async ({ app, screen, browser }) => {
   await playerAt(browser, 74 * MINUTE, 148 * MINUTE)
@@ -98,6 +106,41 @@ signedInTest('a title’s page resumes on the episode and the server it was left
   await app.open(watchPath(SHOW))
   await expect(screen.getByRole('button', 'Resume S2 · E3')).toBeVisible()
   await expect(screen.getByRole('combobox', 'Server')).toContainText('Canopus')
+})
+
+signedInTest('another server goes on from there, and the place is never put down to one that hasn’t played it', async ({ app, screen, browser, mockApi }) => {
+  const kept = () => mockApi.state.continueWatching[0]
+  await playerAt(browser, 74 * MINUTE, 148 * MINUTE)
+  await app.open(watchPath(MOVIE))
+  // On a phone the player fills the screen: servers are changed before it plays
+  if (await isPhone(browser)) return
+  await screen.getByRole('button', /^Play/).first().tap()
+  await expect(playing(browser)).toBeVisible()
+  await screen.getByRole('combobox', 'Server').tap()
+  await screen.getByRole('option', /^Canopus/).tap()
+  await expect.poll(kept).toMatchObject({ tmdbId: MOVIE.id, progress: 0.5, server: 'vidfast_pro' })
+
+  // This one's player says nothing: a minute with it open counts from where the last one was
+  await browser.evaluate(() => {
+    const now = Date.now
+    Date.now = () => now() + 60_000
+    return null
+  })
+  await screen.getByRole('button', 'Back to details').first().tap()
+  await expect.poll(kept).toMatchObject({ tmdbId: MOVIE.id, server: 'vidsrc_sh' })
+  expect(kept()?.progress).toBeGreaterThan(0.5)
+  expect(kept()?.progress).toBeLessThan(0.52)
+})
+
+signedInTest('an episode picked in the player is still the one picked after it', async ({ app, screen, browser, mockApi }) => {
+  mockApi.state.continueWatching = [{ tmdbId: SHOW.id, mediaType: 'tv', season: 1, episode: 1, progress: 0.4, updatedAt: '2026-01-01T00:00:00' }]
+  await app.open(watchPath(SHOW))
+  if (await isPhone(browser)) return
+  await screen.getByRole('button', 'Resume S1 · E1').tap()
+  await screen.getByRole('button', 'Next episode').tap()
+  await screen.getByRole('button', 'Back to details').first().tap()
+  await expect(screen.getByRole('button', /^Play Now$/)).toBeVisible()
+  await expect(screen.getByRole('combobox', 'Episode')).toContainText('2')
 })
 
 signedInTest('a title can be taken off the row', async ({ app, screen, mockApi }) => {

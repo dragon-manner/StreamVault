@@ -486,45 +486,45 @@ export function Header({
               <div
                 ref={pillsRef}
                 className="edge-row items-center gap-2 px-3 pb-2.5"
-                role="tablist"
-                aria-label="Browse categories"
               >
-                {MOBILE_NAV_ITEMS.map((item) => {
-                  const isActive = mode === item.value
-                  return (
-                    <button
-                      key={item.value}
-                      role="tab"
-                      aria-selected={isActive}
-                      data-active={isActive}
-                      onClick={() => onModeChange(item.value)}
-                      className={cn(
-                        'h-9 shrink-0 rounded-full border px-4 text-[13px] font-semibold whitespace-nowrap tap-scale',
-                        isActive
-                          ? 'border-transparent bg-foreground text-background'
-                          : 'border-border/60 bg-secondary/40 text-muted-foreground'
-                      )}
-                    >
-                      {item.label}
-                    </button>
-                  )
-                })}
+                <div role="tablist" aria-label="Browse categories" className="contents">
+                  {MOBILE_NAV_ITEMS.map((item) => {
+                    const isActive = mode === item.value
+                    return (
+                      <button
+                        key={item.value}
+                        role="tab"
+                        aria-selected={isActive}
+                        data-active={isActive}
+                        onClick={() => onModeChange(item.value)}
+                        className={cn(
+                          'h-9 shrink-0 rounded-full border px-4 text-[13px] font-semibold whitespace-nowrap tap-scale',
+                          isActive
+                            ? 'border-transparent bg-foreground text-background'
+                            : 'border-border/60 bg-secondary/40 text-muted-foreground'
+                        )}
+                      >
+                        {item.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                {/* Pages of their own, not tabs of this one */}
                 {SECTION_LINKS.map(({ label, to, isIn }) => {
                   const isActive = isIn(pathname)
                   return (
-                    <button
+                    <Link
                       key={to}
-                      role="tab"
-                      aria-selected={isActive}
+                      to={to}
+                      aria-current={isActive ? 'page' : undefined}
                       data-active={isActive}
-                      onClick={() => navigate(to)}
                       className={cn(
-                        'h-9 shrink-0 rounded-full border px-4 text-[13px] font-semibold whitespace-nowrap tap-scale',
+                        'flex h-9 shrink-0 items-center rounded-full border px-4 text-[13px] font-semibold whitespace-nowrap tap-scale',
                         isActive ? 'border-transparent bg-foreground text-background' : 'border-border/60 bg-secondary/40 text-muted-foreground'
                       )}
                     >
                       {label}
-                    </button>
+                    </Link>
                   )
                 })}
               </div>
