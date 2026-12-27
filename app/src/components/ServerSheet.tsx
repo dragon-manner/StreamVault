@@ -14,13 +14,8 @@ export function useServerOptions(kind: 'movie' | 'tv') {
   return appServerOptions(kind, { unlocked: premium })
 }
 
-/** A server's display name — "Premium" for Real-Debrid. */
-export function serverName(id: string): string {
-  return id === DEBRID_SERVER_ID ? 'Premium' : CONFIG.PROVIDER_NAMES[id] ?? 'Player'
-}
-
 /**
- * The app's two servers — the embed first, ⚡ Premium last (see servers.ts).
+ * The app's two servers — Earth first, ⚡ Premium last (see servers.ts).
  * `failed` marks the ones that already didn't start this time, so the next
  * pick is obvious.
  */

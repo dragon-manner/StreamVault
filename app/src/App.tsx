@@ -20,7 +20,7 @@ import { Welcome } from '@app/screens/Welcome'
 import { HomeScreen } from '@app/screens/HomeScreen'
 import { HoverPreviewLayer } from '@app/components/HoverPreview'
 import { TvOpenOnPhoneLayer } from '@app/tv/TvOpenOnPhone'
-import { focusOn, focusScreen, isNavigable, markFocus, restoreFocus, type FocusMark } from '@app/tv/tvRemote'
+import { focusEmbedBar, focusOn, focusScreen, isNavigable, markFocus, restoreFocus, type FocusMark } from '@app/tv/tvRemote'
 import { finishNativePlayback } from '@app/native/nativePlayer'
 import { useWatchingAccount } from '@app/lib/useWatching'
 import { saveWatching } from '@app/lib/watching'
@@ -404,13 +404,9 @@ const TV_ROOTS = ['/', '/movies', '/tv', '/anime', '/documentaries', '/library',
 function tvBack(path: string): boolean {
   const player = document.querySelector<HTMLElement>('.app-player')
   if (player && document.activeElement?.tagName === 'IFRAME') {
-    // The embed has the remote: bring our bar back (the player shows it on Escape) and take the focus
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    // Earth's frame took the remote: back to us, and our bar with it
     ;(document.activeElement as HTMLElement).blur()
-    requestAnimationFrame(() => {
-      const first = Array.from(player.querySelectorAll<HTMLElement>('button')).find(isNavigable)
-      if (first) first.focus()
-    })
+    focusEmbedBar(player)
     return true
   }
   if (!player && TV_ROOTS.includes(path) && window.scrollY > 40) {

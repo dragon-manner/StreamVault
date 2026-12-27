@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, m } from 'framer-motion'
-import { ChevronDown, ChevronLeft, ListVideo, Maximize, Minimize, Server, SkipForward, X, Zap } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ListVideo, Maximize, Minimize, Pause, Play, Server, SkipForward, X, Zap } from 'lucide-react'
 import { CONFIG, DEBRID_SERVER_ID, LEGACY_TORBOX_SERVER_ID, type Media } from '@/lib/config'
-import { buildEmbedUrl, logRecommendationInteraction } from '@/lib/api'
+import { logRecommendationInteraction } from '@/lib/api'
 import { deriveMediaDisplay } from '@/lib/mediaDisplay'
 import { nextEpisode } from '@/lib/episodeNavigation'
 import { cn, genreIdsOf } from '@/lib/utils'
@@ -13,6 +13,9 @@ import { usePremiumAccess } from '@/hooks/usePremiumAccess'
 import { useDebridToken } from '@/hooks/useDebridToken'
 import { useSeasonEpisodes } from '@/hooks/useSeasonEpisodes'
 import { useAudioLanguage } from '@/hooks/useAudioLanguage'
+import { useEmbedPlayback } from '@/hooks/useEmbedPlayback'
+import { useWatchProgress } from '@/hooks/useWatchProgress'
+import { formatPlayerTime, MIN_RESUME_S, saveResumePosition, titleResumeKey } from '@/lib/playbackPosition'
 import { PremiumPane } from '@/components/player/PremiumPane'
 import { EmbedBrightness } from '@/components/player/EmbedBrightness'
 import { usePlayerBrightness } from '@/hooks/usePlayerBrightness'
@@ -20,16 +23,15 @@ import { desktop, isTv, setPlaybackMode } from '@app/native/platform'
 import { getSettings } from '@app/lib/settings'
 import { headStartPremium } from '@app/lib/premiumHeadStart'
 import { startServer } from '@app/lib/startServer'
-import { appDefaultServer, isAppServer } from '@app/lib/servers'
+import { appDefaultServer, isAppServer, serverName } from '@app/lib/servers'
+import { useEarthKeys } from '@app/lib/useEarthKeys'
 import { useWindowState } from '@app/lib/hooks'
 import { spring } from '@app/lib/motion'
 import { parseKind, useSeasons, useTitleDetails, type TitleKind } from '@app/lib/useTitle'
-import { ServerList, serverName, useServerOptions } from '@app/components/ServerSheet'
+import { ServerList, useServerOptions } from '@app/components/ServerSheet'
 import { Sheet } from '@app/components/Sheet'
 import { PlayerTitleBar, useWindowedDesktop } from '@app/components/shell/PlayerTitleBar'
 import { SegmentedControl } from '@app/components/kit'
-import { CONTINUE_WATCHING_KEY, useLastWatched, useWatchingAccount } from '@app/lib/useWatching'
-import { saveWatching } from '@app/lib/watching'
 import { titlePath, tmdbImg } from '@app/components/media'
 import { setNativePlaybackContext } from '@app/native/nativePlayer'
 
@@ -37,8 +39,6 @@ import { setNativePlaybackContext } from '@app/native/nativePlayer'
 const NEXT_EPISODE_HEAD_START_MS = 60_000
 /** The overlay over an embed fades after this long without a touch. */
 const CHROME_HIDE_MS = 4500
-/** No word from a reporting embed by now: it most likely isn't going to start. */
-const STALL_MS = 10_000
 /** The full-screen frame may not grab fullscreen itself — the window already is, and our controls must stay on top. */
 const IFRAME_ALLOW = CONFIG.PLAYER_IFRAME_ALLOW.split('; ').filter((p) => !p.startsWith('fullscreen')).join('; ')
 
@@ -109,16 +109,15 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   }
 
   const [panel, setPanel] = useState<Panel | null>(null)
-  const [iframeLoaded, setIframeLoaded] = useState(false)
-  const [stalled, setStalled] = useState(false)
   const [stallDismissed, setStallDismissed] = useState(false)
   const [chromeVisible, setChromeVisible] = useState(true)
+  /** The bar was used: it stays for a while longer. */
+  const [barUsedAt, setBarUsedAt] = useState(0)
   /** The embed's frame — brightened or dimmed as a whole (its picture is another site's) — and its control's panel. */
   const [frameEl, setFrameEl] = useState<HTMLIFrameElement | null>(null)
   const [brightnessOpen, setBrightnessOpen] = useState(false)
   /** Servers that didn't start for this title this time — the list says so, "try next" skips them. */
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set())
-  const startedRef = useRef(false)
   const windowState = useWindowState()
   /**
    * Desktop, in a window (not full screen): the player sits under a title bar
@@ -136,6 +135,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
   const playingEpisode = seasonEpisodes?.find((ep) => ep.episode_number === episode)
   const overview = (kind === 'tv' ? playingEpisode?.overview : undefined) || media.overview || undefined
   const goTo = (s: number, e: number) => setParams({ s: String(s), e: String(e) })
+  const imdbId = media.imdb_id ?? media.external_ids?.imdb_id
 
   // Binge-watching: a minute into an episode on Premium, the next one is got
   // ready, so it starts at once when this one ends (lib/premiumHeadStart)
@@ -172,81 +172,26 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
     return () => setNativePlaybackContext(null)
   }, [media, kind, season, episode, server])
 
-  // ── Progress, as the website keeps it ──────────────────────────────────────
-  // Read at the time of saving: a change of server must not restart the episode's clock below
-  const serverRef = useRef(server)
-  serverRef.current = server
-  const account = useWatchingAccount()
-  const mediaRef = useRef(media)
-  mediaRef.current = media
-  const saveProgress = useCallback(
-    (s: number, e: number, progress: number) => {
-      const item = { tmdbId: media.id, mediaType: kind, season: kind === 'tv' ? s : undefined, episode: kind === 'tv' ? e : undefined, progress, server: serverRef.current }
-      return saveWatching(account, item, mediaRef.current)
+  // ── Where they are: kept as on the website, by either server's own word ────
+  const runtime = kind === 'tv' ? media.episode_run_time?.[0] : media.runtime
+  const { report } = useWatchProgress({ media, kind, season, episode, seasons, episodeCount, server, runtime, isPlaying: true })
+  const embed = useEmbedPlayback({
+    active: !isPremium,
+    kind,
+    id: media.id,
+    season,
+    episode,
+    server,
+    runtime,
+    frame: frameEl,
+    onPosition: (at) => {
+      report(at)
+      // Premium goes on from here too
+      const key = titleResumeKey({ imdbId, title: display.title, year: display.year }, ...(kind === 'tv' ? [season, episode] : []))
+      if (at.position >= MIN_RESUME_S) saveResumePosition(key, at.position, at.duration)
     },
-    [media.id, kind, account]
-  )
-
-  const lastWatched = useLastWatched(kind, media.id)
-  const lastWatchedRef = useRef(lastWatched)
-  lastWatchedRef.current = lastWatched
-  const startedAt = useRef(Date.now())
-  const premiumProgress = useRef<number | null>(null)
-  const lastPremiumSave = useRef(0)
-  const positionRef = useRef({ season, episode })
-
-  // Only Premium knows where the viewer is. The other servers' figures are guesses, and
-  // must not set back a title (or episode) that's known to be further on.
-  const atLeast = (s: number, e: number, guess: number) => {
-    const last = lastWatchedRef.current
-    const same = !!last && last.progress < 0.95 && (kind === 'movie' || (last.season === s && last.episode === e))
-    return same ? Math.max(guess, last.progress) : guess
-  }
-  const atLeastRef = useRef(atLeast)
-  atLeastRef.current = atLeast
-
-  // A new episode: the previous one counts as finished, this one starts its clock
-  useEffect(() => {
-    const prev = positionRef.current
-    if (prev.season !== season || prev.episode !== episode) void saveProgress(prev.season, prev.episode, 0.99)
-    positionRef.current = { season, episode }
-    startedAt.current = Date.now()
-    premiumProgress.current = null
-    lastPremiumSave.current = 0
-    const timer = setTimeout(() => {
-      if (premiumProgress.current === null) void saveProgress(season, episode, atLeastRef.current(season, episode, 0.1))
-    }, 30_000)
-    return () => clearTimeout(timer)
-  }, [season, episode, saveProgress])
-
-  const saveOnExit = useRef<() => void>(() => {})
-  saveOnExit.current = () => {
-    const { season: s, episode: e } = positionRef.current
-    // A position Premium reported stands, whichever server the viewer ended on
-    if (premiumProgress.current !== null) void saveProgress(s, e, premiumProgress.current)
-    else if (!isPremium && Date.now() - startedAt.current >= 30_000) void saveProgress(s, e, atLeast(s, e, 0.5))
-    void queryClient.invalidateQueries({ queryKey: [CONTINUE_WATCHING_KEY] })
-  }
-  useEffect(() => {
-    // Closing the app while it plays counts as leaving too
-    const closing = () => saveOnExit.current()
-    window.addEventListener('pagehide', closing)
-    return () => {
-      window.removeEventListener('pagehide', closing)
-      saveOnExit.current()
-    }
-  }, [])
-
-  const onPremiumProgress = useCallback(
-    (pos: number, duration: number) => {
-      if (!(duration > 0) || pos < 30) return
-      premiumProgress.current = Math.min(pos / duration, 0.99)
-      if (Date.now() - lastPremiumSave.current < 60_000) return
-      lastPremiumSave.current = Date.now()
-      void saveProgress(positionRef.current.season, positionRef.current.episode, premiumProgress.current)
-    },
-    [saveProgress]
-  )
+    onEpisode: goTo,
+  })
 
   // One "watched" signal per visit, for CineMatch
   const loggedWatch = useRef(false)
@@ -264,47 +209,13 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
     })()
   }, [isAuthenticated, getAccessTokenSilently, media, kind, server, queryClient])
 
-  // ── Embed servers: a stall watchdog, as on the website ─────────────────────
-  const embedUrl = isPremium ? '' : buildEmbedUrl(kind, server, media.id, { season, episode, media })
+  // It didn't start, or broke midway: the other server is offered, until the film moves or they've said no
+  useEffect(() => setStallDismissed(false), [embed.url, embed.started])
+  const showStall = !isPremium && (embed.stalled || embed.missing) && !embed.started && !stallDismissed && !panel
+  const stallRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!embedUrl) return
-    setIframeLoaded(false)
-    setStalled(false)
-    setStallDismissed(false)
-    startedRef.current = false
-    const timer = setTimeout(() => setStalled(true), STALL_MS)
-    const onMessage = (event: MessageEvent) => {
-      if (!CONFIG.PLAYER_MESSAGE_ORIGINS.includes(event.origin)) return
-      let data: unknown = event.data
-      if (typeof data === 'string') {
-        try {
-          data = JSON.parse(data)
-        } catch {
-          return
-        }
-      }
-      const type = (data as { type?: string } | null)?.type
-      if (type === 'MEDIA_DATA' || type === 'PLAYER_EVENT') {
-        startedRef.current = true
-        setStalled(false)
-        clearTimeout(timer)
-      }
-    }
-    window.addEventListener('message', onMessage)
-    return () => {
-      clearTimeout(timer)
-      window.removeEventListener('message', onMessage)
-    }
-  }, [embedUrl])
-
-  // A server that doesn't report playback gets a gentle hint that goes away on its own
-  const reports = CONFIG.PROVIDERS_REPORTING_PLAYBACK.includes(server)
-  useEffect(() => {
-    if (!stalled || reports) return
-    const timer = setTimeout(() => setStallDismissed(true), 12_000)
-    return () => clearTimeout(timer)
-  }, [stalled, reports])
-  const showStall = !isPremium && stalled && !stallDismissed && !panel
+    if (isTv && showStall) stallRef.current?.querySelector('button')?.focus()
+  }, [showStall])
 
   // Brightness for the embeds — owned here, past the bar that hides itself (Premium's controls have their own)
   const embedBrightness = usePlayerBrightness(isPremium ? null : frameEl)
@@ -314,7 +225,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
     if (windowed || !chromeVisible || panel || showStall || brightnessOpen) return
     const timer = setTimeout(() => setChromeVisible(false), CHROME_HIDE_MS)
     return () => clearTimeout(timer)
-  }, [windowed, chromeVisible, panel, showStall, brightnessOpen, season, episode, server])
+  }, [windowed, chromeVisible, barUsedAt, panel, showStall, brightnessOpen, season, episode, server])
   // Full screen starts with the overlay showing, so the way back out is in sight
   useEffect(() => {
     if (!windowed) setChromeVisible(true)
@@ -329,6 +240,12 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [panel])
+
+  const wakeBar = () => {
+    setChromeVisible(true)
+    setBarUsedAt(Date.now())
+  }
+  const earthTime = useEarthKeys(isPremium ? null : frameEl, !panel)
 
   const close = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate(`/title/${kind}/${media.id}`, { replace: true }))
   const subtitle = kind === 'tv' ? `S${season} · E${episode}` : display.year
@@ -355,6 +272,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
     <m.button
       whileTap={{ scale: 0.94 }}
       onClick={() => openPanel('servers')}
+      data-tv-initial={!isPremium || undefined}
       className={cn(
         'glass-button flex shrink-0 items-center gap-2 rounded-full font-semibold text-white transition-colors hover:bg-white/25',
         compact ? 'h-8 pl-1 pr-2.5 text-[13px]' : 'h-10 pl-1.5 pr-3 text-[14px]'
@@ -409,7 +327,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
               year={display.year}
               tmdbId={media.id}
               overview={overview}
-              imdbId={media.imdb_id ?? media.external_ids?.imdb_id}
+              imdbId={imdbId}
               mediaType={kind}
               season={kind === 'tv' ? season : undefined}
               episode={kind === 'tv' ? episode : undefined}
@@ -417,7 +335,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
               otherServer={nextServer ? { name: nextServer.name, onSelect: () => switchServer(nextServer.id, true) } : undefined}
               onBack={close}
               backdropUrl={tmdbImg(media.backdrop_path, 'w1280')}
-              onProgress={onPremiumProgress}
+              onProgress={(position, duration) => report({ position, duration })}
               onNext={next ? () => goTo(next.season, next.episode) : undefined}
               nextLabel={next ? `S${next.season} · E${next.episode}` : undefined}
               episodes={episodesList}
@@ -428,7 +346,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
               }
               onPickEpisode={goTo}
               topActions={windowed ? undefined : serverButton()}
-              runtimeMinutes={kind === 'tv' ? media.episode_run_time?.[0] : media.runtime}
+              runtimeMinutes={runtime}
               audioLanguage={audioLanguage}
               audioBase={audioBase}
               languageChoices={languageChoices}
@@ -436,20 +354,22 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
             />
           ) : (
             <>
-              <iframe
-                key={embedUrl}
-                ref={setFrameEl}
-                src={embedUrl}
-                title={`${display.title} — ${CONFIG.PROVIDER_NAMES[server] ?? 'player'}`}
-                className="absolute inset-0 h-full w-full border-0"
-                referrerPolicy={CONFIG.PLAYER_IFRAME_REFERRER_POLICY}
-                allow={IFRAME_ALLOW}
-                // TV: the remote goes to the embed's own player (OK, and the arrows across its buttons); Back brings our bar
-                data-tv-autofocus={isTv || undefined}
-                onLoad={() => setIframeLoaded(true)}
-              />
+              {embed.url && (
+                <iframe
+                  key={embed.url}
+                  ref={setFrameEl}
+                  src={embed.url}
+                  title={`${display.title} — ${serverName(server)}`}
+                  className="absolute inset-0 h-full w-full border-0"
+                  referrerPolicy={CONFIG.PLAYER_IFRAME_REFERRER_POLICY}
+                  allow={IFRAME_ALLOW}
+                  // A remote does nothing in there: the app tells the player what to do (useEarthKeys)
+                  tabIndex={isTv ? -1 : undefined}
+                  onLoad={embed.onLoad}
+                />
+              )}
               <AnimatePresence>
-                {!iframeLoaded && (
+                {!embed.loaded && (
                   <m.div
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.5 }}
@@ -477,9 +397,11 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -24 }}
                 transition={spring}
+                data-tv-quiet
                 className="pointer-events-none absolute inset-x-0 top-0 z-[310] flex items-center gap-2 bg-gradient-to-b from-black/90 via-black/55 to-transparent pb-12 pl-[max(var(--sal),12px)] pr-[max(var(--sar),12px)] pt-[max(var(--sat),10px)] [&_button]:pointer-events-auto"
-                onPointerDown={() => setChromeVisible(true)}
-                onMouseMove={() => setChromeVisible(true)}
+                onPointerDown={wakeBar}
+                onMouseMove={wakeBar}
+                onFocus={wakeBar}
               >
                 {/* Everything on the left: embeds keep their own quality/subtitle buttons in the top-right corner */}
                 <button onClick={close} aria-label="Back" className="glass-button press flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white">
@@ -515,7 +437,7 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
 
           {/* While the bar is away: a handle at the top that always brings it back (a mouse only has to touch the strip) */}
           {!chromeVisible && !windowed && (
-            <div className="absolute left-1/2 top-0 z-[311] flex h-11 w-[min(36%,420px)] -translate-x-1/2 justify-center" onMouseEnter={() => setChromeVisible(true)} onClick={() => setChromeVisible(true)}>
+            <div data-tv-quiet className="absolute left-1/2 top-0 z-[311] flex h-11 w-[min(36%,420px)] -translate-x-1/2 justify-center" onMouseEnter={() => setChromeVisible(true)} onClick={() => setChromeVisible(true)}>
               <m.button
                 initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -534,10 +456,26 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
             </div>
           )}
 
+          {/* By remote or keyboard: where it's skipping to, or paused at */}
+          {earthTime && (
+            <div
+              role="status"
+              className="material-float pointer-events-none absolute inset-x-0 bottom-[15%] z-[309] mx-auto flex w-[min(560px,calc(100%-3rem))] items-center gap-4 rounded-full px-5 py-3 text-[15px] font-semibold tabular-nums text-white"
+            >
+              {earthTime.paused ? <Pause className="h-5 w-5 shrink-0 fill-current" aria-label="Paused" /> : <Play className="h-5 w-5 shrink-0 fill-current" aria-hidden="true" />}
+              <span>{formatPlayerTime(earthTime.at)}</span>
+              <span className="h-1 flex-1 overflow-hidden rounded-full bg-white/25">
+                <span className="block h-full rounded-full bg-tint" style={{ width: `${(earthTime.at / earthTime.duration) * 100}%` }} />
+              </span>
+              <span className="text-white/60">{formatPlayerTime(earthTime.duration)}</span>
+            </div>
+          )}
+
           {/* Not starting? One tap to the next server */}
           <AnimatePresence>
             {showStall && (
               <m.div
+                ref={stallRef}
                 initial={{ opacity: 0, y: -16, scale: 0.95 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -16, scale: 0.95 }}
@@ -549,8 +487,10 @@ function Player({ media, kind }: { media: Media; kind: TitleKind }) {
               >
                 <div className="material-float flex items-center gap-3 rounded-[22px] p-2.5 pl-4">
                   <div className="min-w-0 flex-1">
-                    <p className="t-subhead font-semibold text-white">{reports ? `${serverName(server)} isn’t starting` : 'Not playing?'}</p>
-                    <p className="t-footnote text-label-2">Servers come and go — another usually works.</p>
+                    <p className="t-subhead font-semibold text-white">
+                      {serverName(server)} {embed.missing ? `doesn’t have this ${kind === 'tv' ? 'episode' : 'film'}` : 'isn’t starting'}
+                    </p>
+                    <p className="t-footnote text-label-2">{embed.missing ? 'Premium may have it.' : 'Servers come and go — another usually works.'}</p>
                   </div>
                   {nextServer && (
                     <m.button
