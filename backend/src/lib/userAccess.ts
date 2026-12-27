@@ -269,4 +269,17 @@ export function couldNotTell(decision: PremiumDecision, access: UserAccess): boo
   return decision === 'not-approved' && access.unknown === true
 }
 
+/** What GET /me/access answers. `debridDownloads`: whether the Premium player offers its file to save / open in VLC. */
+export function accessAnswer(decision: PremiumDecision, access: UserAccess, debridDownloads: boolean) {
+  return {
+    premium: decision === 'granted',
+    premiumReason: decision,
+    suspended: access.suspended,
+    debridDownloads,
+    // This "no" is a guess, so the app asks again. A mark, not an error status: apps before 4.0
+    // start the player over on an error, for as long as it lasts.
+    ...(couldNotTell(decision, access) ? { unsure: true as const } : {}),
+  }
+}
+
 export const __test = { accessCache, lastTouched }

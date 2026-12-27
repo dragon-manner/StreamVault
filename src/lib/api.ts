@@ -1053,6 +1053,8 @@ export interface MyAccess {
   suspended: boolean
   /** The Premium player may offer its file to save or open in VLC (absent from an older backend: yes). */
   debridDownloads?: boolean
+  /** The backend couldn't look the account up: this answer is a guess, not what the admin set. */
+  unsure?: boolean
 }
 
 /** GET /me/access wasn't answered; 401: the account's token was refused. */
@@ -1063,11 +1065,20 @@ export class AccessCheckError extends Error {
   }
 }
 
+/** Longer than this and it isn't coming (a normal answer takes well under a second). */
+const ACCESS_ANSWER_MS = 10_000
+
 /** What the signed-in account may use, as the admin set it. */
 export async function fetchMyAccess(token: string): Promise<MyAccess> {
-  const res = await fetch(`${API_BASE}/me/access`, { headers: { Authorization: `Bearer ${token}` } })
-  if (!res.ok) throw new AccessCheckError(res.status)
-  return res.json()
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), ACCESS_ANSWER_MS)
+  try {
+    const res = await fetch(`${API_BASE}/me/access`, { headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal })
+    if (!res.ok) throw new AccessCheckError(res.status)
+    return await res.json()
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /** Tell the backend who this account is, so the admin's Users panel can show it. */

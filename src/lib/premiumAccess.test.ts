@@ -38,6 +38,25 @@ describe('asking what an account may use', () => {
     expect(await askAccess(async () => Promise.reject(auth0Error('timeout')), { ask: down, wait })).toEqual({ problem: 'check-failed' })
   })
 
+  it('leaves it for later when asking again at once would only make it worse', async () => {
+    for (const err of [new AccessCheckError(429), new DOMException('The operation was aborted.', 'AbortError')]) {
+      let asked = 0
+      const ask = async () => {
+        asked++
+        throw err
+      }
+      expect(await askAccess(token, { ask, wait })).toEqual({ problem: 'check-failed' })
+      expect(asked).toBe(1)
+    }
+  })
+
+  it('doesn’t take the backend’s guess for an answer', async () => {
+    const guess: MyAccess = { premium: false, premiumReason: 'not-approved', suspended: false, unsure: true }
+    let asked = 0
+    expect(await askAccess(token, { ask: async () => (++asked < 2 ? guess : GRANTED), wait })).toEqual({ access: GRANTED })
+    expect(await askAccess(token, { ask: async () => guess, wait })).toEqual({ problem: 'check-failed' })
+  })
+
   it('gets a new token when the backend refuses the saved one', async () => {
     const getToken = async (options?: { cacheMode?: 'off' }) => (options?.cacheMode === 'off' ? 'new' : 'saved')
     const ask = async (t: string) => (t === 'new' ? GRANTED : Promise.reject(new AccessCheckError(401)))
@@ -72,6 +91,8 @@ describe('what a viewer may use', () => {
       expect(premiumState({ ...free, inApp: false, answer: { problem } })).toMatchObject({ premium: false, reason: problem })
     }
     expect(premiumState({ ...free, signedIn: false })).toMatchObject({ premium: true })
+    // Still waiting for the account's answer: no need to
+    expect(premiumState(free)).toMatchObject({ premium: true, loading: false, downloads: false })
     // The admin paused this account: known, so it stays out
     expect(premiumState({ ...free, answer: { access: { ...GRANTED, premium: false, premiumReason: 'paused' } } })).toMatchObject({ premium: false, reason: 'paused' })
   })

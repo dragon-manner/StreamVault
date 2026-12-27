@@ -294,8 +294,11 @@ a 401 twice) and `check-failed` (asked again every 20 s). `usePremiumAccess`'s
 query always answers rather than throw, or every screen that waits for
 `loading` starts over with each retry. During the free period both play as a
 guest does, and `requirePremiumAccess` lets a token it can't verify pass as a
-guest. A database that doesn't answer leaves an account its last known access,
-or is a 503 (`premium_check_failed`), never "not approved".
+guest; in the app, an account doesn't wait for its answer either. A database
+that doesn't answer leaves an account its last known access. With none known,
+`/me/access` marks its "no" with `unsure` (a mark, not an error: apps before
+4.0 start the player over on one) and `/debrid/*` answers 503
+(`premium_check_failed`).
 
 ### Premium free for everyone (the admin's free period)
 For as many days as the admin picks (1–90), anyone in the app plays Premium —

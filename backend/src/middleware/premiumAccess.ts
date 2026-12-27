@@ -46,7 +46,7 @@ function refuse(res: Response, decision: Exclude<PremiumDecision, 'granted'>) {
 }
 
 /** The database didn't say whether this account has Premium: not a "no". */
-export const CHECK_FAILED = { error: "Couldn't check your Premium access just now. Try again in a moment.", code: 'premium_check_failed' } as const
+const CHECK_FAILED = { error: "Couldn't check your Premium access just now. Try again in a moment.", code: 'premium_check_failed' } as const
 
 /**
  * The ⚡ Premium gate: the admin (TOTP sign-in) always; otherwise a signed-in

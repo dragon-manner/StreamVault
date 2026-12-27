@@ -100,6 +100,7 @@ describe('when the database does not answer', () => {
     const access = await userAccess.getUserAccess('auth0|new')
     const decision = userAccess.decidePremium({ admin: false, signedIn: true, access, pausedForAll: false, fromApp: true })
     expect(userAccess.couldNotTell(decision, access)).toBe(true)
+    expect(userAccess.accessAnswer(decision, access, false)).toEqual({ premium: false, premiumReason: 'not-approved', suspended: false, debridDownloads: false, unsure: true })
     // While Premium is free for everyone it doesn't matter
     expect(userAccess.decidePremium({ admin: false, signedIn: true, access, pausedForAll: false, fromApp: true, promo: true })).toBe('granted')
   })
@@ -110,5 +111,6 @@ describe('when the database does not answer', () => {
     const decision = userAccess.decidePremium({ admin: false, signedIn: true, access, pausedForAll: false, fromApp: true })
     expect(decision).toBe('not-approved')
     expect(userAccess.couldNotTell(decision, access)).toBe(false)
+    expect(userAccess.accessAnswer(decision, access, false)).toEqual({ premium: false, premiumReason: 'not-approved', suspended: false, debridDownloads: false })
   })
 })

@@ -8,7 +8,8 @@
  * Premium access" and sent to the other server, while a guest beside them
  * played (2026-12-27). So a sign-in that is over says so and offers to sign in
  * again, a check that didn't get through is asked again, and during the free
- * period neither keeps a member out of what a guest has.
+ * period neither — nor waiting for the answer — keeps a member out of what a
+ * guest has.
  */
 
 import { AccessCheckError, fetchMyAccess, type MyAccess, type PremiumReason } from './api'
@@ -44,6 +45,11 @@ export function isSignInOver(err: unknown): boolean {
 const RETRIES = 2
 const RETRY_AFTER_MS = 1000
 
+/** Asking again at once only makes these worse: too many requests already, or no answer in all the time it had. */
+function notNow(err: unknown): boolean {
+  return (err instanceof AccessCheckError && err.status === 429) || (err as { name?: unknown } | null)?.name === 'AbortError'
+}
+
 /** Ask what the account may use. Never throws: without an answer, it says why. */
 export async function askAccess(
   getToken: GetToken,
@@ -51,12 +57,14 @@ export async function askAccess(
 ): Promise<AccessAnswer> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return { access: await askOnce(getToken, ask) }
+      const access = await askOnce(getToken, ask)
+      if (!access.unsure) return { access }
     } catch (err) {
       if (isSignInOver(err)) return { problem: 'sign-in-over' }
-      if (attempt >= RETRIES) return { problem: 'check-failed' }
-      await wait(RETRY_AFTER_MS * 2 ** attempt)
+      if (notNow(err)) return { problem: 'check-failed' }
     }
+    if (attempt >= RETRIES) return { problem: 'check-failed' }
+    await wait(RETRY_AFTER_MS * 2 ** attempt)
   }
 }
 
@@ -105,12 +113,12 @@ export function premiumState(known: {
   const state = { admin: false, suspended: false, downloads: false, loading: false, signInOver }
 
   if (admin) return { ...state, premium: true, reason: 'granted', admin: true, downloads: true }
-  if (signedIn && !answer) return { ...state, premium: false, reason: 'not-approved', loading: true }
   if (answer?.access && signedIn) {
     const { premium, premiumReason, suspended, debridDownloads } = answer.access
     return { ...state, premium, reason: premiumReason, suspended, downloads: premium && debridDownloads === true }
   }
-  // A guest, or an account nothing is known of right now: free for everyone means them too (streaming only)
+  // A guest, or an account nothing is known of (yet): free for everyone means them too (streaming only)
   if (promoRunning && inApp) return { ...state, premium: true, reason: 'granted' }
+  if (signedIn && !answer) return { ...state, premium: false, reason: 'not-approved', loading: true }
   return { ...state, premium: false, reason: (signedIn && answer?.problem) || 'sign-in-required', loading: promoLoading && inApp }
 }
