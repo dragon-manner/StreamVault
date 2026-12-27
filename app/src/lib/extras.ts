@@ -18,32 +18,7 @@ async function getJson<T>(path: string): Promise<T | null> {
 // Trailers
 // ---------------------------------------------------------------------------
 
-interface TmdbVideo {
-  key: string
-  site: string
-  type: string
-  official?: boolean
-  name: string
-  iso_639_1?: string
-  published_at?: string
-}
-
-export interface Trailer {
-  /** YouTube video id. */
-  key: string
-  name: string
-}
-
-const VIDEO_TYPES = ['Trailer', 'Teaser']
-
-/** The title's trailer on YouTube: an official trailer first, then any trailer, then a teaser. Null when there's none. */
-export async function fetchTrailer(kind: 'movie' | 'tv', id: number): Promise<Trailer | null> {
-  const data = await getJson<{ results?: TmdbVideo[] }>(`/tmdb/${kind}/${id}/videos`)
-  const videos = (data?.results ?? []).filter((v) => v.site === 'YouTube' && VIDEO_TYPES.includes(v.type))
-  const score = (v: TmdbVideo) => VIDEO_TYPES.indexOf(v.type) * 4 + (v.official ? 0 : 2) + (v.iso_639_1 === 'en' ? 0 : 1)
-  const best = [...videos].sort((a, b) => score(a) - score(b) || (b.published_at ?? '').localeCompare(a.published_at ?? ''))[0]
-  return best ? { key: best.key, name: best.name } : null
-}
+export { fetchTrailer, type Trailer } from '@/lib/trailer'
 
 // ---------------------------------------------------------------------------
 // People

@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { AlertCircle, Flag } from 'lucide-react'
 import { PageMeta } from '@/seo/PageMeta'
 import { Button } from '@/components/ui/button'
-import { F1Chrome, LatestRaceHero, NextRaceCard, RaceCard, ResultsToggle, SeasonSelect, f1Gutter } from '@/components/f1/F1Parts'
+import { PageChrome } from '@/components/layout/PageChrome'
+import { LatestRaceHero, NextRaceCard, RaceCard, ResultsToggle, SeasonSelect, f1Gutter } from '@/components/f1/F1Parts'
 import { FIRST_F1_SEASON, defaultSeasonYear, f1SeasonQuery, latestRace, nextRace } from '@/lib/f1'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
 import { useF1ShowResults } from '@/hooks/useF1ShowResults'
@@ -44,7 +45,7 @@ const F1 = () => {
         title={`Formula 1 ${year}`}
         description={`Every race weekend of the ${year} Formula 1 season — practice, qualifying, sprints and races, to watch or download.`}
       />
-      <F1Chrome>
+      <PageChrome>
         <div className="border-b border-border/50 pt-[var(--sv-header-h)]">
           <div className={`${f1Gutter} flex flex-wrap items-end justify-between gap-4 py-5 sm:py-8`}>
             <div className="min-w-0">
@@ -116,7 +117,7 @@ const F1 = () => {
             </>
           )}
         </main>
-      </F1Chrome>
+      </PageChrome>
     </>
   )
 }

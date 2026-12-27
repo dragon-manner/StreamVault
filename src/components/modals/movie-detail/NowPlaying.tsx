@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Ref } from 'react'
-import { Check, Heart, Play, Share2 } from 'lucide-react'
+import { Check, Heart, Play, Share2, Star } from 'lucide-react'
 import { CONFIG, DEBRID_SERVER_ID, type MediaMode } from '@/lib/config'
 import type { EpisodeSummary } from '@/lib/api'
 import { useSeasonEpisodes } from '@/hooks/useSeasonEpisodes'
@@ -172,6 +172,9 @@ interface EpisodeListProps {
   markCurrent?: boolean
 }
 
+/** Fewer votes than this say more about the voters than the episode. */
+const MIN_EPISODE_VOTES = 3
+
 /** Today, as TMDB writes air dates — for telling which episodes are out yet. */
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -251,6 +254,7 @@ export function EpisodeList({
           const playing = markCurrent && browseSeason === season && ep.episode_number === episode
           const unaired = !!ep.air_date && ep.air_date > now
           const name = ep.name || `Episode ${ep.episode_number}`
+          const rating = !unaired && ep.vote_average && (ep.vote_count ?? 0) >= MIN_EPISODE_VOTES ? ep.vote_average.toFixed(1) : null
           const note = playing
             ? 'Now playing'
             : unaired
@@ -265,7 +269,7 @@ export function EpisodeList({
                   if (!playing) onPick(browseSeason, ep.episode_number)
                 }}
                 aria-current={playing || undefined}
-                aria-label={`Episode ${ep.episode_number}: ${name}${playing ? ', now playing' : ''}`}
+                aria-label={`Episode ${ep.episode_number}: ${name}${rating ? `, rated ${rating}` : ''}${playing ? ', now playing' : ''}`}
                 className={cn(
                   'group flex min-w-0 flex-1 items-center text-left transition-colors',
                   comfortable
@@ -315,14 +319,15 @@ export function EpisodeList({
                   >
                     <span className="tabular-nums text-white/45">{ep.episode_number}.</span> {name}
                   </p>
-                  {note && (
-                    <p
-                      className={cn(
-                        'mt-0.5 text-xs',
-                        playing ? 'font-semibold text-[hsl(221_90%_70%)]' : 'text-white/45'
+                  {(note || rating) && (
+                    <p className="mt-0.5 flex items-center gap-2 text-xs">
+                      {rating && (
+                        <span className="flex items-center gap-1 font-semibold tabular-nums text-white/85">
+                          <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden="true" />
+                          {rating}
+                        </span>
                       )}
-                    >
-                      {note}
+                      {note && <span className={playing ? 'font-semibold text-[hsl(221_90%_70%)]' : 'text-white/45'}>{note}</span>}
                     </p>
                   )}
                   {comfortable && ep.overview && (

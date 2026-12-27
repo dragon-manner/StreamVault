@@ -1,8 +1,8 @@
 import { Router } from 'express'
 import { supabaseAdmin } from '../lib/supabase'
 import { requireUser } from '../middleware/auth'
-import * as cache from '../services/cache'
 import { ensureUser } from '../lib/ensureUser'
+import { updateOrInsert } from '../lib/updateOrInsert'
 
 const router = Router()
 
@@ -15,34 +15,8 @@ router.get('/', requireUser, async (req, res) => {
   // Provision User row for brand-new accounts (prevents FK constraint errors)
   await ensureUser(userId)
 
-  // Check cache first
-  const cacheKey = cache.generateCacheKey('continue-watching', userId)
-  const cached = await cache.userData.get(cacheKey)
-
-  if (cached && typeof cached === 'object' && !Array.isArray(cached) && 'data' in cached && 'fetchedAt' in cached) {
-    res.setHeader('X-Cache', 'HIT')
-    const cachedItem = cached as { data: unknown[], fetchedAt: number }
-    const isStale = Date.now() - cachedItem.fetchedAt > 60000 // 1 minute stale threshold
-
-    if (isStale) {
-      // Serve immediately, but trigger background refresh
-      setImmediate(async () => {
-        const { data } = await supabaseAdmin
-          .from('ContinueWatching')
-          .select('*')
-          .eq('userId', userId)
-          .order('updatedAt', { ascending: false })
-          .limit(20)
-
-        if (data) {
-          await cache.userData.set(cacheKey, { data, fetchedAt: Date.now() }, 300) // 5 minute TTL
-        }
-      })
-    }
-
-    return res.json(cachedItem.data)
-  }
-
+  // Never from a cache: a list read while a save was on its way used to be kept
+  // for five minutes, and showed the viewer a place they had moved on from.
   const { data, error } = await supabaseAdmin
     .from('ContinueWatching')
     .select('*')
@@ -55,9 +29,7 @@ router.get('/', requireUser, async (req, res) => {
     return res.status(500).json({ error: 'Server error' })
   }
 
-  // Cache the result
-  await cache.userData.set(cacheKey, { data: data || [], fetchedAt: Date.now() }, 300) // 5 minute TTL
-  res.setHeader('X-Cache', 'MISS')
+  res.setHeader('Cache-Control', 'no-store')
   res.json(data || [])
 })
 
@@ -105,62 +77,34 @@ router.post('/', requireUser, async (req, res) => {
     }
   }
 
-  const { data: existing } = await supabaseAdmin
-    .from('ContinueWatching')
-    .select('id')
-    .eq('userId', userId)
-    .eq('tmdbId', parsedTmdbId)
-    .eq('mediaType', mediaType)
-    .single()
-
-  let result
-  if (existing) {
-    const { data, error } = await supabaseAdmin
-      .from('ContinueWatching')
-      .update({
-        season: season ?? null,
-        episode: episode ?? null,
-        progress,
-        server: sanitizedServer,
-        updatedAt: new Date().toISOString(),
-      })
-      .eq('id', existing.id)
-      .select()
-      .single()
-
-    if (error) {
-      console.error('Continue watching update error:', error)
-      return res.status(500).json({ error: 'Server error' })
-    }
-    result = data
-  } else {
-    const { data, error } = await supabaseAdmin
-      .from('ContinueWatching')
-      .insert({
-        userId,
-        tmdbId: parsedTmdbId,
-        mediaType,
-        season: season ?? null,
-        episode: episode ?? null,
-        progress,
-        server: sanitizedServer,
-        updatedAt: new Date().toISOString(),
-      })
-      .select()
-      .single()
-
-    if (error) {
-      console.error('Continue watching create error:', error)
-      return res.status(500).json({ error: 'Server error' })
-    }
-    result = data
+  const place = {
+    season: season ?? null,
+    episode: episode ?? null,
+    progress,
+    server: sanitizedServer,
+    updatedAt: new Date().toISOString(),
+  }
+  const { data, error } = await updateOrInsert(
+    () =>
+      supabaseAdmin
+        .from('ContinueWatching')
+        .update(place)
+        .eq('userId', userId)
+        .eq('tmdbId', parsedTmdbId)
+        .eq('mediaType', mediaType)
+        .select(),
+    () =>
+      supabaseAdmin
+        .from('ContinueWatching')
+        .insert({ userId, tmdbId: parsedTmdbId, mediaType, ...place })
+        .select()
+  )
+  if (error) {
+    console.error('Continue watching save error:', error)
+    return res.status(500).json({ error: 'Server error' })
   }
 
-  // Invalidate cache for this user
-  const cacheKey = cache.generateCacheKey('continue-watching', userId)
-  await cache.userData.del(cacheKey)
-
-  res.json(result)
+  res.json(data?.[0] ?? null)
 })
 
 router.delete('/:tmdbId/:mediaType', requireUser, async (req, res) => {
@@ -183,10 +127,6 @@ router.delete('/:tmdbId/:mediaType', requireUser, async (req, res) => {
     console.error('Continue watching delete error:', error)
     return res.status(500).json({ error: 'Server error' })
   }
-
-  // Invalidate cache for this user
-  const cacheKey = cache.generateCacheKey('continue-watching', userId)
-  await cache.userData.del(cacheKey)
 
   res.json({ success: true })
 })
@@ -213,9 +153,11 @@ router.get('/:tmdbId/:mediaType', requireUser, async (req, res) => {
     .eq('userId', userId)
     .eq('tmdbId', tmdbId)
     .eq('mediaType', mediaType)
-    .single()
+    .order('updatedAt', { ascending: false })
+    .limit(1)
+    .maybeSingle()
 
-  if (error && error.code !== 'PGRST116') { // PGRST116 is "no rows returned"
+  if (error) {
     console.error('Continue watching fetch single item error:', error)
     return res.status(500).json({ error: 'Server error' })
   }

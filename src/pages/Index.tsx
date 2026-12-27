@@ -13,6 +13,7 @@ import { Footer } from '@/components/layout/Footer'
 import { AuthorsChoiceSection } from '@/components/sections/AuthorsChoiceSection'
 import { ContinueWatchingSection } from '@/components/sections/ContinueWatchingSection'
 import { PlatformSelector } from '@/components/shared/PlatformSelector'
+import { FranchiseRow } from '@/components/sections/FranchiseRow'
 import { RecentlyAddedSection } from '@/components/sections/RecentlyAddedSection'
 import { RecommendationRow } from '@/components/sections/RecommendationRow'
 import { AnimeRows } from '@/components/sections/AnimeRows'
@@ -51,6 +52,15 @@ const SECTION_META: Record<MediaMode, { title: string; description: string; head
     heading: 'Watch Documentaries Online Free',
     description: 'Watch documentary films and docuseries online free on StreamVault — nature, history, true crime and more in HD. No sign-up required.',
   },
+}
+
+/** Over the endless grid that ends every tab. */
+const GRID_TITLES: Record<MediaMode, string> = {
+  home: 'Explore more',
+  movie: 'All Movies',
+  tv: 'All TV Shows',
+  anime: 'All Anime',
+  documentary: 'All Documentaries',
 }
 
 const Index = () => {
@@ -101,6 +111,7 @@ const Index = () => {
   // Each section only mounts/fetches once it scrolls near the viewport
   const [authorsRef, authorsVisible] = useInView('200px')
   const [recoRef, recoVisible] = useInView('200px')
+  const [franchisesRef, franchisesVisible] = useInView('200px')
   const [recentlyRef, recentlyVisible] = useInView('200px')
   const { sections: recoSections, isLoading: recoLoading, refresh: refreshRecommendations } = useRecommendations(recoVisible && mode !== 'anime')
 
@@ -243,7 +254,6 @@ const Index = () => {
           {!searchQuery && (
             <ContinueWatchingSection
               onMediaClick={handleMediaClick}
-              refreshKey={refreshKey}
             />
           )}
 
@@ -292,6 +302,13 @@ const Index = () => {
             )}
           </div>
 
+          {/* Franchises — film and series worlds, on the home and film tabs */}
+          {(mode === 'home' || mode === 'movie') && (
+            <div ref={franchisesRef} className="below-fold-section">
+              {!searchQuery && franchisesVisible && <FranchiseRow />}
+            </div>
+          )}
+
           {/* Recently Added — lazy, only when provider selected */}
           <div ref={recentlyRef}>
             {!searchQuery && selectedProvider && recentlyVisible && (
@@ -309,7 +326,7 @@ const Index = () => {
             hasMore={hasMore}
             onLoadMore={loadMore}
             onMediaClick={handleMediaClick}
-            title={mode === 'anime' && !searchQuery ? 'All Anime' : undefined}
+            title={searchQuery ? undefined : GRID_TITLES[mode]}
           />
 
           {/* SEO Content & H1 Tag (Visually placed at the bottom to not disrupt the UI, but scannable by bots) */}

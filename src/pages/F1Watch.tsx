@@ -6,7 +6,8 @@ import { PageMeta } from '@/seo/PageMeta'
 import { Button } from '@/components/ui/button'
 import { PremiumPane } from '@/components/player/PremiumPane'
 import { DownloadSheet, type DownloadTarget } from '@/components/downloads/DownloadSheet'
-import { F1Chrome, f1Gutter } from '@/components/f1/F1Parts'
+import { PageChrome } from '@/components/layout/PageChrome'
+import { f1Gutter } from '@/components/f1/F1Parts'
 import { cn } from '@/lib/utils'
 import {
   F1_ELSEWHERE,
@@ -41,7 +42,7 @@ const F1Watch = () => {
 
   if (!session || (season && !race)) {
     return (
-      <F1Chrome>
+      <PageChrome>
         <main className={`${f1Gutter} flex-1 pt-[calc(var(--sv-header-h)+5rem)] text-center`}>
           <p className="text-sm text-muted-foreground">
             That session isn't in the archive.{' '}
@@ -50,7 +51,7 @@ const F1Watch = () => {
             </Link>
           </p>
         </main>
-      </F1Chrome>
+      </PageChrome>
     )
   }
 
@@ -60,7 +61,7 @@ const F1Watch = () => {
   return (
     <>
       <PageMeta title={race ? `${race.name} ${year} · ${label}` : `Formula 1 ${year}`} noindex />
-      <F1Chrome>
+      <PageChrome>
         <main className={`${f1Gutter} flex-1 pb-tabbar pt-[calc(var(--sv-header-h)+1rem)] md:pt-[calc(var(--sv-header-h)+1.5rem)]`}>
           <div className="player-column flex min-w-0 flex-col gap-4">
             <Link to={f1RacePath(year, round)} className="player-hide-chrome inline-flex items-center gap-1 self-start text-sm font-medium text-muted-foreground hover:text-foreground">
@@ -153,7 +154,7 @@ const F1Watch = () => {
             )}
           </div>
         </main>
-      </F1Chrome>
+      </PageChrome>
 
       <DownloadSheet target={download} onOpenChange={(open) => !open && setDownload(null)} />
     </>

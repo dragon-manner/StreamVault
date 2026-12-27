@@ -22,10 +22,13 @@ import {
   CATALOGUE,
   F1_RACES,
   F1_YEAR,
+  FRANCHISE,
   f1Releases,
+  franchisePage,
   MOVIE,
   SHOW,
   SHOW_SEASONS,
+  VIDEOS,
   isAnime,
   mediaById,
   page,
@@ -294,6 +297,11 @@ export class MockApi {
     })
     this.on('GET', '/tmdb/:type(movie|tv)/:id(\\d+)', ({ params }) => ok(mediaById(params.type as 'movie' | 'tv', Number(params.id))))
     this.on('GET', '/tmdb/:type(movie|tv)/:id(\\d+)/similar', () => ok(page([])))
+    this.on('GET', '/tmdb/:type(movie|tv)/:id(\\d+)/videos', () => ok(VIDEOS))
+    this.on('GET', '/tmdb/franchises', () => ok([FRANCHISE]))
+    this.on('GET', '/tmdb/franchises/:slug', ({ params }) =>
+      params.slug === FRANCHISE.slug ? ok(franchisePage()) : { status: 404, json: { error: 'No such franchise' } }
+    )
     this.on('GET', '/tmdb/tv/:id(\\d+)/seasons', () => ok(SHOW_SEASONS))
     this.on('GET', '/tmdb/tv/:id(\\d+)/season/:season(\\d+)', ({ params }) => ok(seasonEpisodes(Number(params.season))))
     this.on('GET', '/tmdb/search/movie', () => ok(page([])))
@@ -366,9 +374,34 @@ export class MockApi {
 
     // — Continue watching —
     this.on('GET', '/continue-watching', requireAuth(() => ok(this.state.continueWatching)))
-    this.on('POST', '/continue-watching', requireAuth(() => ok({ ok: true })))
-    this.on('GET', '/continue-watching/:tmdbId/:mediaType', requireAuth(() => ({ status: 404, json: { error: 'Not found' } })))
-    this.on('DELETE', '/continue-watching/:tmdbId/:mediaType', requireAuth(() => ok({ ok: true })))
+    const isTitle = (item: Record<string, unknown>, tmdbId: unknown, mediaType: unknown) =>
+      Number(item.tmdbId) === Number(tmdbId) && item.mediaType === mediaType
+    const others = (tmdbId: unknown, mediaType: unknown) => this.state.continueWatching.filter((i) => !isTitle(i, tmdbId, mediaType))
+    this.on(
+      'POST',
+      '/continue-watching',
+      requireAuth(({ body }) => {
+        const item = { ...(body as Record<string, unknown>), updatedAt: new Date().toISOString() } as Record<string, unknown>
+        this.state.continueWatching = [item, ...others(item.tmdbId, item.mediaType)]
+        return ok(item)
+      })
+    )
+    this.on(
+      'GET',
+      '/continue-watching/:tmdbId/:mediaType',
+      requireAuth(({ params }) => {
+        const item = this.state.continueWatching.find((i) => isTitle(i, params.tmdbId, params.mediaType))
+        return item ? ok(item) : { status: 404, json: { error: 'Not found' } }
+      })
+    )
+    this.on(
+      'DELETE',
+      '/continue-watching/:tmdbId/:mediaType',
+      requireAuth(({ params }) => {
+        this.state.continueWatching = others(params.tmdbId, params.mediaType)
+        return ok({ success: true })
+      })
+    )
 
     // — Admin —
     this.on('POST', '/admin/login', ({ body }) =>

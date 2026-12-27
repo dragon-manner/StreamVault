@@ -1,12 +1,14 @@
-import { useState, useRef, memo } from 'react'
+import { useRef, memo } from 'react'
 import { Play, Heart, ThumbsDown, Film } from 'lucide-react'
-import { CONFIG, Media } from '@/lib/config'
+import { Media } from '@/lib/config'
 import { getImageUrl, getImageSrcSet, logRecommendationInteraction } from '@/lib/api'
-import { cn, genreIdsOf, shouldHandleCardClick, watchPath } from '@/lib/utils'
+import { cn, genreIdsOf, shouldHandleCardClick } from '@/lib/utils'
 import { useFavorites } from '@/context/FavoritesContext'
 import { useDislikes } from '@/context/DislikesContext'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useIsMobile } from '@/hooks/useIsMobile'
+import { useHoverPreview } from '@/hooks/useHoverPreview'
+import { CardCaption } from './CardCaption'
 
 import { QuickViewModal } from '@/components/modals/QuickViewModal'
 
@@ -30,8 +32,7 @@ function MediaCardComponent({
   const { toggleDislike, isDisliked } = useDislikes()
   const isMobile = useIsMobile()
 
-  const [showQuickView, setShowQuickView] = useState(false)
-  const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const { open: showQuickView, close: closePreview, hoverProps } = useHoverPreview()
   const cardRef = useRef<HTMLDivElement>(null)
 
   /**
@@ -65,55 +66,14 @@ function MediaCardComponent({
     }
   }
 
-  /* ================= HOVER LOGIC ================= */
-
-  const handleMouseEnter = () => {
-    // No hover interactions on mobile/touch — saves compositing cost
-    if (isMobile) return
-
-    // Hover intent: the pointer has to rest on the poster. A card that merely
-    // passed under it while the page scrolled doesn't count.
-    const startY = window.scrollY
-    hoverTimeout.current = setTimeout(() => {
-      if (Math.abs(window.scrollY - startY) < 4) setShowQuickView(true)
-    }, CONFIG.QUICK_VIEW_HOVER_DELAY_MS)
-  }
-
-  const handleMouseLeave = () => {
-    if (isMobile) return
-    if (hoverTimeout.current) clearTimeout(hoverTimeout.current)
-    setShowQuickView(false)
-  }
-
-  const handleQuickViewPlay = (media: Media, provider?: string) => {
-    if (provider) {
-      localStorage.setItem('stream_provider', provider)
-    }
-
-    const genreIds = genreIdsOf(media)
-
-    if (isAuthenticated) {
-      getAccessTokenSilently().then(token => {
-        logRecommendationInteraction(token, {
-          tmdbId: media.id,
-          mediaType: mediaType,
-          eventType: 'click',
-          selectedServer: provider,
-          genreIds,
-        }).catch(console.error)
-      }).catch(console.error)
-    } else {
-      logRecommendationInteraction(null, {
-        tmdbId: media.id,
-        mediaType: mediaType,
-        eventType: 'click',
-        selectedServer: provider,
-        genreIds,
-      }).catch(console.error)
-    }
-
-    onClick(media)
-    setShowQuickView(false)
+  /** From the preview: counted as interest in the title, then opened — or started. */
+  const handleQuickView = (play: boolean) => {
+    const interaction = { tmdbId: media.id, mediaType, eventType: 'click' as const, genreIds: genreIdsOf(media) }
+    void (isAuthenticated ? getAccessTokenSilently() : Promise.resolve(null))
+      .then((token) => logRecommendationInteraction(token, interaction))
+      .catch(console.error)
+    closePreview()
+    onClick(media, undefined, undefined, undefined, play)
   }
 
   /* ================= RENDER ================= */
@@ -130,8 +90,7 @@ function MediaCardComponent({
           if (shouldHandleCardClick(e)) onClick(media)
         }}
         onKeyDown={handleCardKeyDown}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
+        {...hoverProps}
         role="button"
         tabIndex={0}
         // The score is visible text, so it has to be part of the name
@@ -213,21 +172,15 @@ function MediaCardComponent({
           )}
         </div>
 
-        {/* Just the title under the art — score and year are in the preview */}
-        <div className="px-0.5 pt-2" aria-hidden="true">
-          {/* A real link (out of the tab order — the card is the control) so
-              crawlers can reach the title page from any list */}
-          <a href={watchPath(mediaType, media.id, title)} tabIndex={-1} className="block truncate text-[13px] font-medium leading-tight text-foreground/75 transition-colors md:text-sm md:group-hover:text-foreground">
-            {title}
-          </a>
-        </div>
+        <CardCaption kind={mediaType} id={media.id} title={title} date={media.release_date || media.first_air_date} rating={media.vote_average} />
 
         {/* Quick View Overlay — desktop only */}
         {!isMobile && showQuickView && (
           <QuickViewModal
             media={media}
-            onClose={() => setShowQuickView(false)}
-            onPlay={handleQuickViewPlay}
+            onClose={closePreview}
+            onPlay={() => handleQuickView(true)}
+            onOpen={() => handleQuickView(false)}
             triggerRef={cardRef}
           />
         )}
@@ -256,6 +209,7 @@ export const MediaCardSkeleton = memo(function MediaCardSkeleton() {
         <div className="h-full w-full animate-shimmer" />
       </div>
       <div className="mt-2 h-3 w-3/4 rounded bg-card" />
+      <div className="mt-1.5 h-3 w-2/5 rounded bg-card" />
     </div>
   )
 })

@@ -5,7 +5,8 @@ import { AlertCircle, ChevronLeft, ChevronRight, Download, Lock, MapPin, Play } 
 import { PageMeta } from '@/seo/PageMeta'
 import { Button } from '@/components/ui/button'
 import { DownloadSheet, type DownloadTarget } from '@/components/downloads/DownloadSheet'
-import { F1Chrome, ResultsToggle, WinnerLine, f1Gutter } from '@/components/f1/F1Parts'
+import { PageChrome } from '@/components/layout/PageChrome'
+import { ResultsToggle, WinnerLine, f1Gutter } from '@/components/f1/F1Parts'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
 import { useF1ShowResults } from '@/hooks/useF1ShowResults'
 import { useF1HeadStart } from '@/hooks/useF1HeadStart'
@@ -78,7 +79,7 @@ const F1Race = () => {
         title={race ? `${race.name} ${year}` : `Formula 1 ${year}`}
         description={race ? `Watch or download every session of the ${year} ${race.name} — practice, qualifying and the race.` : undefined}
       />
-      <F1Chrome>
+      <PageChrome>
         {/* Header: racing red, the country's code behind the name */}
         <header className="relative overflow-hidden border-b border-white/[0.06] bg-[#111116] pt-[var(--sv-header-h)] text-white">
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(110%_150%_at_100%_0%,rgba(225,6,0,0.55)_0%,rgba(225,6,0,0.12)_45%,transparent_72%)]" />
@@ -234,7 +235,7 @@ const F1Race = () => {
             </div>
           )}
         </main>
-      </F1Chrome>
+      </PageChrome>
 
       <DownloadSheet target={download} onOpenChange={(open) => !open && setDownload(null)} />
     </>

@@ -21,6 +21,15 @@ export interface PlaybackControls {
   onEpisodeChange: (episode: number) => void
   onServerChange: (server: string) => void
   onPlay: () => void
+  /** Where the viewer left this film, or the episode picked; progress 0 is an episode up next. */
+  resume?: { season?: number; episode?: number; progress: number } | null
+}
+
+/** What the Play button says: "Resume", "Resume S2 · E3", "Play S2 · E4" for one up next. */
+export function playLabel(resume: PlaybackControls['resume'], fresh: string): string {
+  if (!resume) return fresh
+  const verb = resume.progress > 0 ? 'Resume' : 'Play'
+  return resume.season !== undefined ? `${verb} S${resume.season} · E${resume.episode}` : verb
 }
 
 /** Season numbers to offer, falling back to 1–10 before metadata arrives. */

@@ -1,219 +1,158 @@
-import { useEffect, useState, useLayoutEffect } from 'react'
+import { useLayoutEffect, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Play, ThumbsUp, ThumbsDown } from 'lucide-react'
-import { Media, defaultServer, serverOptions } from '@/lib/config'
-import { fetchMediaDetails, logRecommendationInteraction } from '@/lib/api'
+import { useQuery } from '@tanstack/react-query'
+import { Check, ChevronDown, Play, Plus, Star, ThumbsDown } from 'lucide-react'
+import type { Media, MediaMode } from '@/lib/config'
+import { fetchMediaDetails } from '@/lib/api'
+import { deriveMediaDisplay } from '@/lib/mediaDisplay'
 import { cn, genreIdsOf } from '@/lib/utils'
-import { HoverVideoPlayer } from '@/components/media/HoverVideoPlayer'
+import { TrailerGlimpse } from '@/components/media/TrailerGlimpse'
 import { useAuth0 } from '@auth0/auth0-react'
+import { useFavorites } from '@/context/FavoritesContext'
 import { useDislikes } from '@/context/DislikesContext'
-import { usePremiumAccess } from '@/hooks/usePremiumAccess'
 
 interface QuickViewModalProps {
   media: Media
   onClose: () => void
-  onPlay: (media: Media, providerVal?: string) => void
-  triggerRef: React.RefObject<HTMLElement>
+  /** Start it. */
+  onPlay: () => void
+  /** Open its page. */
+  onOpen: () => void
+  triggerRef: RefObject<HTMLElement | null>
 }
 
-export function QuickViewModal({ media, onClose, onPlay, triggerRef }: QuickViewModalProps) {
-  const [details, setDetails] = useState<Media | null>(null)
-  const [isVisible, setIsVisible] = useState(false)
-  const [feedback, setFeedback] = useState<'rate' | 'dislike' | null>(null)
-  const [modalStyle, setModalStyle] = useState<React.CSSProperties>({})
+/** What's under the picture, roughly — only used to keep the card on screen. */
+const DETAILS_HEIGHT = 200
+const MARGIN = 16
 
-  const { isAuthenticated, getAccessTokenSilently } = useAuth0()
+/** The preview a card opens when the pointer rests on it: a glimpse of the trailer, and what it's about. */
+export function QuickViewModal({ media, onClose, onPlay, onOpen, triggerRef }: QuickViewModalProps) {
+  const [style, setStyle] = useState<CSSProperties>({ visibility: 'hidden' })
+  const { isAuthenticated } = useAuth0()
+  const { isFavorited, toggleFavorite } = useFavorites()
   const { isDisliked, toggleDislike } = useDislikes()
 
-  const mode = (media.media_type === 'tv' || media.first_air_date ? 'tv' : 'movie') as 'movie' | 'tv'
-  const [provider, setProvider] = useState(() => defaultServer(mode))
-  const { premium } = usePremiumAccess()
-  const disliked = isDisliked(media.id, mode)
-
-  useEffect(() => {
-    const timer = setTimeout(() => setIsVisible(true), 20)
-
-    fetchMediaDetails(mode, media.id)
-      .then(setDetails)
-      .catch((error) => {
-        console.error('Failed to fetch media details:', error)
-      })
-
-    return () => clearTimeout(timer)
-  }, [media.id, mode])
+  const kind = media.media_type === 'tv' || (media.media_type !== 'movie' && media.first_air_date) ? 'tv' : 'movie'
+  // The title page's own query, so opening it from here is instant
+  const { data: details } = useQuery({
+    queryKey: ['mediaDetails', kind, String(media.id)],
+    queryFn: () => fetchMediaDetails(kind as MediaMode, media.id),
+    staleTime: 2 * 60 * 60 * 1000,
+  })
+  const display = deriveMediaDisplay({ ...media, ...details }, kind)
+  const favorited = isFavorited(media.id, kind)
+  const disliked = isDisliked(media.id, kind)
 
   useLayoutEffect(() => {
-    if (!triggerRef.current) return
-    const rect = triggerRef.current.getBoundingClientRect()
-    const scrollY = window.scrollY
-    const scrollX = window.scrollX
-
-    // Grows with the poster it opens from: ~2.2× its width, 400–600px
-    const modalWidth = Math.round(Math.min(600, Math.max(400, rect.width * 2.2)))
-    // 16:9 picture plus the details under it (approximate; only used to keep it on screen)
-    const modalHeight = modalWidth * (9 / 16) + 210
-    const margin = 16
+    const rect = triggerRef.current?.getBoundingClientRect()
+    if (!rect) return
+    // Grows with the poster it opens from: about 2.2 times its width
+    const width = Math.round(Math.min(600, Math.max(400, rect.width * 2.2)))
+    const height = width * (9 / 16) + DETAILS_HEIGHT
     const headerH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sv-header-h')) || 72
 
     // Centred on the poster, then nudged back inside the window: never under
     // the header, never off the bottom or the sides
-    let left = scrollX + rect.left + rect.width / 2 - modalWidth / 2
-    let top = scrollY + rect.top + rect.height / 2 - modalHeight / 2
-    left = Math.min(Math.max(left, scrollX + margin), scrollX + window.innerWidth - modalWidth - margin)
-    top = Math.min(top, scrollY + window.innerHeight - modalHeight - margin)
-    top = Math.max(top, scrollY + headerH + 8)
-
-    setModalStyle({
-      position: 'absolute',
-      top: `${top}px`,
-      left: `${left}px`,
-      width: `${modalWidth}px`,
-      zIndex: 1000,
+    const left = Math.min(Math.max(rect.left + rect.width / 2 - width / 2, MARGIN), window.innerWidth - width - MARGIN)
+    const top = Math.max(Math.min(rect.top + rect.height / 2 - height / 2, window.innerHeight - height - MARGIN), headerH + 8)
+    setStyle({
+      top: top + window.scrollY,
+      left: left + window.scrollX,
+      width,
+      // Grows out of the poster, wherever the window's edge pushed it
+      transformOrigin: `${rect.left + rect.width / 2 - left}px ${rect.top + rect.height / 2 - top}px`,
     })
   }, [triggerRef])
 
-  const handleFeedback = async (type: 'rate' | 'dislike') => {
-    if (!isAuthenticated) return
-
-    // Optimistic UI toggle
-    setFeedback((prev) => (prev === type ? null : type))
-
-    try {
-      const token = await getAccessTokenSilently()
-      const genreIds = genreIdsOf(media)
-
-      logRecommendationInteraction(token, {
-        tmdbId: media.id,
-        mediaType: mode as 'movie' | 'tv',
-        eventType: type,
-        genreIds,
-        ...(type === 'rate' && { rating: 5 }) // 'rate' with 5 stars = Loved it
-      })
-    } catch (err) {
-      console.error('Feedback failed', err)
-    }
-  }
-
-  const title = media.title || media.name
-  const year = media.release_date?.split('-')[0] || media.first_air_date?.split('-')[0]
-  const rating = media.vote_average ? (media.vote_average * 10).toFixed(0) : null
-
   return createPortal(
     <div
-      className={cn(
-        "flex flex-col rounded-lg bg-card text-card-foreground shadow-2xl transition-[opacity,transform] duration-300 overflow-hidden",
-        isVisible ? "scale-100 opacity-100" : "scale-95 opacity-0",
-        disliked && "grayscale contrast-125 opacity-70 hover:opacity-100"
-      )}
-      style={{
-        ...modalStyle,
-        boxShadow: '0 8px 32px rgba(0,0,0,0.8)'
+      data-testid="quick-view"
+      className="animate-preview absolute z-[1000] cursor-pointer overflow-hidden rounded-2xl bg-card text-card-foreground shadow-[0_24px_70px_-12px_rgb(0_0_0/0.9)] ring-1 ring-foreground/10"
+      style={style}
+      onPointerLeave={onClose}
+      onClick={(e) => {
+        e.stopPropagation()
+        onOpen()
       }}
-      onMouseLeave={onClose}
     >
-      {/* Video/Image Section */}
-      <div className="relative aspect-video w-full bg-background">
-        <HoverVideoPlayer media={media} />
-
+      <div className="relative aspect-video w-full">
+        <TrailerGlimpse media={{ ...media, ...details }} kind={kind} />
       </div>
 
-      {/* Info Section */}
-      <div className="p-4 space-y-3">
-        {/* Title, and close — kept off the picture, where the player has its own buttons */}
-        <div className="flex items-start justify-between gap-3">
-          <h3 className="text-xl font-bold text-foreground leading-tight">
-            {title}
-          </h3>
+      <div className="space-y-3 p-4 pt-3">
+        <div className="flex items-center gap-2.5">
           <button
             onClick={(e) => {
               e.stopPropagation()
-              onClose()
+              onPlay()
             }}
-            aria-label="Close quick view"
-            className="-mr-1 -mt-1 shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            className="flex h-10 items-center gap-2 rounded-full bg-foreground px-5 text-sm font-semibold text-background transition-[background-color,transform] hover:bg-foreground/85 active:scale-95"
           >
-            <X size={18} />
+            <Play className="h-4 w-4 fill-current" />
+            Play
           </button>
-        </div>
-
-        {/* Metadata */}
-        <div className="flex items-center gap-2 text-sm">
-          {rating && <span className="text-emerald-400 font-semibold">{rating}% Match</span>}
-          <span className="text-muted-foreground">{year}</span>
-          <span className="border border-border px-1 text-xs text-muted-foreground">HD</span>
-          {details?.genres?.[0] && (
-            <span className="text-muted-foreground">{details.genres[0].name}</span>
-          )}
-        </div>
-
-        {/* Controls */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-1">
-            {/* Play Button */}
-            <button
-              onClick={(e) => {
-                e.stopPropagation()
-                onPlay(media, provider)
-              }}
-              className="flex-shrink-0 flex min-h-11 items-center justify-center gap-2 bg-white hover:bg-gray-200 text-black font-semibold px-6 py-2.5 rounded-md transition-colors active:scale-95"
-            >
-              <Play size={18} fill="currentColor" />
-              Play
-            </button>
-
-            {/* Server Selector */}
-            <select
-              value={provider}
-              onChange={(e) => setProvider(e.target.value)}
-              onClick={(e) => e.stopPropagation()}
-              aria-label="Server"
-              className="px-3 py-2.5 min-h-11 flex-1 bg-secondary/80 border border-border hover:border-ring text-foreground text-sm rounded-md transition-colors cursor-pointer"
-            >
-              {serverOptions(mode, { unlocked: premium }).map(({ id, label }) => (
-                <option key={id} value={id}>{label}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Feedback Buttons */}
           {isAuthenticated && (
-            <div className="flex items-center gap-2 ml-2">
-              <button
-                onClick={(e) => { e.stopPropagation(); toggleDislike(media.id, mode); }}
-                aria-label={disliked ? 'Remove dislike' : 'Dislike this title'}
-                aria-pressed={disliked}
-                className={cn(
-                  "p-2.5 rounded-full border border-border transition-colors",
-                  disliked ? "bg-muted text-foreground border-ring shadow-inner" : "text-foreground hover:border-foreground"
-                )}
-                title="Not for me"
-              >
-                <ThumbsDown size={18} className={disliked ? "fill-foreground" : ""} />
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); handleFeedback('rate'); }}
-                aria-label={feedback === 'rate' ? 'Remove like' : 'Like this title'}
-                aria-pressed={feedback === 'rate'}
-                className={cn(
-                  "p-2.5 rounded-full border border-border transition-colors",
-                  feedback === 'rate' ? "bg-white text-black" : "text-foreground hover:border-foreground"
-                )}
-                title="Loved it!"
-              >
-                <ThumbsUp size={18} />
-              </button>
-            </div>
+            <>
+              <RoundButton label={favorited ? 'Remove from My List' : 'Add to My List'} pressed={favorited} onClick={() => toggleFavorite(media.id, kind, genreIdsOf(media))}>
+                {favorited ? <Check className="h-[18px] w-[18px]" /> : <Plus className="h-[18px] w-[18px]" />}
+              </RoundButton>
+              <RoundButton label={disliked ? 'Remove dislike' : 'Not for me'} pressed={disliked} onClick={() => toggleDislike(media.id, kind)}>
+                <ThumbsDown className={cn('h-4 w-4', disliked && 'fill-current')} />
+              </RoundButton>
+            </>
           )}
+          <RoundButton label="More info" onClick={onOpen} className="ml-auto">
+            <ChevronDown className="h-5 w-5" />
+          </RoundButton>
         </div>
 
-        {/* Description */}
-        {media.overview && (
-          <p className="text-sm text-muted-foreground line-clamp-3 leading-relaxed">
-            {media.overview}
+        <div>
+          <h3 className="line-clamp-1 text-lg font-bold leading-tight">{display.title}</h3>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] font-medium text-muted-foreground">
+            {display.rating > 0 && (
+              <span className="flex items-center gap-1 text-foreground">
+                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                {display.rating.toFixed(1)}
+              </span>
+            )}
+            {[display.year, details && display.durationStr, ...display.genres.slice(0, 2)].filter(Boolean).map((fact) => (
+              <span key={String(fact)}>{fact}</span>
+            ))}
           </p>
-        )}
+        </div>
+
+        {media.overview && <p className="line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">{media.overview}</p>}
       </div>
     </div>,
     document.body
+  )
+}
+
+interface RoundButtonProps {
+  label: string
+  pressed?: boolean
+  onClick: () => void
+  className?: string
+  children: ReactNode
+}
+
+function RoundButton({ label, pressed, onClick, className, children }: RoundButtonProps) {
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick()
+      }}
+      aria-label={label}
+      aria-pressed={pressed}
+      title={label}
+      className={cn(
+        'flex h-10 w-10 items-center justify-center rounded-full ring-1 ring-inset ring-foreground/25 transition-[background-color,box-shadow,transform] hover:bg-foreground/10 hover:ring-foreground/60 active:scale-95',
+        pressed && 'bg-foreground/15 ring-foreground/60',
+        className
+      )}
+    >
+      {children}
+    </button>
   )
 }

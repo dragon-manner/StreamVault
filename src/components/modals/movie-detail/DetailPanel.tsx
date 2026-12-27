@@ -1,8 +1,10 @@
 import type { CSSProperties } from 'react'
-import { Download, Play, Star, ThumbsUp, ThumbsDown } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ChevronRight, Clapperboard, Download, Play, Star, ThumbsUp, ThumbsDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { MediaDisplay } from '@/lib/mediaDisplay'
-import type { PlaybackControls } from './types'
+import { playLabel, type PlaybackControls } from './types'
+import { franchisePath, type FranchiseSummary } from '@/lib/franchises'
 import { SeasonEpisodeSelects, ServerSelect } from './PlaybackPickers'
 
 interface DetailPanelProps {
@@ -16,6 +18,10 @@ interface DetailPanelProps {
   isPrePlay: boolean
   /** Open the download sheet (pre-play only). */
   onDownload?: () => void
+  /** Open the trailer — left out when there's none. */
+  onTrailer?: () => void
+  /** The world it belongs to, with a page of its own. */
+  franchise?: FranchiseSummary | null
   isLiked: boolean
   onToggleLike: () => void
   disliked: boolean
@@ -31,6 +37,8 @@ export function DetailPanel({
   playback,
   isPrePlay,
   onDownload,
+  onTrailer,
+  franchise,
   isLiked,
   onToggleLike,
   disliked,
@@ -38,7 +46,7 @@ export function DetailPanel({
 }: DetailPanelProps) {
   const { title, subtitle, logoImage, rating, match, year, contentRating, durationStr, description, genres, cast, director } =
     display
-  const { mode, season, episode, seasons, episodeCount, server, onSeasonChange, onEpisodeChange, onServerChange, onPlay } =
+  const { mode, season, episode, seasons, episodeCount, server, onSeasonChange, onEpisodeChange, onServerChange, onPlay, resume } =
     playback
 
   const meta = [year, durationStr].filter(Boolean)
@@ -73,7 +81,7 @@ export function DetailPanel({
           >
             {rating > 0 && (
               <span className="flex items-center gap-1.5">
-                <Star className="h-[1.05em] w-[1.05em] fill-primary text-primary" aria-hidden="true" />
+                <Star className="h-[1.05em] w-[1.05em] fill-amber-400 text-amber-400" aria-hidden="true" />
                 <span>{rating.toFixed(1)}</span>
               </span>
             )}
@@ -119,18 +127,38 @@ export function DetailPanel({
           {description}
         </p>
 
+        {isPrePlay && franchise && (
+          <Link
+            to={franchisePath(franchise.slug)}
+            className="animate-rise group inline-flex items-center gap-2 text-sm font-semibold text-white/80 transition-colors hover:text-white"
+            style={riseDelay(3)}
+          >
+            <span className="text-white/50">Part of</span> {franchise.name}
+            <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+          </Link>
+        )}
+
         {isPrePlay && (
           <div className="animate-rise space-y-4 pt-2" style={riseDelay(4)}>
-            {mode === 'tv' && (
-              <SeasonEpisodeSelects
-                seasons={seasons}
-                season={season}
-                episode={episode}
-                episodeCount={episodeCount}
-                onSeasonChange={onSeasonChange}
-                onEpisodeChange={onEpisodeChange}
-                className="max-w-sm"
-              />
+            <div className="flex flex-wrap items-center gap-3">
+              {mode === 'tv' && (
+                <SeasonEpisodeSelects
+                  seasons={seasons}
+                  season={season}
+                  episode={episode}
+                  episodeCount={episodeCount}
+                  onSeasonChange={onSeasonChange}
+                  onEpisodeChange={onEpisodeChange}
+                  className="w-full max-w-sm"
+                />
+              )}
+              <ServerSelect mode={mode} value={server} onChange={onServerChange} className="h-12 w-52" />
+            </div>
+
+            {!!resume?.progress && (
+              <div className="h-1 max-w-sm overflow-hidden rounded-full bg-white/20" role="progressbar" aria-label="Watched" aria-valuenow={Math.round(resume.progress * 100)}>
+                <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(3, resume.progress * 100)}%` }} />
+              </div>
             )}
 
             <div className="flex flex-wrap items-center gap-3">
@@ -139,8 +167,18 @@ export function DetailPanel({
                 className="flex h-12 items-center gap-2.5 rounded-lg bg-white px-7 text-base font-semibold text-black transition-[background-color,transform] hover:bg-white/85 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
               >
                 <Play className="h-5 w-5 fill-current" />
-                Play Now
+                {playLabel(resume, 'Play Now')}
               </button>
+
+              {onTrailer && (
+                <button
+                  onClick={onTrailer}
+                  className="flex h-12 items-center gap-2.5 rounded-lg bg-white/[0.16] px-5 text-base font-semibold text-white backdrop-blur-md transition-[background-color,transform] hover:bg-white/[0.26] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <Clapperboard className="h-5 w-5" />
+                  Trailer
+                </button>
+              )}
 
               {onDownload && (
                 <button
@@ -151,8 +189,6 @@ export function DetailPanel({
                   Download
                 </button>
               )}
-
-              <ServerSelect mode={mode} value={server} onChange={onServerChange} className="h-12 w-52" />
 
               <button
                 onClick={onToggleLike}

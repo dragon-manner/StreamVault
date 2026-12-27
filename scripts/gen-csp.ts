@@ -15,7 +15,8 @@ import { CONFIG } from '../src/lib/config'
 // back to when a rotated/revoked refresh token makes getAccessTokenSilently()
 // fail (see the useRefreshTokensFallback comment in src/auth/AuthProvider.tsx)
 // — including custom domains like stream-vault.jp.auth0.com.
-const EXTRA_FRAME_SRC = ['https://vercel.live', 'https://*.vercel.live', 'https://*.auth0.com']
+// youtube-nocookie.com plays the trailers (lib/trailer.ts).
+const EXTRA_FRAME_SRC = ['https://www.youtube-nocookie.com', 'https://vercel.live', 'https://*.vercel.live', 'https://*.auth0.com']
 
 /** The whole directive, as vercel.json and netlify.toml must carry it (src/lib/csp.test.ts checks). */
 export const FRAME_SRC_DIRECTIVE = `frame-src ${["'self'", CONFIG.CSP_FRAME_SRC, ...EXTRA_FRAME_SRC].join(' ')}`

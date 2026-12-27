@@ -1,13 +1,14 @@
 import { useState, type ReactNode, type Ref } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Download, Play, Plus, Share2, ThumbsUp } from 'lucide-react'
-import { cn, slugify } from '@/lib/utils'
-import { getImageUrl } from '@/lib/api'
+import { Check, ChevronRight, Clapperboard, Download, Play, Plus, Share2, Star, ThumbsUp } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import type { Media } from '@/lib/config'
 import type { MediaDisplay } from '@/lib/mediaDisplay'
-import type { PlaybackControls } from './types'
+import { playLabel, type PlaybackControls } from './types'
+import { franchisePath, type FranchiseSummary } from '@/lib/franchises'
 import { ServerSelect } from './PlaybackPickers'
 import { EpisodeList } from './NowPlaying'
+import { MoreLikeThis } from './MoreLikeThis'
 
 interface MobileDetailSheetProps {
   tvId: number
@@ -21,10 +22,14 @@ interface MobileDetailSheetProps {
   onShare: () => void
   /** Open the download sheet — for the title, or one episode of it. */
   onDownload?: (season?: number, episode?: number, episodeName?: string) => void
+  /** Open the trailer — left out when there's none. */
+  onTrailer?: () => void
+  /** The world it belongs to, with a page of its own. */
+  franchise?: FranchiseSummary | null
   /** Play this episode straight away. */
   onPlayEpisode: (season: number, episode: number) => void
-  /** Titles like this one (TMDB's "similar"), for the bottom of the page. */
-  similar: Media[]
+  /** What to watch after this, for the bottom of the page. */
+  moreLikeThis: Media[]
   /** For opening the server picker from elsewhere ("Switch server" in the player). */
   serverTriggerRef?: Ref<HTMLButtonElement>
   /** Open the server picker as soon as this mounts. */
@@ -34,9 +39,6 @@ interface MobileDetailSheetProps {
 
 /** Synopsis length past which the sheet offers a "More" toggle. */
 const OVERVIEW_CLAMP_THRESHOLD = 170
-
-/** "More like this" — two rows of three is enough to suggest, not browse. */
-const SIMILAR_LIMIT = 9
 
 /**
  * Mobile title page (< md), laid out like Netflix's: the artwork across the
@@ -56,24 +58,20 @@ export function MobileDetailSheet({
   isCopied,
   onShare,
   onDownload,
+  onTrailer,
+  franchise,
   onPlayEpisode,
-  similar,
+  moreLikeThis,
   serverTriggerRef,
   openServerPicker,
   onServerPickerOpenChange,
 }: MobileDetailSheetProps) {
-  const { title, logoImage, heroImage, year, match, contentRating, durationStr, description, genres, cast, director } =
+  const { title, logoImage, heroImage, year, rating, match, contentRating, durationStr, description, genres, cast, director } =
     display
-  const { mode, season, episode, seasons, episodeCount, server, onServerChange, onPlay } = playback
+  const { mode, season, episode, seasons, episodeCount, server, onServerChange, onPlay, resume } = playback
   const isTv = mode === 'tv'
   // Starts clamped so Play and Download stay on the first screen
   const [isOverviewExpanded, setIsOverviewExpanded] = useState(false)
-
-  // TMDB's "similar" is loose: keep titles people have heard of, with art to show
-  const moreLikeThis = similar
-    .filter((m) => m.poster_path && (m.vote_count ?? 0) >= 200)
-    .sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0))
-    .slice(0, SIMILAR_LIMIT)
 
   const starring = cast
     .slice(0, 3)
@@ -104,7 +102,13 @@ export function MobileDetailSheet({
 
         {/* Meta line */}
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] font-medium text-foreground/65">
-          {match && <span className="font-semibold text-emerald-400">{match} match</span>}
+          {rating > 0 && (
+            <span className="flex items-center gap-1 text-foreground/90">
+              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+              {rating.toFixed(1)}
+            </span>
+          )}
+          {rating > 0 && <span className="font-semibold text-emerald-400">{match} match</span>}
           {year && <span>{year}</span>}
           <span className="rounded-sm bg-white/15 px-1.5 py-px text-[11px] font-semibold text-foreground/85">{contentRating}</span>
           {durationStr && <span>{durationStr}</span>}
@@ -117,8 +121,13 @@ export function MobileDetailSheet({
           className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-md bg-white text-[15px] font-bold text-black tap-scale"
         >
           <Play className="h-5 w-5 fill-current" />
-          Play
+          {playLabel(resume, 'Play')}
         </button>
+        {!!resume?.progress && (
+          <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/20" role="progressbar" aria-label="Watched" aria-valuenow={Math.round(resume.progress * 100)}>
+            <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(3, resume.progress * 100)}%` }} />
+          </div>
+        )}
         {onDownload && (
           <button
             onClick={() => onDownload(isTv ? season : undefined, isTv ? episode : undefined)}
@@ -160,8 +169,20 @@ export function MobileDetailSheet({
           )}
         </div>
 
-        {/* My List / Rate / Share */}
-        <div className="mt-5 flex items-start gap-9 px-1">
+        {franchise && (
+          <Link to={franchisePath(franchise.slug)} className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-foreground/85">
+            <span className="text-foreground/45">Part of</span> {franchise.name}
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        )}
+
+        {/* Trailer / My List / Rate / Share */}
+        <div className="mt-5 flex items-start gap-7 px-1">
+          {onTrailer && (
+            <ActionButton onClick={onTrailer} label="Trailer">
+              <Clapperboard className="h-6 w-6" />
+            </ActionButton>
+          )}
           <ActionButton onClick={onToggleFavorite} pressed={favorited} label="My List">
             {favorited ? <Check className="h-6 w-6 text-primary" /> : <Plus className="h-6 w-6" />}
           </ActionButton>
@@ -204,33 +225,12 @@ export function MobileDetailSheet({
         />
       )}
 
-      {moreLikeThis.length > 0 && (
-        <section aria-label="More like this" className="mt-8 px-4">
-          <h2 className="text-[17px] font-bold">More like this</h2>
-          <ul className="mt-3 grid grid-cols-3 gap-2">
-            {moreLikeThis.map((item) => {
-              const name = item.title || item.name || ''
-              return (
-                <li key={item.id}>
-                  <Link
-                    to={`/watch/${mode}/${item.id}-${slugify(name)}`}
-                    aria-label={name}
-                    className="block aspect-[2/3] overflow-hidden rounded-md bg-white/[0.06] tap-scale"
-                  >
-                    <img
-                      src={getImageUrl(item.poster_path, 'thumbnail')}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover"
-                    />
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
-      )}
+      <MoreLikeThis
+        kind={isTv ? 'tv' : 'movie'}
+        titles={moreLikeThis}
+        className="mt-8 px-4"
+        gridClassName="grid-cols-3 gap-2"
+      />
     </div>
   )
 }

@@ -42,6 +42,8 @@ const AdminDashboard = lazyImport(() => import('./pages/admin/Dashboard'))
 const F1 = lazyImport(() => import('./pages/F1'))
 const F1Race = lazyImport(() => import('./pages/F1Race'))
 const F1Watch = lazyImport(() => import('./pages/F1Watch'))
+const Franchises = lazyImport(() => import('./pages/Franchises'))
+const Franchise = lazyImport(() => import('./pages/Franchise'))
 const Activate = lazyImport(() => import('./pages/Activate'))
 
 // Minimal loading fallback — matches dark background so there's no flash
@@ -86,6 +88,10 @@ const AppContent = () => {
         <Route path="/f1" element={<F1 />} />
         <Route path="/f1/:year/:round" element={<F1Race />} />
         <Route path="/f1/:year/:round/:session" element={<F1Watch />} />
+
+        {/* Film and series worlds: all of them → everything in one */}
+        <Route path="/franchises" element={<Franchises />} />
+        <Route path="/franchise/:slug" element={<Franchise />} />
 
         {/* Fallback pattern for direct links to Watch page */}
         <Route path="/watch/:mediaType/:idAndSlug" element={<Watch />} />

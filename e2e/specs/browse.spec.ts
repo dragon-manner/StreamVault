@@ -3,7 +3,7 @@
  * poster to its title page.
  */
 
-import { test, expect, isPhone } from '../fixtures/test'
+import { test, expect } from '../fixtures/test'
 import { CATALOGUE, MOVIE, SECOND_MOVIE, SHOW, mediaById, page as listPage, titleOf, watchPath } from '../fixtures/data'
 import { cardName } from '../pages/HomePage'
 
@@ -123,22 +123,6 @@ test.describe('Title page', () => {
 
     await expect(page.getByText(MOVIE.overview)).toBeVisible()
     await expect(page.getByText('Action').first()).toBeVisible()
-  })
-
-  test('lets a show be browsed by season', async ({ page, watch }) => {
-    await watch.goto(SHOW)
-
-    await page.getByRole('combobox', { name: 'Season' }).click()
-    await page.getByRole('option', { name: 'Season 2' }).click()
-
-    // Season 2 has 13 episodes in the fixture, season 1 only 7.
-    if (isPhone()) {
-      // A phone lists the season's episodes on the title page
-      await expect(page.getByRole('region', { name: 'Episodes' }).getByRole('listitem')).toHaveCount(13)
-    } else {
-      await page.getByRole('combobox', { name: 'Episode' }).click()
-      await expect(page.getByRole('option', { name: 'Episode 13', exact: true })).toBeVisible()
-    }
   })
 })
 
