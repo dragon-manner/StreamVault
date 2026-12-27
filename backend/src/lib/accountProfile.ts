@@ -10,6 +10,7 @@
  * replace what's already there.
  */
 
+import { isAccountSession } from './accountSession'
 import { supabaseAdmin } from './supabase'
 import { logger } from './logger'
 
@@ -66,7 +67,8 @@ export function bearerToken(authorization: string | undefined): string | null {
  * backend has none. Never throws; never overwrites a stored value.
  */
 export async function fillMissingProfile(userId: string, token: string | null): Promise<void> {
-  if (!token) return
+  // A token of ours means nothing to Auth0, and is none of its business
+  if (!token || isAccountSession(token)) return
   const last = tried.get(userId)
   if (last !== undefined && Date.now() - last < RETRY_AFTER_MS) return
   if (tried.size >= TRIED_CAP) tried.delete(tried.keys().next().value as string)

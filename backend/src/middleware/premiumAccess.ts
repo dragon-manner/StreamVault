@@ -6,6 +6,7 @@ import { getUserId } from '../utils/auth'
 import { isAppRequest, isOutdatedApp } from '../lib/clientKind'
 import { couldNotTell, decidePremium, getUserAccess, isPremiumPausedForAll, touchUser, type PremiumDecision } from '../lib/userAccess'
 import { getPremiumPromo } from '../lib/premiumPromo'
+import { isAccountSession } from '../lib/accountSession'
 
 /** What a refused viewer is told, by reason — the player shows the `code`'s own screen. */
 const REFUSALS: Record<Exclude<PremiumDecision, 'granted'>, { status: number; error: string }> = {
@@ -70,13 +71,14 @@ export const requirePremiumAccess: RequestHandler = (req: Request, res: Response
     return next()
   }
   // An HS256 token that failed admin verification (expired, rotated secret)
-  // can't be an Auth0 token either; Auth0's verifier would throw on it.
+  // can't be an Auth0 token either; Auth0's verifier would throw on it. An
+  // account's token of ours is one too, and isn't the admin's.
   const alg = jwt.decode(token, { complete: true })?.header?.alg
-  if (alg && /^HS(256|384|512)$/.test(alg)) {
+  if (alg && /^HS(256|384|512)$/.test(alg) && !isAccountSession(token)) {
     return res.status(401).json({ error: 'Your admin session has expired. Sign in again.', code: 'admin_session_expired' })
   }
 
-  ;(checkJwt as RequestHandler)(req, res, (err?: unknown) => {
+  checkJwt(req, res, (err?: unknown) => {
     const userId = err ? undefined : getUserId(req)
     if (!userId) {
       void guestDecision(req).then((decision) => (decision === 'granted' ? next() : err ? next(err) : refuse(res, 'sign-in-required')))

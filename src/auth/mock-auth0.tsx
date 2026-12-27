@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useCallback, useContext, useState, useEffect } from 'react'
 
 /** The subset of Auth0's `User` this app actually reads. */
 interface MockUser {
@@ -19,9 +19,10 @@ interface Auth0ContextType {
   user: MockUser | null
   loginWithRedirect: (_options?: unknown) => Promise<void>
   logout: (_options?: unknown) => void
-  getAccessTokenSilently: (_options?: unknown) => Promise<string>
+  getAccessTokenSilently: (_options?: unknown) => Promise<string | undefined>
+  getIdTokenClaims: () => Promise<{ __raw: string } | undefined>
 }
-const Auth0Context = createContext<Auth0ContextType | undefined>(undefined)
+export const Auth0Context = createContext<Auth0ContextType | undefined>(undefined)
 export function Auth0Provider({ children }: { children: React.ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
@@ -75,22 +76,25 @@ export function Auth0Provider({ children }: { children: React.ReactNode }) {
       window.location.href = `/login?returnTo=${encodeURIComponent(returnTo)}`
     }
   }
-  const logout = (_options?: unknown) => {
+  const logout = (options?: unknown) => {
     localStorage.removeItem('e2e_mock_authenticated')
     localStorage.removeItem('e2e_mock_user')
     // Clear other user settings to prevent leftover state
     localStorage.removeItem('cinematch_onboarded_auth0|mock-user-123')
     setIsAuthenticated(false)
     setUser(null)
-    window.location.reload()
+    // `openUrl: false` only forgets the account here; otherwise Auth0's logout page sends the browser back
+    if ((options as { openUrl?: unknown } | undefined)?.openUrl !== false) window.location.reload()
   }
-  const getAccessTokenSilently = async (_options?: unknown) => {
+  const getIdTokenClaims = useCallback(async () => (user ? { __raw: 'mock-id-token' } : undefined), [user])
+  const getAccessTokenSilently = useCallback(async (options?: unknown) => {
     // A saved sign-in Auth0 no longer renews: the account still looks signed in
     if (localStorage.getItem('e2e_mock_sign_in_over') === 'true') {
+      if ((options as { cacheMode?: unknown } | undefined)?.cacheMode === 'cache-only') return undefined
       throw Object.assign(new Error('Unknown or invalid refresh token.'), { error: 'invalid_grant' })
     }
     return 'mock-access-token'
-  }
+  }, [])
   return (
     <Auth0Context.Provider
       value={{
@@ -100,6 +104,7 @@ export function Auth0Provider({ children }: { children: React.ReactNode }) {
         loginWithRedirect,
         logout,
         getAccessTokenSilently,
+        getIdTokenClaims,
       }}
     >
       {children}

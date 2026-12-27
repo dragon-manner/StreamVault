@@ -1068,18 +1068,45 @@ export class AccessCheckError extends Error {
 /** Longer than this and it isn't coming (a normal answer takes well under a second). */
 const ACCESS_ANSWER_MS = 10_000
 
-/** What the signed-in account may use, as the admin set it. */
-export async function fetchMyAccess(token: string): Promise<MyAccess> {
+/** By hand: the web views of older TVs have no AbortSignal.timeout. */
+async function answerInTime<T>(ask: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), ACCESS_ANSWER_MS)
   try {
-    const res = await fetch(`${API_BASE}/me/access`, { headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal })
-    if (!res.ok) throw new AccessCheckError(res.status)
-    return await res.json()
+    return await ask(ctrl.signal)
   } finally {
     clearTimeout(timer)
   }
 }
+
+/** What the signed-in account may use, as the admin set it. */
+export function fetchMyAccess(token: string): Promise<MyAccess> {
+  return answerInTime(async (signal) => {
+    const res = await fetch(`${API_BASE}/me/access`, { headers: { Authorization: `Bearer ${token}` }, signal })
+    if (!res.ok) throw new AccessCheckError(res.status)
+    return await res.json()
+  })
+}
+
+/** A sign-in token of StreamVault's own (backend lib/accountSession): Auth0's ends after a while, this one goes on. */
+function askForSession(path: string, init: { headers?: Record<string, string>; body?: string }): Promise<string> {
+  return answerInTime(async (signal) => {
+    const res = await fetch(`${API_BASE}/me/session${path}`, {
+      method: 'POST',
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...init.headers },
+      signal,
+    })
+    if (!res.ok) throw new AccessCheckError(res.status)
+    const { token } = (await res.json()) as { token?: unknown }
+    if (typeof token !== 'string' || !token) throw new AccessCheckError(502)
+    return token
+  })
+}
+/** For the account this token signs in, whichever kind it is. */
+export const fetchAccountSession = (token: string): Promise<string> => askForSession('', { headers: { Authorization: `Bearer ${token}` } })
+/** For a device whose sign-in Auth0 has ended: by the ID token it was left with. 401: not good enough. */
+export const restoreAccountSession = (idToken: string): Promise<string> => askForSession('/restore', { body: JSON.stringify({ idToken }) })
 
 /** Tell the backend who this account is, so the admin's Users panel can show it. */
 export async function sendMyProfile(token: string, profile: { email?: string | null; name?: string | null }): Promise<void> {

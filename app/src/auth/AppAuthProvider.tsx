@@ -3,6 +3,7 @@ import { Auth0Provider, useAuth0 } from '@auth0/auth0-react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { KeepSignedIn } from '@/auth/KeepSignedIn'
 import { answerTvLink } from '@/lib/api'
 import { MY_ACCESS_QUERY_KEY } from '@/hooks/usePremiumAccess'
 import { desktop, isAndroid, isTv, SITE_URL } from '@app/native/platform'
@@ -28,6 +29,9 @@ import { desktop, isAndroid, isTv, SITE_URL } from '@app/native/platform'
  *   and the code is exchanged here.
  * - Android TV: there's no browser at all, so the viewer signs in on their
  *   phone with a code the TV shows (app/src/tv/TvSignInScreen.tsx).
+ *
+ * Signing in is once: when Auth0 ends the saved sign-in, KeepSignedIn goes on
+ * with StreamVault's own token (lib/accountSession).
  */
 export function AppAuthProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
@@ -47,8 +51,10 @@ export function AppAuthProvider({ children }: { children: ReactNode }) {
       useRefreshTokensFallback={false}
       onRedirectCallback={(appState) => navigate(appState?.returnTo || '/me', { replace: true })}
     >
-      {isAndroid && <AndroidRedirectHandler />}
-      {children}
+      <KeepSignedIn>
+        {isAndroid && <AndroidRedirectHandler />}
+        {children}
+      </KeepSignedIn>
     </Auth0Provider>
   )
 }

@@ -82,6 +82,19 @@ export const strictRateLimiter = rateLimit({
 })
 
 /**
+ * Limiter for POST /me/session and /me/session/restore: a device asks about
+ * once a day, so this only ever meets a whole household, or a script.
+ */
+export const sessionRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests', retryAfter: '15 minutes' },
+  validate: { trustProxy: false },
+})
+
+/**
  * Very strict limiter for login/signup endpoints
  * 5 requests per 15 minutes per IP (brute force protection)
  */
