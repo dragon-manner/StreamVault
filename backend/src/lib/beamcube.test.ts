@@ -71,6 +71,15 @@ describe('parseBeamcubeOptions & buildBeamcubeEmbedUrl', () => {
     )
   })
 
+  it('only ever names a title, even for an id nobody checked', () => {
+    for (const id of ['../../admin', '550?x=1#y', '@evil.example/', '//evil.example']) {
+      const url = new URL(buildBeamcubeEmbedUrl({ type: 'movie', id }))
+      expect(url.origin).toBe(BEAMCUBE_ORIGIN)
+      expect(url.pathname).toBe(`/embed/movie/${encodeURIComponent(id)}`)
+      expect(url.search + url.hash).toBe('')
+    }
+  })
+
   it('drops invalid option values silently', () => {
     expect(parseBeamcubeOptions({ autoplay: 'yes', start: '-5', sub: 'en&evil=1', color: 'red' })).toEqual({})
   })

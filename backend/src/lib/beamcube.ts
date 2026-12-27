@@ -154,11 +154,18 @@ export function parseBeamcubeOptions(raw: Record<string, unknown>): BeamcubeOpti
   return opts
 }
 
-/** Build the canonical Beamcube embed path without query params. */
+/**
+ * Build the canonical Beamcube embed path without query params. Each part is
+ * escaped here as well as checked by parseBeamcubeTarget: whatever a caller
+ * passes, it can only ever name a title on Beamcube, not another address.
+ */
 export function buildBeamcubeEmbedPath(target: BeamcubeTarget): string {
-  if (target.type === 'movie') return `/embed/movie/${target.id}`
-  if (target.type === 'tv') return `/embed/tv/${target.id}/${target.season ?? 1}/${target.episode ?? 1}`
-  return `/embed/anime/${target.id}/${target.episode ?? 1}`
+  const id = encodeURIComponent(target.id)
+  const season = encodeURIComponent(target.season ?? 1)
+  const episode = encodeURIComponent(target.episode ?? 1)
+  if (target.type === 'movie') return `/embed/movie/${id}`
+  if (target.type === 'tv') return `/embed/tv/${id}/${season}/${episode}`
+  return `/embed/anime/${id}/${episode}`
 }
 
 /** Build a Beamcube embed URL with validated player query options. */
