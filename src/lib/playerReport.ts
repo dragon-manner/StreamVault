@@ -15,8 +15,10 @@ export const BEAMCUBE_ORIGIN = 'https://embed.beamcube.top'
 export type BeamcubeEventName = 'ready' | 'play' | 'pause' | 'seeked' | 'ended' | 'time' | 'episode' | 'error'
 
 const BEAMCUBE_EVENTS = new Set<string>(['ready', 'play', 'pause', 'seeked', 'ended', 'time', 'episode', 'error'])
-// Not 'ready': it's sent for an episode Beamcube doesn't have too, and nothing follows it
-const BEAMCUBE_PLAYING_EVENTS = new Set<BeamcubeEventName>(['play', 'pause', 'seeked', 'ended', 'time'])
+/** The ones that say where the film is. Not 'ready': it's sent for an episode Beamcube doesn't have too, and nothing follows it. */
+const BEAMCUBE_POSITION_EVENTS = new Set<BeamcubeEventName>(['play', 'pause', 'seeked', 'ended', 'time'])
+/** Seconds the film has to move on before it counts as playing. */
+const MOVED_ON_S = 0.5
 
 export interface BeamcubeEvent {
   event: BeamcubeEventName
@@ -80,13 +82,27 @@ export function readBeamcubeEvent(message: unknown): BeamcubeEvent | null {
   return out
 }
 
-/** True when this postMessage proves an embedded player actually started. */
-export function isPlaybackStartedMessage(message: unknown): boolean {
-  const body = fields(message)
-  if (!body) return false
-  if (body.type === 'MEDIA_DATA' || body.type === 'PLAYER_EVENT') return true
-  const beamcube = readBeamcubeEvent(body)
-  return beamcube !== null && BEAMCUBE_PLAYING_EVENTS.has(beamcube.event)
+/**
+ * Tells, message by message, whether an embedded player has really started.
+ *
+ * Beamcube says 'play' before it has a picture, and again with each source it
+ * tries; told where to start, it gives that time once, picture or not (measured
+ * 2026-12-27: 3 Idiots hung after two of the first, an anime episode that
+ * couldn't be played sent one of the second). So from Beamcube only a time that
+ * moves on counts. One watcher per sitting: a new one after a jump or an error.
+ */
+export function playbackWatcher(): (message: unknown) => boolean {
+  let from: number | null = null
+  return (message) => {
+    const beamcube = readBeamcubeEvent(message)
+    if (!beamcube) {
+      const type = fields(message)?.type
+      return type === 'MEDIA_DATA' || type === 'PLAYER_EVENT'
+    }
+    if (beamcube.event !== 'time' || beamcube.time === undefined) return false
+    if (from === null || beamcube.time < from) from = beamcube.time
+    return beamcube.time - from >= MOVED_ON_S
+  }
 }
 
 /** Send a validated playback command to a Beamcube iframe. */
@@ -113,7 +129,7 @@ export function readPlayerPosition(message: unknown, playing: PlayingTitle): Pla
 
   const beamcube = readBeamcubeEvent(message)
   if (beamcube) {
-    if (!BEAMCUBE_PLAYING_EVENTS.has(beamcube.event)) return null
+    if (!BEAMCUBE_POSITION_EVENTS.has(beamcube.event)) return null
     if (isShow) {
       if (beamcube.season !== undefined && beamcube.season !== playing.season) return null
       if (beamcube.episode !== undefined && beamcube.episode !== playing.episode) return null

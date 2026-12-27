@@ -15,9 +15,10 @@ import { MOVIE, SHOW, watchPath } from '../fixtures/data'
 const MINUTE = 60
 
 /**
- * Altair's player: 'ready', then (when it `has` the title) the time, from
- * `start` or wherever it's sent. Its buttons do what happens mid-film: the
- * viewer jumps to the middle, the stream breaks, it plays again.
+ * Altair's player: 'ready', then (when it `has` the title) the time as it moves
+ * on, from `start` or wherever it's sent. Its buttons do what happens mid-film:
+ * the viewer jumps to the middle, the stream breaks (and it says 'play' at 0,
+ * with no picture, as it tries another source), it plays again.
  */
 async function altair(browser: Browser, { has, duration = 0 }: { has: boolean; duration?: number }) {
   await browser.route(/^https:\/\/embed\.beamcube\.top\//, (route) =>
@@ -26,22 +27,30 @@ async function altair(browser: Browser, { has, duration = 0 }: { has: boolean; d
       contentType: 'text/html',
       body: `<!doctype html><p>Loading</p><button id="middle">To the middle</button><button id="break">Break</button><button id="mend">Mend</button><script>
         let broken = false
-        let time = Number(new URLSearchParams(location.search).get('start') || 0)
-        const say = (event) => parent.postMessage({ player: 'beamcube', event, time, duration: event === 'ready' ? 0 : ${duration} }, '*')
+        let from, played
+        const goTo = (time) => ([from, played] = [time, 0])
+        goTo(Number(new URLSearchParams(location.search).get('start') || 0))
+        const say = (event, time = from + played) => parent.postMessage({ player: 'beamcube', event, time, duration: event === 'ready' ? 0 : ${duration} }, '*')
         say('ready')
         addEventListener('message', (e) => {
-          if (e.data.player === 'beamcube' && e.data.command === 'seek') time = e.data.time
+          if (e.data.player === 'beamcube' && e.data.command === 'seek') goTo(e.data.time)
         })
-        document.querySelector('#middle').onclick = () => (time = ${duration} / 2)
+        document.querySelector('#middle').onclick = () => goTo(${duration} / 2)
         document.querySelector('#break').onclick = () => {
           broken = true
           say('error')
+          say('play', 0)
         }
-        document.querySelector('#mend').onclick = () => (broken = false)
+        document.querySelector('#mend').onclick = () => {
+          broken = false
+          goTo(from)
+        }
         if (${has}) setInterval(() => {
           if (broken) return
           say('time')
-          document.querySelector('p').textContent = 'At ' + time
+          // Under a second in all, so the place it's left at is the one it was sent to
+          played = Math.min(played + 0.1, 0.9)
+          document.querySelector('p').textContent = 'At ' + from
         }, 50)
       </script>`,
     })

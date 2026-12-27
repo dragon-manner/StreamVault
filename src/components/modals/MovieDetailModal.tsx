@@ -28,7 +28,7 @@ import { useResumePoint } from '@/hooks/useWatching'
 import { useTrailer } from '@/hooks/useTrailer'
 import { useFranchiseOf } from '@/lib/franchises'
 import { useWatchProgress } from '@/hooks/useWatchProgress'
-import { isPlaybackStartedMessage, readBeamcubeEvent, readPlayerPosition, sendBeamcubeCommand } from '@/lib/playerReport'
+import { playbackWatcher, readBeamcubeEvent, readPlayerPosition, sendBeamcubeCommand } from '@/lib/playerReport'
 import { suggestions } from '@/lib/suggestions'
 import { useDebridToken } from '@/hooks/useDebridToken'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
@@ -115,6 +115,8 @@ export function MovieDetailModal({
   // Mirrored in a ref so the post-load watchdog can read the latest value
   // without being torn down and restarted on every telemetry message.
   const playbackStartedRef = useRef(false)
+  // Judges what the player posts; a new one whenever it has to prove itself again
+  const hasStarted = useRef(playbackWatcher())
   const [showStallPrompt, setShowStallPrompt] = useState(false)
   const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Two server pickers exist and only one is ever mounted (the desktop command
@@ -341,6 +343,7 @@ export function MovieDetailModal({
         // a fresh stall timer — cross-origin iframes never report load errors,
         // so a timeout is the only signal we have that a provider is slow/dead.
         setIframeLoaded(false)
+        hasStarted.current = playbackWatcher()
         playbackStartedRef.current = false
         setPlaybackStarted(false)
         setShowStallPrompt(false)
@@ -423,7 +426,8 @@ export function MovieDetailModal({
       if (beamcubeEvent) {
         if (beamcubeEvent.event === 'error') {
           if (stallTimerRef.current) clearTimeout(stallTimerRef.current)
-          // Mid-film too: offered until the player says it's playing again
+          // Mid-film too: offered until the film moves on again
+          hasStarted.current = playbackWatcher()
           playbackStartedRef.current = false
           setPlaybackStarted(false)
           setShowStallPrompt(true)
@@ -444,18 +448,18 @@ export function MovieDetailModal({
         }
       }
 
-      if (!isPlaybackStartedMessage(payload)) return
-
-      // It says where it is, too: that's what Continue Watching keeps
+      // It says where it is: that's what Continue Watching keeps
       const at = readPlayerPosition(payload, mode === 'tv' ? { tmdbId: media.id, season, episode } : { tmdbId: media.id })
       const seekTo = beamcubeEvent && beamcubeStartRef.current?.seekTo
       if (at && seekTo) {
         sendBeamcubeCommand(frameEl, { command: 'seek', time: Math.floor(seekTo * at.duration) })
         beamcubeStartRef.current = { ...beamcubeStartRef.current!, seekTo: undefined }
-      } else if (at) {
-        reportPosition(at)
+        hasStarted.current = playbackWatcher()
+        return
       }
+      if (at) reportPosition(at)
 
+      if (!hasStarted.current(payload)) return
       playbackStartedRef.current = true
       setPlaybackStarted(true)
       setShowStallPrompt(false)

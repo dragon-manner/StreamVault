@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { BEAMCUBE_ORIGIN, isPlaybackStartedMessage, readBeamcubeEvent, readPlayerPosition, sendBeamcubeCommand } from './playerReport'
+import { BEAMCUBE_ORIGIN, playbackWatcher, readBeamcubeEvent, readPlayerPosition, sendBeamcubeCommand } from './playerReport'
 
 const film = { tmdbId: 155 }
 const episode = { tmdbId: 1396, season: 2, episode: 3 }
@@ -49,13 +49,29 @@ describe('beamcube player messages and commands', () => {
     expect(readBeamcubeEvent({ player: 'beamcube', event: 'unknown' })).toBeNull()
   })
 
-  test('detects started events without treating ready, error or episode as playback start', () => {
-    // Sent for an episode Beamcube doesn't have as well
-    expect(isPlaybackStartedMessage({ player: 'beamcube', event: 'ready', time: 0, duration: 0 })).toBe(false)
-    expect(isPlaybackStartedMessage({ player: 'beamcube', event: 'play' })).toBe(true)
-    expect(isPlaybackStartedMessage({ player: 'beamcube', event: 'error' })).toBe(false)
-    expect(isPlaybackStartedMessage({ player: 'beamcube', event: 'episode', season: 1, episode: 2 })).toBe(false)
-    expect(isPlaybackStartedMessage({ type: 'PLAYER_EVENT' })).toBe(true)
+  /** What the watcher makes of each message, in turn. */
+  const watched = (...messages: Array<[event: string, time?: number]>) => {
+    const started = playbackWatcher()
+    return messages.map(([event, time]) => started({ player: 'beamcube', event, time, duration: 7200 }))
+  }
+
+  test('it has started once its time moves on', () => {
+    expect(watched(['ready', 0], ['play', 0], ['time', 0.09], ['time', 1.1])).toEqual([false, false, false, true])
+    // Going on from an hour in, it says 'play' at 0 while it changes source
+    expect(watched(['play', 3600], ['time', 3600], ['seeked', 3600.07], ['play', 0], ['time', 3601.65])).toEqual([false, false, false, false, true])
+    expect(watched(['time', 600], ['time', 30], ['time', 31])).toEqual([false, false, true])
+  })
+
+  test('saying "play" isn’t playing, and nor is the time it was told to start at', () => {
+    expect(watched(['ready', 0], ['play', 0], ['play', 0], ['play', 3600], ['pause', 3600])).not.toContain(true)
+    expect(watched(['ready', 600], ['time', 600], ['time', 600.1])).not.toContain(true)
+    expect(watched(['ready'], ['time'], ['error'], ['episode', 5])).not.toContain(true)
+  })
+
+  test('the other players’ reports count as they come', () => {
+    expect(playbackWatcher()({ type: 'PLAYER_EVENT' })).toBe(true)
+    expect(playbackWatcher()({ type: 'MEDIA_DATA', data: {} })).toBe(true)
+    for (const nothing of [null, undefined, 'x', {}, { type: 'other' }]) expect(playbackWatcher()(nothing)).toBe(false)
   })
 
   test('reads playback position from beamcube events matching the current episode', () => {
