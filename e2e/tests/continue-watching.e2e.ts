@@ -16,12 +16,14 @@ const MINUTE = 60
 
 /** The default server's player, saying it is `position` seconds into `duration`. */
 async function playerAt(browser: Browser, position: number, duration: number) {
-  const event = JSON.stringify({ type: 'PLAYER_EVENT', data: { event: 'timeupdate', currentTime: position, duration } })
   await browser.route(/^https:\/\/vidfast\.vc\//, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'text/html',
-      body: `<!doctype html><p>Playing</p><script>setInterval(() => parent.postMessage(${event}, '*'), 50)</script>`,
+      body: `<!doctype html><p>Playing</p><script>
+        const data = { event: 'timeupdate', currentTime: ${position}, duration: ${duration} }
+        setInterval(() => parent.postMessage({ type: 'PLAYER_EVENT', data }, '*'), 50)
+      </script>`,
     })
   )
 }

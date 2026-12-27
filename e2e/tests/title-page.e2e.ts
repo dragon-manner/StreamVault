@@ -9,7 +9,7 @@ import type { Browser } from '@e2e-dev/web'
 import { test } from './fixtures'
 import { FRANCHISE, MOVIE, SHOW, watchPath } from '../fixtures/data'
 
-const TRAILER = /youtube-nocookie\.com\/embed\/e2e-trailer/
+const TRAILER = /^https:\/\/www\.youtube-nocookie\.com\/embed\/e2e-trailer\?/
 const isPhone = async (browser: Browser) => (await browser.evaluate(() => window.innerWidth)) < 768
 
 test('the trailer plays over the page, and closes back to it', async ({ app, screen, browser }) => {
