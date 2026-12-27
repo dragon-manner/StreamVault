@@ -457,7 +457,8 @@ export function MovieDetailModal({
         hasStarted.current = playbackWatcher()
         return
       }
-      if (at) reportPosition(at)
+      // Altair says 'play' at 0 while it changes source, however far in the film is
+      if (at && beamcubeEvent?.event !== 'play') reportPosition(at)
 
       if (!hasStarted.current(payload)) return
       playbackStartedRef.current = true

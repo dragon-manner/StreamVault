@@ -58,8 +58,12 @@ describe('beamcube player messages and commands', () => {
   test('it has started once its time moves on', () => {
     expect(watched(['ready', 0], ['play', 0], ['time', 0.09], ['time', 1.1])).toEqual([false, false, false, true])
     // Going on from an hour in, it says 'play' at 0 while it changes source
-    expect(watched(['play', 3600], ['time', 3600], ['seeked', 3600.07], ['play', 0], ['time', 3601.65])).toEqual([false, false, false, false, true])
+    expect(watched(['play', 3600], ['time', 3600], ['seeked', 3600.07], ['play', 0], ['time', 3601.65], ['time', 3602.65])).toEqual([false, false, false, false, false, true])
     expect(watched(['time', 600], ['time', 30], ['time', 31])).toEqual([false, false, true])
+  })
+
+  test('a jump isn’t the film moving on', () => {
+    expect(watched(['time', 0], ['seeked', 600], ['time', 600], ['time', 601])).toEqual([false, false, false, true])
   })
 
   test('saying "play" isn’t playing, and nor is the time it was told to start at', () => {

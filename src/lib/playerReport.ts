@@ -89,7 +89,8 @@ export function readBeamcubeEvent(message: unknown): BeamcubeEvent | null {
  * tries; told where to start, it gives that time once, picture or not (measured
  * 2026-12-27: 3 Idiots hung after two of the first, an anime episode that
  * couldn't be played sent one of the second). So from Beamcube only a time that
- * moves on counts. One watcher per sitting: a new one after a jump or an error.
+ * moves on counts. One watcher per sitting: a new one once it's sent somewhere,
+ * or after an error.
  */
 export function playbackWatcher(): (message: unknown) => boolean {
   let from: number | null = null
@@ -99,6 +100,8 @@ export function playbackWatcher(): (message: unknown) => boolean {
       const type = fields(message)?.type
       return type === 'MEDIA_DATA' || type === 'PLAYER_EVENT'
     }
+    // A jump isn't the film moving on: it's judged from where it lands
+    if (beamcube.event === 'seeked') from = null
     if (beamcube.event !== 'time' || beamcube.time === undefined) return false
     if (from === null || beamcube.time < from) from = beamcube.time
     return beamcube.time - from >= MOVED_ON_S

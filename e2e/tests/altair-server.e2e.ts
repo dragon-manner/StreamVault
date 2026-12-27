@@ -125,6 +125,9 @@ signedInTest('back from Premium, Altair goes on from where the film is by then',
   await expect(player(browser).getByText(`At ${37 * MINUTE}`)).toBeVisible()
   await player(browser).getByRole('button', { name: 'To the middle' }).click()
   await expect(player(browser).getByText(`At ${74 * MINUTE}`)).toBeVisible()
+  // The stream breaks there: the 0 it then says it's at isn't the viewer's place
+  await player(browser).getByRole('button', { name: 'Break' }).click()
+  await expect(screen.getByRole('button', 'Try another server')).toBeVisible()
 
   await screen.getByRole('combobox', 'Server').tap()
   await screen.getByRole('option', /^Premium/).tap()
