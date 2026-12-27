@@ -286,6 +286,17 @@ session; set `mockApi.state.users` / `premiumPausedForAll` / `accessRequests` to
 accounts, and `mockApi.state.asApp = true` to play an approved account's Premium
 (as the app would).
 
+A failed check is never a "no" (2026-12-27: an account whose saved sign-in had
+ended got "Loading…" for good in the app, while a guest beside it played).
+`lib/premiumAccess` (tested) tells three things apart: what `/me/access` says,
+`sign-in-over` (Auth0 won't renew it: `invalid_grant`, `missing_refresh_token`,
+a 401 twice) and `check-failed` (asked again every 20 s). `usePremiumAccess`'s
+query always answers rather than throw, or every screen that waits for
+`loading` starts over with each retry. During the free period both play as a
+guest does, and `requirePremiumAccess` lets a token it can't verify pass as a
+guest. A database that doesn't answer leaves an account its last known access,
+or is a 503 (`premium_check_failed`), never "not approved".
+
 ### Premium free for everyone (the admin's free period)
 For as many days as the admin picks (1–90), anyone in the app plays Premium —
 no sign-in, no approval: the dashboard's "Premium free for everyone" card
@@ -358,9 +369,10 @@ one took 0.4-4 s, 2026-12-27), and the releases the app would play first of the
 top 20 wait in the Real-Debrid account (`holdRelease`), so Play asks for the
 link only. It adds nothing Real-Debrid doesn't already have, never a cinema
 recording, and stops for the round when Real-Debrid is busy or refuses the
-account. The torrents it added are listed in `AppSetting` 'premium-preload' (no
-migration) and removed after 3 days off the lists; one that was in the account
-before is never listed, so never removed. `lib/preloadPick.ts` mirrors the
+account. Each torrent it adds gets an `AppSetting` row at once
+('premium-preload:<torrent id>', no migration) and is removed after its film's
+3 days off the lists, when every list answered; a torrent that was in the
+account before has no row, so it's never removed. `lib/preloadPick.ts` mirrors the
 player's ranking and search words: change `rankReleasesForPlayback` or
 `premiumQueryTitle` and `src/lib/preloadPick.test.ts` fails until both agree.
 

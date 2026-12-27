@@ -10,7 +10,7 @@
  */
 
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
-import type { PremiumReason } from './api'
+import type { AccessReason } from './premiumAccess'
 import type { DebridRelease } from './debridApi'
 import type { PremiumReleaseSource } from './premiumSearch'
 
@@ -259,7 +259,7 @@ export function focusRace(season: F1Season, now = Date.now()): F1Race | null {
  * What the archive says when Premium won't play for this viewer: why, and
  * that downloads (magnet links, open to everyone) still work. Empty when it will.
  */
-export function f1PremiumNote(reason: PremiumReason): string {
+export function f1PremiumNote(reason: AccessReason): string {
   switch (reason) {
     case 'granted':
       return ''
@@ -277,6 +277,10 @@ export function f1PremiumNote(reason: PremiumReason): string {
       return 'This account is suspended. Downloads still work.'
     case 'update-required':
       return 'Update the app to keep watching with Premium. Downloads still work.'
+    case 'sign-in-over':
+      return 'Your sign-in has ended: sign in again to watch with Premium. Downloads still work.'
+    case 'check-failed':
+      return 'We couldn’t check your Premium access just now, and will keep trying. Downloads still work.'
   }
 }
 

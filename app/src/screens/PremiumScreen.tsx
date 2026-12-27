@@ -27,6 +27,8 @@ const NOTICE: Record<string, string> = {
   'paused-for-all': 'Premium is paused for everyone at the moment.',
   suspended: 'This account is suspended.',
   'update-required': 'This version of the app is too old for Premium — update it from My Space → About.',
+  'sign-in-over': 'Your sign-in has ended. Sign in again to get Premium back.',
+  'check-failed': 'StreamVault’s server didn’t answer, so we couldn’t check your access. We’ll keep trying.',
 }
 
 /**
@@ -37,6 +39,7 @@ const NOTICE: Record<string, string> = {
 export function PremiumScreen() {
   const navigate = useNavigate()
   const access = usePremiumAccess()
+  const { signIn } = useAppAuth()
   const blocked = !!NOTICE[access.reason]
 
   return (
@@ -77,8 +80,16 @@ export function PremiumScreen() {
               label="Premium isn’t available"
               detail={NOTICE[access.reason]}
             />
+            {access.reason === 'check-failed' && <ListRow onClick={access.retry} label="Try Again" tint />}
           </ListSection>
         )
+      )}
+
+      {/* Also while Premium is free for everyone: the list and the place in each film need the account */}
+      {access.signInOver && (
+        <ListSection footer="Your list and your place in each film come back with it.">
+          <ListRow onClick={() => void signIn({ returnTo: '/premium' })} label="Sign In Again" tint />
+        </ListSection>
       )}
 
       <ListSection header="What you get">

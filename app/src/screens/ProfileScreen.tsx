@@ -32,6 +32,8 @@ const PREMIUM_LABEL: Record<string, string> = {
   suspended: 'Account suspended',
   'app-only': 'Active',
   'update-required': 'Update the app to use it',
+  'sign-in-over': 'Sign in again to use it',
+  'check-failed': 'Couldn’t check just now',
 }
 
 export function ProfileScreen() {
@@ -77,9 +79,16 @@ export function ProfileScreen() {
                     </div>
                   </div>
                 </div>
-                <Button variant="gray" size="sm" onClick={() => void signOut()} className="self-start sm:self-center">
-                  <LogOut /> Sign out
-                </Button>
+                <div className="flex gap-2.5 self-start sm:self-center">
+                  {access.signInOver && (
+                    <Button size="sm" onClick={() => void signIn()}>
+                      Sign In Again
+                    </Button>
+                  )}
+                  <Button variant="gray" size="sm" onClick={() => void signOut()}>
+                    <LogOut /> Sign out
+                  </Button>
+                </div>
               </>
             ) : (
               <>

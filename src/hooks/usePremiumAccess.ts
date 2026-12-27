@@ -1,33 +1,23 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth0 } from '@auth0/auth0-react'
-import { fetchMyAccess, type PremiumReason } from '@/lib/api'
 import { useIsAdmin } from './useIsAdmin'
 import { isRunningInApp, usePremiumPromo } from '@/lib/premiumPromo'
+import { askAccess, premiumState, type AccessAnswer, type PremiumState } from '@/lib/premiumAccess'
 
-export interface PremiumAccessState {
-  /** May play ⚡ Premium. */
-  premium: boolean
-  reason: PremiumReason
-  admin: boolean
-  /** The admin suspended this account. */
-  suspended: boolean
-  /**
-   * The Premium file may be saved (offline download, Download, open in VLC):
-   * the admin always; an account only when it may play Premium and the admin
-   * allowed its downloads in the dashboard. Off by default — approved
-   * accounts stream only. Magnet-link downloads aren't affected.
-   */
-  downloads: boolean
-  /** Still asking the backend. */
-  loading: boolean
+export interface PremiumAccessState extends PremiumState {
   /**
    * When Premium is free for everyone (the admin's free period), the time it
    * ends — whether or not this viewer would have Premium anyway. Null otherwise.
    */
   freeUntil: string | null
+  /** Ask again now, after a check that failed. */
+  retry: () => void
 }
 
 export const MY_ACCESS_QUERY_KEY = 'me-access'
+
+/** A check that failed is made again this often, until it gets through. */
+const ASK_AGAIN_MS = 20_000
 
 /**
  * Whether this viewer may use ⚡ Premium: the admin always, a signed-in
@@ -37,43 +27,30 @@ export const MY_ACCESS_QUERY_KEY = 'me-access'
  */
 export function usePremiumAccess(): PremiumAccessState {
   const admin = useIsAdmin()
+  const queryClient = useQueryClient()
   const { isAuthenticated, getAccessTokenSilently, user } = useAuth0()
   const { promo, running: promoRunning, loading: promoLoading } = usePremiumPromo()
-  const freeUntil = promoRunning ? (promo?.endsAt ?? null) : null
-  const { data, isLoading } = useQuery({
-    queryKey: [MY_ACCESS_QUERY_KEY, user?.sub, promoRunning],
-    queryFn: async () => fetchMyAccess(await getAccessTokenSilently()),
+  const queryKey = [MY_ACCESS_QUERY_KEY, user?.sub, promoRunning]
+  const { data, refetch } = useQuery({
+    queryKey,
+    queryFn: async (): Promise<AccessAnswer> => {
+      const answer = await askAccess((options) => getAccessTokenSilently(options))
+      if (answer.access) return answer
+      // No answer this time: what was known stands, so a film isn't stopped by it — unless the backend just refused it
+      const before = queryClient.getQueryState<AccessAnswer>(queryKey)
+      return before?.isInvalidated ? answer : { ...answer, access: before?.data?.access }
+    },
     enabled: isAuthenticated && !admin,
-    staleTime: 60_000,
-    retry: 1,
+    staleTime: (query) => (query.state.data?.problem ? 0 : 60_000),
+    refetchInterval: (query) => (query.state.data?.problem === 'check-failed' ? ASK_AGAIN_MS : false),
+    retry: false,
+    // Without a connection it answers "check-failed" rather than wait, still asking, for one
+    networkMode: 'always',
   })
 
-  if (admin) return { premium: true, reason: 'granted', admin: true, suspended: false, downloads: true, loading: false, freeUntil }
-  if (!isAuthenticated) {
-    // Free for everyone: a guest in the app plays too (streaming only)
-    if (promoRunning && isRunningInApp()) {
-      return { premium: true, reason: 'granted', admin: false, suspended: false, downloads: false, loading: false, freeUntil }
-    }
-    return {
-      premium: false,
-      reason: 'sign-in-required',
-      admin: false,
-      suspended: false,
-      downloads: false,
-      loading: promoLoading && isRunningInApp(),
-      freeUntil,
-    }
-  }
-  if (!data) {
-    return { premium: false, reason: 'not-approved', admin: false, suspended: false, downloads: false, loading: isLoading, freeUntil }
-  }
   return {
-    premium: data.premium,
-    reason: data.premiumReason,
-    admin: false,
-    suspended: data.suspended,
-    downloads: data.premium && data.debridDownloads === true,
-    loading: false,
-    freeUntil,
+    ...premiumState({ admin, signedIn: isAuthenticated, answer: data, promoRunning, promoLoading, inApp: isRunningInApp() }),
+    freeUntil: promoRunning ? (promo?.endsAt ?? null) : null,
+    retry: () => void refetch(),
   }
 }

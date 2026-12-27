@@ -139,6 +139,11 @@ export function F1RaceScreen() {
                         Ask for Premium
                       </Link>
                     )}
+                    {access.reason === 'sign-in-over' && (
+                      <Link to="/premium" className="font-semibold text-tint">
+                        Sign in again
+                      </Link>
+                    )}
                   </span>
                 </div>
               )}

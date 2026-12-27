@@ -1055,10 +1055,18 @@ export interface MyAccess {
   debridDownloads?: boolean
 }
 
+/** GET /me/access wasn't answered; 401: the account's token was refused. */
+export class AccessCheckError extends Error {
+  constructor(readonly status: number) {
+    super(`Access check failed (${status})`)
+    this.name = 'AccessCheckError'
+  }
+}
+
 /** What the signed-in account may use, as the admin set it. */
 export async function fetchMyAccess(token: string): Promise<MyAccess> {
   const res = await fetch(`${API_BASE}/me/access`, { headers: { Authorization: `Bearer ${token}` } })
-  if (!res.ok) throw new Error(`Access check failed (${res.status})`)
+  if (!res.ok) throw new AccessCheckError(res.status)
   return res.json()
 }
 

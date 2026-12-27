@@ -8,6 +8,7 @@ import { DownloadSheet, type DownloadTarget } from '@/components/downloads/Downl
 import { PageChrome } from '@/components/layout/PageChrome'
 import { ResultsToggle, WinnerLine, f1Gutter } from '@/components/f1/F1Parts'
 import { usePremiumAccess } from '@/hooks/usePremiumAccess'
+import { useSignInAgain } from '@/hooks/useSignInAgain'
 import { useF1ShowResults } from '@/hooks/useF1ShowResults'
 import { useF1HeadStart } from '@/hooks/useF1HeadStart'
 import { parseTorrentQuality } from '@/lib/debridApi'
@@ -45,6 +46,7 @@ const F1Race = () => {
   const round = Number(params.round)
   const queryClient = useQueryClient()
   const access = usePremiumAccess()
+  const signInAgain = useSignInAgain()
   const [showResults, setShowResults] = useF1ShowResults()
   const [download, setDownload] = useState<DownloadTarget | null>(null)
 
@@ -157,6 +159,14 @@ const F1Race = () => {
                           <Link to="/login" className="font-medium text-primary hover:underline">
                             Sign in
                           </Link>
+                        </>
+                      )}
+                      {access.reason === 'sign-in-over' && (
+                        <>
+                          {' '}
+                          <button onClick={signInAgain} className="font-medium text-primary hover:underline">
+                            Sign in again
+                          </button>
                         </>
                       )}
                     </span>

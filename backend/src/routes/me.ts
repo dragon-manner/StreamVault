@@ -15,11 +15,12 @@ import { getUserId } from '../utils/auth'
 import { ensureUser } from '../lib/ensureUser'
 import { supabaseAdmin } from '../lib/supabase'
 import { logger } from '../lib/logger'
-import { debridDownloadsAllowed, decidePremium, getUserAccess, isMissingSchema, isPremiumPausedForAll } from '../lib/userAccess'
+import { couldNotTell, debridDownloadsAllowed, decidePremium, getUserAccess, isMissingSchema, isPremiumPausedForAll } from '../lib/userAccess'
 import { strictRateLimiter } from '../cybersecurity/rateLimiter'
 import { bearerToken, fillMissingProfile } from '../lib/accountProfile'
 import { isAppRequest, isOutdatedApp } from '../lib/clientKind'
 import { getPremiumPromo } from '../lib/premiumPromo'
+import { CHECK_FAILED } from '../middleware/premiumAccess'
 
 const router = Router()
 
@@ -40,6 +41,7 @@ router.get('/access', requireUserAllowSuspended, async (req: Request, res: Respo
     fromApp: isAppRequest(req),
     outdatedApp: isOutdatedApp(req),
   })
+  if (couldNotTell(premium, access)) return res.status(503).json(CHECK_FAILED)
   // Asked at every app/site start: the moment to fill in who an account is, if we don't know (not waited for)
   void fillMissingProfile(userId, bearerToken(req.headers.authorization))
   res.set('Cache-Control', 'private, no-store')
