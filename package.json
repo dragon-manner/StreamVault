@@ -62,7 +62,7 @@
     "@ghostery/adblocker-playwright": "^2.20.3",
     "@playwright/test": "^1.66.0",
     "@tailwindcss/typography": "^0.5.20",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
