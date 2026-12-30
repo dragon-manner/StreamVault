@@ -802,8 +802,8 @@ function fetchMediaAnswers(streamingId: string): Promise<{ infos: DebridMediaInf
               return null
             })
         const answer = { infos, links }
-        // A failed lookup isn't remembered: the next start asks again.
-        if (infos) mediaAnswers.set(streamingId, answer)
+        // A failed lookup isn't remembered, nor half of one: the next start asks again.
+        if (infos && (hasModelUrl || links)) mediaAnswers.set(streamingId, answer)
         return answer
       })
       .finally(() => mediaInFlight.delete(streamingId))
