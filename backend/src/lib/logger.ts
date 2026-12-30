@@ -24,6 +24,17 @@ class Logger {
     this.isDevelopment = process.env.NODE_ENV !== 'production'
   }
 
+  /** When each message given to warnSometimes was last written. */
+  private lastWarned = new Map<string, number>()
+
+  /** A warning every viewer's request would repeat while something is down: written once a minute. */
+  warnSometimes(message: string, context?: LogContext) {
+    const now = Date.now()
+    if (now - (this.lastWarned.get(message) ?? -Infinity) < 60_000) return
+    this.lastWarned.set(message, now)
+    this.log('warn', message, context)
+  }
+
   private log(level: LogLevel, message: string, context?: LogContext) {
     const timestamp = new Date().toISOString()
 

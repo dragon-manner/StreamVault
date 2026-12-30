@@ -69,6 +69,19 @@ describe('preparePlayback — the second start of a file', () => {
     expect(calls).toEqual([])
   })
 
+  it('asks again when only half of the media info came', async () => {
+    const baseFetch = globalThis.fetch
+    let refuse = true
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+      refuse && String(input instanceof Request ? input.url : input).includes('/streaming/transcode/')
+        ? json({ error: 'unavailable_file', error_code: 24 }, 404)
+        : baseFetch(input, init)) as typeof fetch
+
+    expect(await preparePlayback({ hash: HASH })).toMatchObject({ status: 'ready', media: { videoCodec: 'h264' }, hls: null })
+    refuse = false
+    expect(await preparePlayback({ hash: HASH })).toMatchObject({ status: 'ready', hls: 'https://stream.real-debrid.com/t/x/original.m3u8' })
+  })
+
   it('skips /streaming/transcode when mediaInfos already supplies modelUrl and audio', async () => {
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)

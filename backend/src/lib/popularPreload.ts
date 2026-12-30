@@ -12,8 +12,9 @@
  *   1. the search of every one of them (FILMS) is kept in the cache, asked
  *      again before it runs out;
  *   2. the releases the app would play first (lib/preloadPick) of the most
- *      popular (HELD_FILMS) wait in the Real-Debrid account, so Play only
- *      asks for the link.
+ *      popular (HELD_FILMS) wait in the Real-Debrid account, and then their
+ *      links too, a few a minute: Play asks Real-Debrid nothing, and starts
+ *      even while it refuses new links (lib/debridLinks).
  *
  * It asks slowly, one film at a time, and stops at the first sign that
  * Real-Debrid has had enough: viewers come first. Nothing is downloaded: a
@@ -23,19 +24,22 @@
  * in AppSetting, 'premium-preload:<torrent id>': no migration, and several
  * servers can't overwrite each other's) and removed once its film has been off
  * the lists for a few days, so the account doesn't fill up. Only what is written
- * down is ever removed: a torrent that was there already is not.
+ * down is ever removed: a torrent that was there already is not. While the
+ * record can't be read nothing is added, but what viewers have already brought
+ * into the account is still held ready.
  *
  * Runs in production; PREMIUM_PRELOAD=off turns it off, =on runs it anywhere.
  */
 
 import * as cache from '../services/cache'
-import { accountErrorMessage, deleteTorrent, holdRelease, isThrottled, searchMediaReleases, DebridError, type DebridRelease } from './debrid'
+import { accountErrorMessage, deleteTorrent, holdRelease, isThrottled, preparePlayback, searchMediaReleases, DebridError, type DebridRelease } from './debrid'
+import { LinkNotAhead } from './debridLinks'
 import { getNetflixTop10 } from './netflixTop10'
 import { PLAYER_SEARCH_LIMIT, preloadCandidates, premiumQueryTitle } from './preloadPick'
 import { supabaseAdmin } from './supabase'
 import { logger } from './logger'
 
-/** Films whose search is kept ready. Each is ~105 KB in the cache. */
+/** Films whose search is kept ready. */
 export const FILMS = 40
 /** Of those, how many wait on Real-Debrid too: a release for each kind of device, most often one or two. */
 export const HELD_FILMS = 20
@@ -44,10 +48,12 @@ const START_AFTER_MS = 20_000
 const EVERY_MS = 2 * 60 * 60_000
 /** A search is asked again once this old: a little under EVERY_MS, so each round renews the last one's. */
 const SEARCH_FRESH_S = 110 * 60
-/** Kept for two rounds, so one that fails leaves no gap. */
-const SEARCH_KEPT_S = 4 * 60 * 60
 /** Between films, so the indexers and Real-Debrid see a trickle. */
 const PAUSE_MS = 1500
+/** Between links, and before one is tried again: viewers' own come first. */
+const LINK_PAUSE_MS = 15_000
+/** Tries at getting links in one round: up to 25 minutes of it. */
+const LINK_TRIES = 100
 /** A film off the lists this long gives its torrents back. */
 const KEEP_UNLISTED_MS = 3 * 24 * 60 * 60_000
 
@@ -152,6 +158,8 @@ export interface PreloadDeps {
   films: (fetchTmdb: FetchTmdb) => Promise<FilmLists>
   search: typeof searchMediaReleases
   hold: typeof holdRelease
+  /** Gets a held release's link. LinkNotAhead when there's no room for that now. */
+  link: (release: DebridRelease) => Promise<void>
   remove: (torrentId: string) => Promise<void>
   /** The torrents written down, or null when they can't be read. */
   load: () => Promise<HeldTorrent[] | null>
@@ -160,7 +168,7 @@ export interface PreloadDeps {
   forget: (torrentId: string) => Promise<void>
   /** Added, but neither written down nor taken out again (both failed): kept here for the next round to write. */
   unwritten: Map<string, HeldTorrent>
-  pause: () => Promise<void>
+  pause: (ms: number) => Promise<void>
   stopped: () => boolean
 }
 
@@ -209,10 +217,14 @@ export interface PreloadSummary {
   films: number
   searched: number
   held: number
+  /** Of those held, how many have their link waiting too. */
+  linked: number
   added: number
   removed: number
   /** Why Real-Debrid was left alone for the rest of the round, if it was. */
   stoppedBy?: string
+  /** The record couldn't be read, so nothing was added. */
+  noRecord?: true
   /** A list didn't answer, so nothing was removed. */
   listsMissing?: true
 }
@@ -222,13 +234,13 @@ const NO_RECORD = 'the record is unavailable'
 /** One round: every popular film searched, the first ones held on Real-Debrid, the forgotten ones given back. */
 export async function preloadPopularFilms(deps: PreloadDeps): Promise<PreloadSummary> {
   const { ids, complete } = await deps.films(deps.fetchTmdb)
-  const summary: PreloadSummary = { films: ids.length, searched: 0, held: 0, added: 0, removed: 0 }
+  const summary: PreloadSummary = { films: ids.length, searched: 0, held: 0, linked: 0, added: 0, removed: 0 }
   if (!complete) summary.listsMissing = true
 
   const listed = new Set(ids)
-  // Without its record it couldn't tell later what it added: then it only searches
+  // Without its record it couldn't tell later what it added: then it adds nothing
   const before = await deps.load()
-  if (!before) summary.stoppedBy = NO_RECORD
+  if (!before) summary.noRecord = true
   else {
     const now = new Date().toISOString()
     // Each torrent once: a write that seemed to fail may have been made
@@ -237,6 +249,7 @@ export async function preloadPopularFilms(deps: PreloadDeps): Promise<PreloadSum
     if (wanted.size > 0 && (await deps.save([...wanted.values()]))) deps.unwritten.clear()
   }
 
+  const waiting: DebridRelease[] = []
   for (const [index, id] of ids.entries()) {
     if (deps.stopped()) return summary
     try {
@@ -245,16 +258,34 @@ export async function preloadPopularFilms(deps: PreloadDeps): Promise<PreloadSum
       const releases = await searchFilm(film, film.imdb_id, deps, summary)
       if (index < HELD_FILMS && !summary.stoppedBy) {
         const runtimeS = film.runtime ? film.runtime * 60 : undefined
-        await holdFirst(id, preloadCandidates(releases, { ...filmAudio(film), runtimeS }), deps, summary)
+        waiting.push(...(await holdFirst(id, preloadCandidates(releases, { ...filmAudio(film), runtimeS }), deps, summary)))
       }
     } catch (err: unknown) {
       logger.warn('Premium preload: a film was passed over', { id, error: errorText(err) })
     }
-    await deps.pause()
+    await deps.pause(PAUSE_MS)
   }
 
   if (before && complete) await giveBack(forgotten(before, listed, Date.now()), deps, summary)
+  await getLinks(waiting, deps, summary)
   return summary
+}
+
+/** The held releases' links, most popular film first, as there's room for them. */
+async function getLinks(releases: DebridRelease[], deps: PreloadDeps, summary: PreloadSummary): Promise<void> {
+  const left = [...releases]
+  for (let tries = 0; left.length > 0 && tries < LINK_TRIES; tries++) {
+    if (deps.stopped() || summary.stoppedBy) return
+    try {
+      await deps.link(left[0])
+      left.shift()
+      summary.linked++
+    } catch (err: unknown) {
+      // No room, or refused for now: the same one again later. Anything else is about this file
+      if (!(err instanceof LinkNotAhead) && !isThrottled(err)) left.shift()
+    }
+    if (left.length > 0) await deps.pause(LINK_PAUSE_MS)
+  }
 }
 
 /** Remove these from the account. Each is forgotten only once it's gone, so whatever is left is tried again next round. */
@@ -285,7 +316,7 @@ async function searchFilm(film: FilmDetails, imdbId: string, deps: PreloadDeps, 
     mediaType: 'movie',
     limit: PLAYER_SEARCH_LIMIT,
     ...filmAudio(film),
-    ...(fresh ? {} : { renewForS: SEARCH_KEPT_S }),
+    ...(fresh ? {} : { renew: true }),
   })
   if (!fresh && releases.length > 0) {
     await cache.debrid.set(stamp, true, SEARCH_FRESH_S)
@@ -299,16 +330,18 @@ function isDebridTrouble(err: unknown): boolean {
   return !(err instanceof DebridError) || err.status >= 500 || isThrottled(err) || accountErrorMessage(err) !== null
 }
 
-/** From each order, the first release Real-Debrid has, held and written down. At the first sign of trouble it sets `stoppedBy`. */
-async function holdFirst(film: number, orders: DebridRelease[][], deps: PreloadDeps, summary: PreloadSummary): Promise<void> {
-  const held = new Set<string>()
+/** From each order, the first release Real-Debrid has, held and written down: which those are. At the first sign of trouble it sets `stoppedBy`. */
+async function holdFirst(film: number, orders: DebridRelease[][], deps: PreloadDeps, summary: PreloadSummary): Promise<DebridRelease[]> {
+  const holding: DebridRelease[] = []
+  /** Held, or known not to be there: the next order that starts with it is done too. */
+  const settled = new Set<string>()
   const passedOver = new Set<string>()
   for (const order of orders) {
     for (const release of order) {
       const hash = release.info_hash.toLowerCase()
-      if (held.has(hash)) break
+      if (settled.has(hash)) break
       if (passedOver.has(hash)) continue
-      if (deps.stopped()) return
+      if (deps.stopped()) return holding
       try {
         const result = await deps.hold(
           { hash, name: release.name },
@@ -326,26 +359,36 @@ async function holdFirst(film: number, orders: DebridRelease[][], deps: PreloadD
               await deps.forget(id)
               summary.added--
             },
-          }
+          },
+          { onlyExisting: summary.noRecord }
         )
+        // The one the app would play first isn't there: a lesser one held is no use
+        if (result.status === 'absent') {
+          settled.add(hash)
+          break
+        }
         if (result.status === 'held') {
-          held.add(hash)
+          settled.add(hash)
+          holding.push(release)
           summary.held++
           break
         }
       } catch (err: unknown) {
         if (isDebridTrouble(err)) {
           summary.stoppedBy = errorText(err)
-          return
+          return holding
         }
       }
       passedOver.add(hash)
     }
   }
+  return holding
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined
 let stopped = false
+/** Ends the pause the round is in, if it's in one. */
+let wake: (() => void) | undefined
 /** The round going on, if any. */
 let round: Promise<void> = Promise.resolve()
 
@@ -365,9 +408,24 @@ export function startPopularPreload(fetchTmdb: FetchTmdb): void {
     films: popularFilms,
     search: searchMediaReleases,
     hold: holdRelease,
+    link: async (release) => {
+      await preparePlayback({
+        hash: release.info_hash,
+        name: release.name,
+        fileName: release.file_name,
+        fileIdx: release.file_idx,
+        instantOnly: true,
+        mediaWaitMs: 0,
+        ahead: true,
+      })
+    },
     remove: deleteTorrent,
     unwritten: new Map(),
-    pause: () => new Promise((resolve) => setTimeout(resolve, PAUSE_MS)),
+    pause: (ms) =>
+      new Promise((resolve) => {
+        wake = resolve
+        setTimeout(resolve, ms).unref?.()
+      }),
     stopped: () => stopped,
   }
   const run = async () => {
@@ -391,5 +449,6 @@ export function startPopularPreload(fetchTmdb: FetchTmdb): void {
 export function stopPopularPreload(): Promise<void> {
   stopped = true
   clearTimeout(timer)
+  wake?.()
   return round
 }

@@ -121,7 +121,7 @@ export async function getUserAccess(userId: string): Promise<UserAccess> {
       warnMissingSchemaOnce()
       return NO_ACCESS
     }
-    logger.warn('User access lookup failed', { error: error.message })
+    logger.warnSometimes('User access lookup failed', { error: error.message })
     // An approved account isn't unapproved by a database that didn't answer
     return hit?.value ?? { ...NO_ACCESS, unknown: true }
   }
@@ -155,7 +155,7 @@ export async function isPremiumPausedForAll(): Promise<boolean> {
   const { data, error } = await supabaseAdmin.from('AppSetting').select('value').eq('key', 'premium').maybeSingle()
   if (error) {
     if (isMissingSchema(error)) warnMissingSchemaOnce()
-    else logger.warn('Premium setting lookup failed', { error: error.message })
+    else logger.warnSometimes('Premium setting lookup failed', { error: error.message })
     return premiumSetting?.pausedForAll ?? false
   }
   const pausedForAll = (data as { value?: { pausedForAll?: unknown } } | null)?.value?.pausedForAll === true
@@ -214,7 +214,7 @@ export async function getDownloadsAllowedFor(): Promise<ReadonlySet<string>> {
   const { allowedFor, error } = await readDownloadsSetting()
   if (error) {
     if (isMissingSchema(error)) warnMissingSchemaOnce()
-    else logger.warn('Download setting lookup failed', { error: error.message })
+    else logger.warnSometimes('Download setting lookup failed', { error: error.message })
     return allowedFor
   }
   downloadsSetting = { at: Date.now(), allowedFor }
@@ -260,7 +260,7 @@ export function touchUser(userId: string): void {
     .update({ lastSeenAt: new Date(now).toISOString() })
     .eq('id', userId)
     .then(({ error }) => {
-      if (error && !isMissingSchema(error)) logger.warn('Could not record last seen', { error: error.message })
+      if (error && !isMissingSchema(error)) logger.warnSometimes('Could not record last seen', { error: error.message })
     })
 }
 

@@ -90,7 +90,7 @@ export async function getPremiumPromo(): Promise<PremiumPromo> {
   if (cached && Date.now() - cached.at < TTL_MS) return promoFromSetting(cached.value)
   const { value, error } = await readSetting()
   if (error) {
-    logger.warn('Premium promo lookup failed', { error: error.message })
+    logger.warnSometimes('Premium promo lookup failed', { error: error.message })
     // What was read last still stands (its end is checked against the clock)
     return promoFromSetting(cached ? cached.value : LAST_KNOWN)
   }
