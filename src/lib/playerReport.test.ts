@@ -86,6 +86,16 @@ describe('beamcube player messages and commands', () => {
     for (const nothing of [null, undefined, 'x', {}, { type: 'other' }]) expect(playbackWatcher()(nothing)).toBe(false)
   })
 
+  test('Sol’s history isn’t playing, nor is its "play": its time has to be past 0', () => {
+    const started = playbackWatcher('vidy')
+    const told = (event: string, at: object) => started({ type: 'PLAYER_EVENT', data: { event, duration: 8886, id: '27205', season: 1, episode: 1, ...at } })
+    expect(started({ type: 'MEDIA_DATA', data: '{}' })).toBe(false)
+    expect(started({ type: 'MEDIA_DATA', data: '{"movie-27205":{"progress":{"duration":148,"watched":0}}}' })).toBe(false)
+    expect(told('play', { timestamp: 0, progress: 0 })).toBe(false)
+    expect(told('timeupdate', { currentTime: 0 })).toBe(false)
+    expect(told('timeupdate', { currentTime: 0.19 })).toBe(true)
+  })
+
   test('reads playback position from beamcube events matching the current episode', () => {
     expect(readPlayerPosition({ player: 'beamcube', event: 'time', time: 90, duration: 7200 }, film)).toEqual({ position: 90, duration: 7200 })
     expect(readPlayerPosition({ player: 'beamcube', event: 'pause', season: 2, episode: 3, time: 120, duration: 2800 }, episode)).toEqual({ position: 120, duration: 2800 })

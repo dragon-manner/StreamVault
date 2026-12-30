@@ -1,5 +1,5 @@
 /**
- * ⚡ Premium (Real-Debrid) — the last server in the list (Altair, Beamcube's
+ * ⚡ Premium (Real-Debrid) — the last server in the list (Sol, Vidy's
  * player, is the default) and admin-only: these tests hold an admin session and pick
  * it, as the admin would. What everyone else sees — the lock, the notice,
  * the admin sign-in — is e2e/tests/premium-admin.e2e.ts.
@@ -13,29 +13,29 @@ import { CONVERTED_STREAM_URL, MOVIE, SAMPLE_VIDEO_URL, SHOW, convertedPlayback,
 test.use({ admin: true })
 
 test.describe('Server list', () => {
-  test('Altair is the server selected by default for movies and shows', async ({ watch }) => {
+  test('Sol is the server selected by default for movies and shows', async ({ watch }) => {
     await watch.goto(MOVIE)
-    await expect(watch.serverPicker).toContainText('Altair')
+    await expect(watch.serverPicker).toContainText('Sol')
 
     await watch.goto(SHOW)
-    await expect(watch.serverPicker).toContainText('Altair')
+    await expect(watch.serverPicker).toContainText('Sol')
   })
 
-  test('lists Altair (4K) first, then Sirius and the rest, and Premium last', async ({ page, watch }) => {
+  test('lists Sol (4K) first, then Sirius and the rest, and Premium last', async ({ page, watch }) => {
     await watch.goto(MOVIE)
     await watch.serverPicker.click()
 
     const options = page.getByRole('option')
-    await expect(options.first()).toHaveText(/^Altair\s*4K$/)
+    await expect(options.first()).toHaveText(/^Sol\s*4K$/)
     await expect(options.nth(1)).toHaveText(/^Sirius\s*HD$/)
     await expect(options.last()).toHaveText(/^Premium\s*4K\/1080p/)
   })
 
-  test('Altair plays in an embed, from embed.beamcube.top', async ({ watch }) => {
+  test('Sol plays in an embed, from www.vidy.st', async ({ watch }) => {
     await watch.goto(MOVIE)
     await watch.play()
 
-    await expect(watch.embed).toHaveAttribute('src', new RegExp(`^https://embed\\.beamcube\\.top/embed/movie/${MOVIE.id}\\?`))
+    await expect(watch.embed).toHaveAttribute('src', new RegExp(`^https://www\\.vidy\\.st/movie/${MOVIE.id}\\?`))
     await expect(watch.embedFrame.getByText(EMBED_STUB_TEXT)).toBeVisible()
     await expect(watch.premiumVideo).toHaveCount(0)
   })
@@ -279,7 +279,7 @@ test.describe('Premium server', () => {
 
     await expect(page.getByText('No Premium stream available')).toBeVisible()
     await page.getByRole('button', { name: 'Switch server' }).first().click()
-    await page.getByRole('option', { name: /^Altair/ }).click()
+    await page.getByRole('option', { name: /^Sol/ }).click()
 
     await expect(watch.embed).toBeVisible()
     await expect(watch.embedFrame.getByText(EMBED_STUB_TEXT)).toBeVisible()
@@ -288,7 +288,7 @@ test.describe('Premium server', () => {
 
   test('a viewer can still pick an embed server up front', async ({ watch }) => {
     await watch.goto(MOVIE)
-    await watch.chooseServer(/^Sol/)
+    await watch.chooseServer(/^Sirius/)
     await watch.play()
 
     await expect(watch.embedFrame.getByText(EMBED_STUB_TEXT)).toBeVisible()

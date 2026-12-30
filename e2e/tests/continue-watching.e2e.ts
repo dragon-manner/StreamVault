@@ -19,14 +19,14 @@ const MINUTE = 60
  * It says "Playing" once it has told the page a few times: seen, the page knows.
  */
 async function playerAt(browser: Browser, position: number, duration: number) {
-  await browser.route(/^https:\/\/embed\.beamcube\.top\//, (route) =>
+  await browser.route(/^https:\/\/www\.vidy\.st\//, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'text/html',
       body: `<!doctype html><p></p><script>
         let told = 0
         setInterval(() => {
-          parent.postMessage({ player: 'beamcube', event: 'time', time: ${position}, duration: ${duration} }, '*')
+          parent.postMessage(JSON.stringify({ type: 'PLAYER_EVENT', data: { event: 'timeupdate', currentTime: ${position}, duration: ${duration} } }), '*')
           if (++told === 3) document.querySelector('p').textContent = 'Playing'
         }, 50)
       </script>`,
@@ -117,7 +117,7 @@ signedInTest('another server goes on from there, and the place is never put down
   await expect(playing(browser)).toBeVisible()
   await screen.getByRole('combobox', 'Server').tap()
   await screen.getByRole('option', /^Canopus/).tap()
-  await expect.poll(kept).toMatchObject({ tmdbId: MOVIE.id, progress: 0.5, server: 'beamcube' })
+  await expect.poll(kept).toMatchObject({ tmdbId: MOVIE.id, progress: 0.5, server: 'vidy' })
 
   // This one's player says nothing: a minute with it open counts from where the last one was
   await browser.evaluate(() => {
