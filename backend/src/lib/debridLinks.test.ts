@@ -34,6 +34,9 @@ let refusedLinks: Set<string>
 let history: DebridDownload[]
 let desk: LinkDesk
 
+/** As quick as a test: the pace only holds back where a test says so. */
+const TIMING = { probeEveryMs: 20, aheadQuietMs: 60, aheadPerMinute: 3, perMinute: 600_000, burst: 1000 }
+
 beforeEach(() => {
   asked = []
   refusing = false
@@ -48,8 +51,9 @@ beforeEach(() => {
     },
     downloads: async () => history,
     isBusy: (err) => err === BUSY,
+    busy: () => BUSY,
   })
-  desk.reset({ probeEveryMs: 20, aheadQuietMs: 60, aheadPerMinute: 3 })
+  desk.reset(TIMING)
 })
 
 describe('a link already made', () => {
@@ -82,7 +86,7 @@ describe('a link already made', () => {
   })
 
   it('survives a restart: the account lists the links it made', async () => {
-    history = [row(link(1), HOUR), row(link(2), 20 * HOUR)]
+    history = [row(link(1), HOUR), row(link(2), 30 * HOUR)]
     desk.prime()
     await sleep(5)
     expect((await desk.get(link(1))).id).toStartWith('old-')
@@ -149,7 +153,7 @@ describe('while Real-Debrid refuses new links', () => {
 })
 
 it('a link that doesn’t exist any more fails at once', async () => {
-  const broken = createLinkDesk({ unrestrict: async () => Promise.reject(GONE), downloads: async () => [], isBusy: (err) => err === BUSY })
+  const broken = createLinkDesk({ unrestrict: async () => Promise.reject(GONE), downloads: async () => [], isBusy: (err) => err === BUSY, busy: () => BUSY })
   expect(await broken.get(link(1), { patienceMs: 1000 }).catch((e: unknown) => e)).toBe(GONE)
 })
 
@@ -174,5 +178,55 @@ describe('a link ahead of Play', () => {
     await sleep(65)
     await desk.get(link(3), { patienceMs: 100 })
     expect((await desk.get(link(2), { ahead: true })).link).toBe(link(2))
+  })
+})
+
+describe('the pace of new links', () => {
+  it('a few at once, then evenly', async () => {
+    desk.reset({ ...TIMING, perMinute: 1200, burst: 2 })
+    const startedAt = Date.now()
+    const at = await Promise.all([1, 2, 3, 4, 5].map((n) => desk.get(link(n), { patienceMs: 2000 }).then(() => Date.now() - startedAt)))
+    expect(at[1]).toBeLessThan(40)
+    // Three more, 50 ms apart
+    expect(at[4]).toBeGreaterThan(130)
+  })
+
+  it('those still waiting for their turn when Real-Debrid refuses go into the line, not after the refusal', async () => {
+    desk.reset({ ...TIMING, perMinute: 1200, burst: 1 })
+    refusing = true
+    const crowd = [1, 2, 3, 4, 5, 6].map((n) => desk.get(link(n), { patienceMs: 5000 }))
+    await sleep(200)
+    // The one refused, and the calls that see whether it's over
+    expect(asked.length).toBeLessThanOrEqual(5)
+    refusing = false
+    expect((await Promise.all(crowd)).map((r) => r.link)).toEqual([1, 2, 3, 4, 5, 6].map(link))
+  })
+
+  it('nobody waits longer than they said, though the link is still made for the next', async () => {
+    desk.reset({ ...TIMING, perMinute: 600, burst: 1 })
+    await desk.get(link(1))
+    expect(await desk.get(link(2), { patienceMs: 20 }).catch((err: unknown) => err)).toBe(BUSY)
+    await sleep(120)
+    asked = []
+    expect((await desk.get(link(2))).link).toBe(link(2))
+    expect(asked).toEqual([])
+  })
+
+  it('is less after a refusal, and creeps up again', async () => {
+    desk.reset({ ...TIMING, perMinute: 1200, burst: 1 })
+    /** How long five links take: 50 ms apart at 1,200 a minute, ~83 at 0.6 of it. */
+    const five = async (from: number) => {
+      const startedAt = Date.now()
+      await Promise.all([0, 1, 2, 3, 4].map((n) => desk.get(link(from + n), { patienceMs: 5000 })))
+      return Date.now() - startedAt
+    }
+    const usual = await five(10)
+    refusing = true
+    const waited = desk.get(link(1), { patienceMs: 5000 })
+    await sleep(60)
+    refusing = false
+    await waited
+    await sleep(100)
+    expect(await five(20)).toBeGreaterThan(usual * 1.3)
   })
 })

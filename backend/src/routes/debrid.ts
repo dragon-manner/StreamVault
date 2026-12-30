@@ -104,9 +104,13 @@ function upstreamStatus(err: unknown): number {
  */
 function sendDebridFailure(res: Response, err: unknown, error: string) {
   const accountReason = debrid.accountErrorMessage(err)
+  if (debrid.isThrottled(err)) {
+    // It passes in a minute. A code of its own: at 'debrid_unavailable' the player gives up, and at anything
+    // else it goes on to the next release, which waits its turn like this one did.
+    return res.status(503).json({ error: accountReason ?? 'Real-Debrid is busy right now.', code: 'debrid_busy', busy: true, detail: errorMessage(err) })
+  }
   if (accountReason) {
-    // `busy`: it passes in a minute, so the player asks again by itself
-    return res.status(503).json({ error: accountReason, code: 'debrid_unavailable', busy: debrid.isThrottled(err), detail: errorMessage(err) })
+    return res.status(503).json({ error: accountReason, code: 'debrid_unavailable', detail: errorMessage(err) })
   }
   return res.status(upstreamStatus(err)).json({ error, detail: errorMessage(err) })
 }

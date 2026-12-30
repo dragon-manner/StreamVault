@@ -15,7 +15,7 @@
 
 // ── Dependencies ────────────────────────────────────────────
 import { Router, Request, Response } from 'express'
-import rateLimit from 'express-rate-limit'
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
 import { getUserId } from '../utils/auth'
 import { requireUser } from '../middleware/auth'
 import { requireAdminAuth } from '../admin/middleware'
@@ -29,6 +29,7 @@ import { getUserProfile } from '../cinematch/features'
 import { EventType, MediaType, TMDB_GENRES, UserTasteProfile, UserProfile, Candidate, InteractionEvent } from '../cinematch/types'
 import { supabaseAdmin } from '../lib/supabase'
 import * as cache from '../services/cache'
+import { readyAnswers } from '../middleware/readyAnswers'
 import { logger } from '../lib/logger'
 import { logMLInteraction } from '../cinematch/ml/telemetry'
 import { emptyProfile, parseSurpriseQuery, surprise } from '../cinematch/mixer/surprise'
@@ -81,12 +82,9 @@ const interactionRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many interaction events. Slow down.' },
-  // Key by userId (from JWT) so authenticated users get their own limit bucket.
-  // Fall back to a static key — express-rate-limit itself handles IP keying safely.
-  keyGenerator: (req: Request) => {
-    const userId = getUserId(req)
-    return userId ?? 'anonymous'
-  },
+  // Key by userId (from JWT) so authenticated users get their own limit bucket;
+  // guests by address (they all shared one count of 20 a minute until 2026-12-30).
+  keyGenerator: (req: Request) => getUserId(req) ?? ipKeyGenerator(req.ip ?? ''),
 })
 
 // ── GET /recommendations ──────────────────────────────────
@@ -143,12 +141,13 @@ router.get('/', requireUser, async (req: Request, res: Response) => {
 
 // ── GET /recommendations/guest ────────────────────────────
 // Cold-start / unauthenticated users — trending + popular blend.
-router.get('/guest', async (_req: Request, res: Response) => {
+router.get('/guest', readyAnswers, async (_req: Request, res: Response) => {
   try {
     const cacheKey = 'recommendations:guest'
     const cached = await cache.tmdb.get(cacheKey)
     if (cached) {
       res.setHeader('X-Cache', 'HIT')
+      res.setHeader('Cache-Control', 'public, max-age=600')
       return res.json(cached)
     }
 

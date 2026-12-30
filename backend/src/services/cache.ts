@@ -92,7 +92,7 @@ const createNamespace = (namespace: string, defaultTtl: number, { localOnMiss = 
       try {
         const parsed = JSON.parse(redisData) as T
         // Keep a hot local copy so fallback can still serve the latest values.
-        setLocalValue(namespacedKey, parsed, defaultTtl)
+        setLocalValue(namespacedKey, parsed, defaultTtl, redisData.length)
         return parsed
       } catch (err: unknown) {
         logger.error(`Cache parse error [${namespace}]`, { error: err instanceof Error ? err.message : String(err) })
@@ -164,12 +164,11 @@ export const userData = {
 export const seasons = createNamespace('season', 3600)
 
 /**
- * Debrid indexer search results (Torrentio / apibay): 1 hour default.
- * The lookups behind a release list take seconds, but Torrentio's
- * Real-Debrid cache tags ("[RD+]") ride along with them and drift, so this
- * stays shorter than the release lists themselves would need.
+ * Debrid indexer search results (Torrentio / apibay): 15 minutes default.
+ * Everything an indexer answered, ~100-200 KB a title, so not for long: the
+ * finished release lists are kept by lib/debrid (searchMediaReleases).
  */
-export const debrid = createNamespace('debrid', 60 * 60)
+export const debrid = createNamespace('debrid', 15 * 60)
 
 /**
  * The F1 archive (lib/f1.ts): season calendars from Jolpica and each race

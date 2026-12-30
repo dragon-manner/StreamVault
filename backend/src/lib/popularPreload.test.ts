@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach } from 'bun:test'
 import * as cache from '../services/cache'
 import { DebridError, type DebridRelease, type HoldOwner, type HoldResult } from './debrid'
+import { LinkNotAhead } from './debridLinks'
 import { filmAudio, forgotten, interleave, popularFilms, preloadEnabled, preloadPopularFilms, HELD_FILMS, type HeldTorrent, type PreloadDeps } from './popularPreload'
 
 /** Unique per run: the "searched lately" stamps are cached, in Redis when one is running. */
@@ -19,6 +20,7 @@ const release = (id: number, n: number, name: string, cached = true): DebridRele
 let searches: Array<Parameters<PreloadDeps['search']>[0]>
 let holds: string[]
 let removed: string[]
+let linked: string[]
 /** The torrents written down, by id. */
 let rows: Map<string, HeldTorrent>
 let deps: PreloadDeps
@@ -42,6 +44,7 @@ beforeEach(() => {
   searches = []
   holds = []
   removed = []
+  linked = []
   rows = new Map()
   deps = {
     films: lists(1, 2),
@@ -58,6 +61,7 @@ beforeEach(() => {
       holds.push(hash)
       return add(hash, owner)
     },
+    link: async ({ info_hash }) => void linked.push(info_hash.toLowerCase()),
     remove: async (id) => void removed.push(id),
     load: async () => [...rows.values()],
     save: async (torrents) => {
@@ -76,7 +80,7 @@ describe('preloadPopularFilms', () => {
     const summary = await preloadPopularFilms(deps)
     expect(summary).toMatchObject({ films: 2, searched: 2, held: 2, added: 2, removed: 0 })
     expect(searches[0]).toMatchObject({ title: 'Film  1 2026', imdbId: imdbOf(1), mediaType: 'movie', limit: 25, audioLang: 'en' })
-    expect(searches[0].renewForS).toBeGreaterThan(2 * 60 * 60)
+    expect(searches[0].renew).toBe(true)
     expect(holds).toEqual([hashOf(1), hashOf(2)])
     expect([...rows.values()].map((t) => [t.hash, t.film])).toEqual([[hashOf(1), 1], [hashOf(2), 2]])
   })
@@ -85,7 +89,7 @@ describe('preloadPopularFilms', () => {
     deps.films = lists(3)
     await preloadPopularFilms(deps)
     await preloadPopularFilms(deps)
-    expect(searches.map((s) => s.renewForS !== undefined)).toEqual([true, false])
+    expect(searches.map((s) => s.renew === true)).toEqual([true, false])
     await cache.debrid.del(`preloaded:${imdbOf(3)}`)
   })
 
@@ -134,11 +138,49 @@ describe('preloadPopularFilms', () => {
     expect(await preloadPopularFilms(deps)).toMatchObject({ films: HELD_FILMS + 5, held: HELD_FILMS })
   })
 
-  it('adds nothing to the account when its record cannot be read', async () => {
+  it('adds nothing to the account when its record cannot be read, and holds what viewers brought there', async () => {
+    deps.films = lists(1, 2)
+    deps.search = async ({ title }) => {
+      const id = Number(title.split(' ').slice(-2)[0])
+      return [release(id, 0, `Film.${id}.2026.1080p.WEB-DL.x264-A`), { ...release(id, 1, `Film.${id}.2026.1080p.WEB-DL.x264-B`), seeders: '10' }]
+    }
     deps.load = async () => null
-    expect(await preloadPopularFilms(deps)).toMatchObject({ searched: 0, held: 0, stoppedBy: 'the record is unavailable' })
-    expect(searches).toHaveLength(2)
-    expect(holds).toEqual([])
+    deps.hold = async ({ hash }, _owner, options) => {
+      holds.push(hash)
+      expect(options?.onlyExisting).toBe(true)
+      return hash === hashOf(2) ? { status: 'held', torrentId: 'T2' } : { status: 'absent' }
+    }
+    expect(await preloadPopularFilms(deps)).toMatchObject({ held: 1, linked: 1, added: 0, noRecord: true })
+    // Film 1's second choice isn't what the app would play: not asked about
+    expect(holds).toEqual([hashOf(1), hashOf(2)])
+    expect(linked).toEqual([hashOf(2)])
+  })
+
+  it('has the links of what it holds waiting too, most popular first, when there is room', async () => {
+    let full = 2
+    deps.link = async ({ info_hash }) => {
+      if (full-- > 0) throw new LinkNotAhead()
+      linked.push(info_hash.toLowerCase())
+    }
+    expect(await preloadPopularFilms(deps)).toMatchObject({ held: 2, linked: 2 })
+    expect(linked).toEqual([hashOf(1), hashOf(2)])
+  })
+
+  it('passes over a file Real-Debrid will not give a link for, and does not try for ever', async () => {
+    deps.link = async ({ info_hash }) => {
+      if (info_hash.toLowerCase() === hashOf(1)) throw new DebridError('unavailable_file', 503, 19)
+      linked.push(info_hash.toLowerCase())
+    }
+    expect(await preloadPopularFilms(deps)).toMatchObject({ linked: 1 })
+    expect(linked).toEqual([hashOf(2)])
+
+    let tries = 0
+    deps.link = async () => {
+      tries++
+      throw new LinkNotAhead()
+    }
+    expect(await preloadPopularFilms(deps)).toMatchObject({ linked: 0 })
+    expect(tries).toBeLessThanOrEqual(100)
   })
 
   it('stops where it is when the server shuts down', async () => {

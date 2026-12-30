@@ -19,6 +19,8 @@ import {
 } from './cybersecurity'
 import { httpsEnforcement } from './cybersecurity/httpsEnforcement'
 import { realClientAddress } from './cybersecurity/clientAddress'
+import { readyAnswers } from './middleware/readyAnswers'
+import { warmTorrentLookup } from './lib/debrid'
 
 import favoritesRouter from './routes/favorites'
 import continueWatchingRouter from './routes/continueWatching'
@@ -126,7 +128,7 @@ app.get('/cache-stats', requireAdminAuth, (_req, res) => {
 })
 
 // ROUTES
-app.use('/tmdb', tmdbRouter)
+app.use('/tmdb', readyAnswers, tmdbRouter)
 app.use('/favorites', favoritesRouter)
 app.use('/continue-watching', continueWatchingRouter)
 // Before '/admin' so the Users panel's routes aren't swallowed by the login router.
@@ -139,10 +141,10 @@ app.use('/recommendations', recommendationsRouter)
 app.use('/dislikes', dislikesRouter)
 app.use('/debrid', debridRouter)
 app.use('/premium', premiumPromoRouter)
-app.use('/releases', releasesRouter)
-app.use('/f1', f1Router)
+app.use('/releases', readyAnswers, releasesRouter)
+app.use('/f1', readyAnswers, f1Router)
 app.use('/tv-link', tvLinkRouter)
-app.use('/skip-segments', skipSegmentsRouter)
+app.use('/skip-segments', readyAnswers, skipSegmentsRouter)
 app.use('/beamcube', beamcubeRouter)
 // /sitemap-titles.xml — proxied by the frontend host onto the site's domain
 app.use('/', sitemapRouter)
@@ -226,6 +228,9 @@ const server = app.listen(Number(PORT), HOST, () => {
     // India's Netflix Top 10 is a 30 MB download — fetch it now, not on the first visitor
     warmNetflixTop10('IN')
   }, 3000)
+
+  // The account's torrents and the links it made before, known again before the first Play after a restart
+  warmTorrentLookup()
 
   // Popular films searched and waiting on Real-Debrid before anyone presses Play
   startPopularPreload(fetchTMDB)

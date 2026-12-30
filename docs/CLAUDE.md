@@ -204,7 +204,10 @@ AUTH0_CLIENT_ID=            # optional, default: the released apps' client (whos
 RESEND_API_KEY=             # Resend key: "you have Premium" emails (lib/premiumEmail); unset = none sent
 MAIL_FROM=                  # optional, default "StreamVault <premium@stream-vault.site>" (domain verified in Resend)
 MAIL_REPLY_TO=              # optional
-DEBRID_AHEAD_LINKS_PER_MINUTE= # optional, default 12: Real-Debrid links got ready ahead of Play stop past this many a minute
+DEBRID_AHEAD_LINKS_PER_MINUTE= # optional, default 6: Real-Debrid links got ready ahead of Play stop past this many a minute
+DEBRID_LINKS_PER_MINUTE=    # optional, default 30: new Real-Debrid links asked for a minute to begin with (it learns from refusals)
+LOCAL_CACHE_MB=             # optional, default 24: large answers kept in the backend's memory (as JSON)
+READY_ANSWERS_MB=           # optional, default 32: finished public answers kept compressed in memory
 PREMIUM_PRELOAD=            # optional: off = don't get popular films ready ahead (on = do it outside production too)
 ```
 
@@ -419,31 +422,60 @@ many Real-Debrid refuses every new one (`fair_usage_limit`, code 36, on
 `/unrestrict/link` only) for about a minute: 12 films in a row on production,
 2026-12-30. What sets it off isn't documented; refused calls count too. So
 `backend/src/lib/debridLinks.ts` looks after them: a link made is used again
-for 6 h (they work for 7 days; `GET /downloads` brings them back after a
-restart), and up to 5 days old while new ones are refused. During a block one
-call every 5 s sees whether it's over, and plays wait in line up to 70 s, so
-apps already installed start late rather than fail. Title pages' warm-ups get a
-link only while fewer than 12 were asked for in the last minute
-(`DEBRID_AHEAD_LINKS_PER_MINUTE`) and not for 2 min after a refusal; otherwise
-the release is made ready and Play asks for the link. Never ask
-`/unrestrict/link` around it. A 503 with `busy` means it passes by itself.
-Render's log says "Real-Debrid refuses new links" with how many were asked for
-in the minute before.
+for 24 h (they work for 7 days; `GET /downloads` brings them back after a
+restart), and up to 5 days old while new ones are refused. New ones are asked
+for evenly (14 films one by one were fine, 21 three at a time weren't), at a pace
+that's found out as it goes: 30 a minute to begin with, 1.5 more every minute
+without a refusal (60 at most), 60% of it after one (12 at least). During a
+block one call every 5 s sees whether it's over, and plays wait in line, 85 s in
+all (the proxy gives up at 100). Title pages' warm-ups get a link only while
+fewer than 6 were asked for in the last minute (`DEBRID_AHEAD_LINKS_PER_MINUTE`)
+and not for 10 min after a refusal; otherwise Play asks for it. Never ask
+`/unrestrict/link` around it. Render's log says "Real-Debrid refuses new links"
+with how many were asked for in the minute before.
+
+"Busy" is a 503 with `code: 'debrid_busy'`, never `debrid_unavailable`: at that
+one every released player stops for good, at anything else it goes on to the next
+release, which waits in line in its turn (checked in the app, 2026-12-30).
+
+### A crowd on Premium
+Everybody shares one Real-Debrid account: 250 calls a minute in all, refused
+ones included. Before 2026-12-30 a crowd got nothing at all: 2,000 simulated
+viewers in half a minute were 4,582 calls, 4,358 refused, and 6% of films
+started. `backend/src/lib/debridPace.ts` gives every call its turn (200 a minute
+and 40 at once), a film half way before one just beginning, media info last;
+work ahead of Play only begins while there's plenty left. `openRelease` in
+`lib/debrid` opens a release once for everybody who wants it, and what's found
+out is kept: its files and media info 24 h, "not in Real-Debrid's cache after
+all" 15 min, "refused" (code 35) 6 h, and release lists drop or untag those. A
+film already open costs nothing: 2,000 on the same one all start, with 9 calls.
+A new one costs five, so about 40 new films a minute is the ceiling. Finished
+release lists are kept 12 h and renewed behind the viewer's back after 45 min
+(`searchMediaReleases`); what the indexers sent, 10-20 times larger, 15 min.
+
+The rest of the backend, one process, is kept light the same way.
+`middleware/readyAnswers` makes a public GET answer once, compressed, for
+everybody: only for routes that say the same to all, and only what is `public`
+with an age. `services/cache/localStore` has a fixed room for large values (1,650
+titles used to take 900 MB, now ~360). `lib/databaseFetch` answers for the
+database while Supabase has it shut off (402), asking it every 30 s.
 
 ### Popular films are preloaded
 The backend gets the films on the home screens' first rows (trending, India's
 Netflix Top 10, popular, Hindi hits) ready before anyone opens them
 (`backend/src/lib/popularPreload.ts`, 20 s after the server starts, then every
 2 h; production only, `PREMIUM_PRELOAD=off`/`on` overrides). The release search
-of 40 films stays in the cache (`searchMediaReleases` with `renewForS`; a cold
+of 40 films stays in the cache (`searchMediaReleases` with `renew`; a cold
 one took 0.4-4 s, 2026-12-27), and the releases the app would play first of the
-top 20 wait in the Real-Debrid account (`holdRelease`), so Play asks for the
-link only. It adds nothing Real-Debrid doesn't already have, never a cinema
+top 20 wait in the Real-Debrid account (`holdRelease`), then their links too, a
+few a minute, so Play asks Real-Debrid nothing. It adds nothing Real-Debrid doesn't already have, never a cinema
 recording, and stops for the round when Real-Debrid is busy or refuses the
 account. Each torrent it adds gets an `AppSetting` row at once
 ('premium-preload:<torrent id>', no migration) and is removed after its film's
 3 days off the lists, when every list answered; a torrent that was in the
-account before has no row, so it's never removed. `lib/preloadPick.ts` mirrors the
+account before has no row, so it's never removed. While those rows can't be
+read (the database is off) it adds nothing, but still holds what viewers have
+brought into the account. `lib/preloadPick.ts` mirrors the
 player's ranking and search words: change `rankReleasesForPlayback` or
 `premiumQueryTitle` and `src/lib/preloadPick.test.ts` fails until both agree.
 
@@ -653,7 +685,12 @@ up without their details (2026-12-30). `realClientAddress`
 (`backend/src/cybersecurity/clientAddress.ts`) sets `req.ip` from
 CF-Connecting-IP, on Render only (`RENDER`), ahead of every limiter: a new
 limiter just uses the default key. Cloudflare refuses a request that brings
-that header itself. In the app, details that don't load are an error, asked
+that header itself. An address still isn't one viewer: the backend is reached
+over IPv4 only, and India's mobile networks put hundreds of customers behind one
+address (with 50 an address, about 60% of simulated title pages were refused).
+So everyday limits are sized for a crowd, over short windows (1,500 requests a
+minute; 100 plays in 5 min, films already open not counted), and only signing in
+and codes stay strict. In the app, details that don't load are an error, asked
 for again every 20 s (`app/src/lib/useTitle.ts`), never a kept answer.
 
 ### Protected Routes

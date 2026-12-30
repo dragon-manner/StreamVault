@@ -62,8 +62,8 @@ router.get('/', async (req: Request, res: Response) => {
 
   try {
     const data = await searchMediaReleases({ ...search, debridTags: false })
-    // The indexers' answers are cached for an hour server-side; let browsers and the CDN hold them a while too.
-    res.set('Cache-Control', 'public, max-age=600')
+    // Kept for a while server-side; let browsers hold it too. Nothing found may be the indexers not answering.
+    res.set('Cache-Control', data.length > 0 ? 'public, max-age=600' : 'no-store')
     return res.json({ data })
   } catch (err: unknown) {
     logger.error('Release search failed', {

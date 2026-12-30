@@ -128,4 +128,35 @@ describe('localStore', () => {
       expect(getLocalValue('key2')).toBeUndefined()
     })
   })
+
+  describe('large values', () => {
+    /** ~1 MB of JSON each. */
+    const large = (n: number) => ({ n, text: 'x'.repeat(1024 * 1024) })
+
+    it('share a fixed room: the ones not asked for longest make way', () => {
+      setLocalValue('small', 'a sign-in code', 600)
+      for (let n = 0; n < 60; n++) {
+        setLocalValue(`title:${n}`, large(n), 600)
+        getLocalValue('title:0')
+      }
+      expect(getLocalStoreKeyCount()).toBeLessThan(40)
+      expect(getLocalValue<{ n: number }>('title:59')?.n).toBe(59)
+      // Asked for all along
+      expect(getLocalValue<{ n: number }>('title:0')?.n).toBe(0)
+      expect(getLocalValue('title:1')).toBeUndefined()
+      // Small ones never make way
+      expect(getLocalValue<string>('small')).toBe('a sign-in code')
+    })
+
+    it('are replaced and deleted like any other', () => {
+      setLocalValue('k', large(1), 600)
+      setLocalValue('k', 'small now', 600)
+      expect(getLocalValue<string>('k')).toBe('small now')
+      setLocalValue('k', large(2), 600)
+      expect(getLocalValue<{ n: number }>('k')?.n).toBe(2)
+      expect(getLocalStoreKeyCount()).toBe(1)
+      expect(delLocalByPattern(/^k$/)).toBe(1)
+      expect(getLocalValue('k')).toBeUndefined()
+    })
+  })
 })

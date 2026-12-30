@@ -20,7 +20,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 beforeEach(() => {
   process.env.DEBRID_API_KEY = 'test-key'
-  resetTorrentLookupForTests({ probeEveryMs: 10, aheadQuietMs: 60_000 })
+  resetTorrentLookupForTests({ probeEveryMs: 10, aheadQuietMs: 60_000, perMinute: 600_000, burst: 100 })
   calls = []
   refusals = 0
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {

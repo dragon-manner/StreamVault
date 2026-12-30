@@ -27,6 +27,8 @@ import { releaseLanguageRank } from './releaseLanguage'
 import { isImaxRelease, isLikelyNonEnglishRelease } from './releaseNames'
 import { findSessionFile, type F1Session } from './f1Names'
 import { createLinkDesk, LinkNotAhead, type DebridDownload, type DebridUnrestricted, type LinkRequest, type LinkTiming } from './debridLinks'
+import { createPace, type PaceLane, type PaceTiming } from './debridPace'
+import { TtlCache } from './ttlCache'
 import * as cache from '../services/cache'
 import { logger } from './logger'
 
@@ -207,7 +209,17 @@ export function accountErrorMessage(err: unknown): string | null {
 // Internal fetch helper
 // ---------------------------------------------------------------------------
 
-type DebridFetchOptions = { method?: 'GET' | 'POST' | 'DELETE'; form?: Record<string, string> }
+type DebridFetchOptions = {
+  method?: 'GET' | 'POST' | 'DELETE'
+  form?: Record<string, string>
+  /** How soon it takes its turn (lib/debridPace): as part of a film being started when not given. */
+  lane?: PaceLane
+}
+
+/** Every call takes its turn: the account has so many a minute for everybody. */
+const pace = createPace(() => new DebridError('No turn for a Real-Debrid call in time', 429, 34))
+/** Nobody asks for this long after Real-Debrid said "too many requests", unless it named a time. */
+const TOO_MANY_PAUSE_MS = 2000
 
 /**
  * One Real-Debrid API call, waiting out its throttling: a call it refused
@@ -239,6 +251,7 @@ async function debridRequest<T>(path: string, options: DebridFetchOptions): Prom
   if (!key) {
     throw new Error('DEBRID_API_KEY is not configured in the environment')
   }
+  await pace.turn(options.lane)
 
   const res = await fetch(`${DEBRID_BASE}${path}`, {
     method: options.method ?? (options.form ? 'POST' : 'GET'),
@@ -251,13 +264,16 @@ async function debridRequest<T>(path: string, options: DebridFetchOptions): Prom
 
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: string; error_code?: number } | null
+    const askedToWaitMs = retryAfterMs(res.headers.get('retry-after'))
+    // The whole account's calls, not this one's: everybody holds off
+    if (res.status === 429 || body?.error_code === 34) pace.hold(Math.min(askedToWaitMs ?? TOO_MANY_PAUSE_MS, 10_000))
     // The endpoint (without its id) says which call Real-Debrid refused, in the logs.
     const endpoint = path.split('?')[0].replace(/\/[^/]*\d[^/]*$/, '/:id')
     throw new DebridError(
       `Real-Debrid API error ${res.status}${body?.error_code !== undefined ? ` (code ${body.error_code})` : ''} on ${endpoint}: ${body?.error ?? res.statusText}`,
       res.status,
       body?.error_code,
-      retryAfterMs(res.headers.get('retry-after'))
+      askedToWaitMs
     )
   }
 
@@ -312,61 +328,51 @@ export async function getTorrentInfo(torrentId: string): Promise<DebridTorrentIn
 // answers change for a finished torrent, so they're kept for a while.
 // ---------------------------------------------------------------------------
 
-/** A finished torrent's info (its files and links don't change once downloaded). */
-const DOWNLOADED_INFO_TTL_MS = 30 * 60_000
-/** A file's media info and transcode links. */
-const STREAMS_TTL_MS = 60 * 60_000
-/** The same for a popular film held ready (holdRelease): until the preload has looked at it again, with time to spare. */
-const HELD_INFO_TTL_MS = 5 * 60 * 60_000
-const ANSWER_CACHE_MAX = 1000
-
-class TtlCache<V> {
-  private readonly map = new Map<string, { until: number; value: V }>()
-  constructor(private readonly ttlMs: number) {}
-  get(key: string): V | undefined {
-    const hit = this.map.get(key)
-    if (!hit) return undefined
-    if (Date.now() > hit.until) {
-      this.map.delete(key)
-      return undefined
-    }
-    return hit.value
-  }
-  set(key: string, value: V, ttlMs = this.ttlMs): void {
-    this.map.delete(key)
-    this.map.set(key, { until: Date.now() + ttlMs, value })
-    if (this.map.size > ANSWER_CACHE_MAX) {
-      const oldest = this.map.keys().next().value
-      if (oldest !== undefined) this.map.delete(oldest)
-    }
-  }
-  delete(key: string): void {
-    this.map.delete(key)
-  }
-  clear(): void {
-    this.map.clear()
-  }
-}
+/**
+ * A finished torrent's info: its files and links don't change once downloaded,
+ * and one deleted from the account since is noticed when it's played
+ * (preparePlayback). Each kept is two to four calls saved for the next viewer.
+ */
+const DOWNLOADED_INFO_TTL_MS = 24 * 60 * 60_000
+/** A file's media info and transcode links: as long as its link is handed out (lib/debridLinks). */
+const STREAMS_TTL_MS = 24 * 60 * 60_000
+/** A release Real-Debrid turned out not to have: every viewer of the film would ask the same, five calls each. */
+const NOT_INSTANT_TTL_MS = 15 * 60_000
+/** A release it refuses to take at all (a rights holder's complaint). */
+const REFUSED_TTL_MS = 6 * 60 * 60_000
+const INFRINGING_FILE = 35
 
 const downloadedInfo = new TtlCache<DebridTorrentInfo>(DOWNLOADED_INFO_TTL_MS)
 const mediaAnswers = new TtlCache<{ infos: DebridMediaInfos | null; links: DebridTranscodeLinks | null }>(STREAMS_TTL_MS)
 const torrentInfoInFlight = new Map<string, Promise<DebridTorrentInfo>>()
+/** By info-hash (lower case). */
+const notInstant = new TtlCache<true>(NOT_INSTANT_TTL_MS)
+const refusedReleases = new TtlCache<DebridError>(REFUSED_TTL_MS)
 
 /** How many of the links made before are read back: several days' worth. */
-const DOWNLOADS_READ = 1000
+const DOWNLOADS_READ = 2500
 /** The links themselves, which Real-Debrid gives sparingly: kept, reused and waited for in lib/debridLinks. */
 const links = createLinkDesk({
   // Not debridFetch: it would ask again four times for every viewer while Real-Debrid refuses them all
   unrestrict: (link) => debridRequest<DebridUnrestricted>('/unrestrict/link', { form: { link } }),
   downloads: async () => (await debridFetch<DebridDownload[] | null>(`/downloads?limit=${DOWNLOADS_READ}`)) ?? [],
   isBusy: isThrottled,
+  busy: () => new DebridError('No turn for a Real-Debrid link in time', 503, 36),
 })
 /**
- * How long a Play waits for its link while Real-Debrid refuses new ones. It
- * refuses for about a minute at a time, and the proxy in front of this server
- * gives up on an answer after 100 s.
+ * How long a Play waits in all while Real-Debrid refuses new links. It refuses
+ * for a minute or more at a time (72 s and counting, 2026-12-30), and the
+ * proxy in front of this server gives up on an answer after 100 s.
  */
-const LINK_PATIENCE_MS = 70_000
+const PLAY_PATIENCE_MS = 85_000
+let playPatienceMs = PLAY_PATIENCE_MS
+/** Waiting for its link, at least this part of it however long the calls before it took. */
+const LINK_PATIENCE_MIN = 0.12
+
+/** Tests wait for no one. */
+export function setPlayPatienceForTests(ms = PLAY_PATIENCE_MS): void {
+  playPatienceMs = ms
+}
 
 /** Torrent info, from memory when the torrent had already finished downloading, deduplicating concurrent reads. */
 async function torrentInfoForPlayback(torrentId: string): Promise<DebridTorrentInfo> {
@@ -393,9 +399,16 @@ export async function deleteTorrent(torrentId: string): Promise<void> {
 /** Add a torrent by info-hash. Returns Real-Debrid's torrent id. */
 export async function addMagnet(hash: string, name?: string): Promise<string> {
   const magnet = `magnet:?xt=urn:btih:${hash.toLowerCase()}${name ? `&dn=${encodeURIComponent(name)}` : ''}`
-  const res = await debridFetch<{ id: string }>('/torrents/addMagnet', { form: { magnet } })
-  rememberTorrent(hash, res.id)
-  return res.id
+  const refused = refusedReleases.get(hash.toLowerCase())
+  if (refused) throw refused
+  try {
+    const res = await debridFetch<{ id: string }>('/torrents/addMagnet', { form: { magnet }, lane: 'begin' })
+    rememberTorrent(hash, res.id)
+    return res.id
+  } catch (err: unknown) {
+    if (err instanceof DebridError && err.code === INFRINGING_FILE) refusedReleases.set(hash.toLowerCase(), err)
+    throw err
+  }
 }
 
 const DEAD_STATUSES = new Set<DebridTorrentStatus>(['magnet_error', 'error', 'virus', 'dead'])
@@ -439,13 +452,18 @@ function forgetTorrent(torrentId: string): void {
 }
 
 let torrentLookup: { at: number; list: Promise<DebridTorrent[]> } | null = null
+/** The last listing that failed: not asked again for a moment, by everyone at once. */
+let lookupFailed: { at: number; err: unknown } | null = null
+const LOOKUP_RETRY_MS = 10_000
 const TORRENT_LOOKUP_FRESH_MS = 30_000
 const TORRENT_LOOKUP_STALE_MS = 10 * 60_000
 
 function refreshTorrentLookup(): Promise<DebridTorrent[]> {
+  if (lookupFailed && Date.now() - lookupFailed.at < LOOKUP_RETRY_MS) return Promise.reject(lookupFailed.err)
   const entry = { at: Date.now(), list: listTorrents(500) }
   torrentLookup = entry
-  entry.list.catch(() => {
+  entry.list.catch((err: unknown) => {
+    lookupFailed = { at: Date.now(), err }
     if (torrentLookup === entry) torrentLookup = null
   })
   return entry.list
@@ -490,11 +508,23 @@ export async function findTorrentId(hash: string): Promise<string | null> {
   return match(await refreshTorrentLookup())
 }
 
+/** Tests only. */
+export function setPaceForTests(timing: Partial<PaceTiming>): void {
+  pace.reset(timing)
+}
+
 /** Forget every remembered torrent and snapshot — tests only. */
-export function resetTorrentLookupForTests(linkTiming?: Partial<LinkTiming>): void {
+export function resetTorrentLookupForTests(linkTiming?: Partial<LinkTiming>, paceTiming?: Partial<PaceTiming>): void {
   links.reset(linkTiming)
+  pace.reset(paceTiming)
   knownTorrents.clear()
   torrentLookup = null
+  lookupFailed = null
+  notInstant.clear()
+  refusedReleases.clear()
+  opening.clear()
+  answers.clear()
+  answersInFlight.clear()
   downloadedInfo.clear()
   mediaAnswers.clear()
   torrentInfoInFlight.clear()
@@ -755,7 +785,7 @@ function fetchMediaAnswers(streamingId: string): Promise<{ infos: DebridMediaInf
   if (known) return Promise.resolve(known)
   let pending = mediaInFlight.get(streamingId)
   if (!pending) {
-    pending = debridFetch<DebridMediaInfos>(`/streaming/mediaInfos/${streamingId}`)
+    pending = debridFetch<DebridMediaInfos>(`/streaming/mediaInfos/${streamingId}`, { lane: 'later' })
       .catch((err: unknown) => {
         logger.warn('Real-Debrid mediaInfos failed', { error: err instanceof Error ? err.message : String(err) })
         return null
@@ -767,7 +797,7 @@ function fetchMediaAnswers(streamingId: string): Promise<{ infos: DebridMediaInf
         const hasModelUrl = Boolean(infos?.modelUrl && summarizeMedia(infos).selectedAudio)
         const links = hasModelUrl
           ? null
-          : await debridFetch<DebridTranscodeLinks>(`/streaming/transcode/${streamingId}`).catch((err: unknown) => {
+          : await debridFetch<DebridTranscodeLinks>(`/streaming/transcode/${streamingId}`, { lane: 'later' }).catch((err: unknown) => {
               logger.warn('Real-Debrid transcode links failed', { error: err instanceof Error ? err.message : String(err) })
               return null
             })
@@ -858,7 +888,7 @@ async function resolveStreams(
   mediaWaitMs = MEDIA_INFO_BUDGET_MS,
   request: LinkRequest = {}
 ): Promise<Omit<Extract<PlaybackResult, { status: 'ready' }>, 'status' | 'torrentId' | 'fileId'>> {
-  const unrestricted = await links.get(link, { patienceMs: LINK_PATIENCE_MS, ...request })
+  const unrestricted = await links.get(link, request)
   const streamingId = streamingIdOf(unrestricted.id)
 
   let streams: MediaStreams = { media: null, hls: null }
@@ -912,15 +942,62 @@ export async function preparePlayback(params: {
   /** The viewer has left: stop waiting for a link. */
   signal?: AbortSignal
 }): Promise<PlaybackResult> {
-  const opened = await openTorrent(params)
+  const deadline = Date.now() + playPatienceMs
+  // Every title page asks: only what's open already, or while the calls aren't needed for films being started
+  const doneAhead = params.ahead && !isReleaseOpen(params.hash) ? pace.beginAhead() : undefined
+  if (doneAhead === null) throw new LinkNotAhead()
+  let opened: OpenedTorrent | null
   try {
-    return await playbackFrom(opened, params)
+    opened = await openRelease(params)
+  } finally {
+    doneAhead?.()
+  }
+  if (!opened) return { status: 'not-cached' }
+  try {
+    return await playbackFrom(opened, params, deadline)
   } catch (err: unknown) {
     // What was remembered about the torrent no longer holds: it was deleted on
     // Real-Debrid's site since. playbackFrom forgot it, so this reads (or adds) it anew.
     if (!opened.remembered || !params.hash || err instanceof LinkNotAhead || isThrottled(err) || accountErrorMessage(err)) throw err
-    return playbackFrom(await openTorrent(params), params)
+    const again = await openRelease(params)
+    return again ? playbackFrom(again, params, deadline) : { status: 'not-cached' }
   }
+}
+
+/** Whether a release's torrent is in the account and known here: nothing left to ask but its link. */
+export function isReleaseOpen(hash: string | undefined): boolean {
+  const id = hash && knownTorrents.get(hash.toLowerCase())
+  return !!id && downloadedInfo.get(id) !== undefined
+}
+
+const opening = new Map<string, Promise<OpenedTorrent | null>>()
+
+/**
+ * openTorrent, once for everyone who wants the release now: a crowd on a new
+ * film each added it to the account, a call and a copy apiece. With
+ * `instantOnly`, one Real-Debrid would have to download first is taken out
+ * again (null), and not tried again for a while.
+ */
+function openRelease(params: Parameters<typeof preparePlayback>[0]): Promise<OpenedTorrent | null> {
+  const hash = params.hash?.toLowerCase()
+  if (!hash || params.torrentId) return openTorrent(params)
+  if (params.instantOnly && notInstant.get(hash)) return Promise.resolve(null)
+  const key = `${hash}:${params.instantOnly ? 'instant' : ''}`
+  const already = opening.get(key)
+  if (already) return already
+  const open = async (): Promise<OpenedTorrent | null> => {
+    const opened = await openTorrent(params)
+    if (opened.info.status === 'downloaded') notInstant.delete(hash)
+    else if (params.instantOnly && opened.addedHere) {
+      notInstant.set(hash, true)
+      await dropTorrent(opened.torrentId)
+      return null
+    }
+    return opened
+  }
+  const pending = open().finally(() => opening.delete(key))
+  opening.set(key, pending)
+  return pending
 }
 
 interface OpenedTorrent {
@@ -934,14 +1011,10 @@ interface OpenedTorrent {
 
 /** What an opened torrent has to play: its file's streams, or why it can't yet. */
 async function playbackFrom(
-  { torrentId, info, addedHere }: OpenedTorrent,
-  params: Parameters<typeof preparePlayback>[0]
+  { torrentId, info }: OpenedTorrent,
+  params: Parameters<typeof preparePlayback>[0],
+  deadline: number
 ): Promise<PlaybackResult> {
-  if (params.instantOnly && addedHere && info.status !== 'downloaded') {
-    await dropTorrent(torrentId)
-    return { status: 'not-cached' }
-  }
-
   if (DEAD_STATUSES.has(info.status)) {
     return { status: 'failed', torrentId, debridStatus: info.status, reason: `Real-Debrid reported "${info.status}"` }
   }
@@ -969,7 +1042,8 @@ async function playbackFrom(
     return { status: 'failed', torrentId, debridStatus: info.status, reason }
   }
 
-  const streams = await resolveStreams(link, params.mediaWaitMs, { ahead: params.ahead, signal: params.signal }).catch((err: unknown) => {
+  const patienceMs = Math.max(playPatienceMs * LINK_PATIENCE_MIN, deadline - Date.now())
+  const streams = await resolveStreams(link, params.mediaWaitMs, { ahead: params.ahead, signal: params.signal, patienceMs }).catch((err: unknown) => {
     // Gone from the account since it was remembered (deleted on Real-Debrid's
     // site): ask afresh next time rather than repeat a dead answer. No link
     // for now says nothing about the torrent: Play needs only the link then.
@@ -1041,7 +1115,11 @@ async function dropTorrent(torrentId: string): Promise<void> {
   forgetTorrent(torrentId)
 }
 
-export type HoldResult = { status: 'held'; torrentId: string } | { status: 'not-cached' }
+export type HoldResult =
+  | { status: 'held'; torrentId: string }
+  | { status: 'not-cached' }
+  /** Only with `onlyExisting`: it isn't in the account. */
+  | { status: 'absent' }
 
 /** Told of every torrent holdRelease puts in the account, and of every one it takes out again. */
 export interface HoldOwner {
@@ -1059,9 +1137,14 @@ export interface HoldOwner {
  * taken out again. A torrent that was in the account before is read, never
  * changed or removed.
  */
-export async function holdRelease(release: { hash: string; name?: string }, owner: HoldOwner = {}): Promise<HoldResult> {
+export async function holdRelease(
+  release: { hash: string; name?: string },
+  owner: HoldOwner = {},
+  { onlyExisting = false }: { onlyExisting?: boolean } = {}
+): Promise<HoldResult> {
   let mine: string | null = null
   const existing = await findTorrentId(release.hash)
+  if (!existing && onlyExisting) return { status: 'absent' }
   // Asked afresh: one deleted since on Real-Debrid's site has to be noticed here, not at Play
   if (existing) downloadedInfo.delete(existing)
   try {
@@ -1073,7 +1156,7 @@ export async function holdRelease(release: { hash: string; name?: string }, owne
       },
     })
     if (info.status === 'downloaded') {
-      downloadedInfo.set(torrentId, info, HELD_INFO_TTL_MS)
+      downloadedInfo.set(torrentId, info)
       return { status: 'held', torrentId }
     }
   } catch (err: unknown) {
@@ -1376,24 +1459,19 @@ const inflightIndexLookups = new Map<string, Promise<unknown[]>>()
  * concurrent callers for the same key. Empty results aren't cached — those
  * are as likely to be a transient indexer failure as a genuine "no releases".
  *
- * `renewForS` asks the indexer whatever the cache holds, and keeps the answer
- * that long (seconds). What was cached stays when nothing comes back.
+ * `renew` asks the indexer whatever the cache holds. What was cached stays
+ * when nothing comes back.
  */
-async function cachedIndexLookup<T>(key: string, fetcher: () => Promise<T[]>, renewForS?: number): Promise<T[]> {
-  const hit = renewForS ? undefined : await cache.debrid.get<T[]>(key)
+async function cachedIndexLookup<T>(key: string, fetcher: () => Promise<T[]>, renew?: boolean): Promise<T[]> {
+  const hit = renew ? undefined : await cache.debrid.get<T[]>(key)
   if (hit) return hit
 
   const inflight = inflightIndexLookups.get(key) as Promise<T[]> | undefined
-  if (inflight) {
-    const results = await inflight
-    // Someone else's lookup, kept for the usual time: kept as long as was asked for here
-    if (renewForS && results.length > 0) await cache.debrid.set(key, results, renewForS)
-    return results
-  }
+  if (inflight) return inflight
 
   const lookup = fetcher()
     .then(async (results) => {
-      if (results.length > 0) await cache.debrid.set(key, results, renewForS)
+      if (results.length > 0) await cache.debrid.set(key, results)
       return results
     })
     .finally(() => inflightIndexLookups.delete(key))
@@ -1477,17 +1555,7 @@ async function withKeylessTorrentio(
   return mergeTorrentioCandidates((await resolveWithin(keyed, TORRENTIO_PAIR_WAIT_MS)) ?? [], first.keyless)
 }
 
-/**
- * Search for a specific movie/episode by TMDB-derived identity (title +
- * IMDb id, + season/episode for TV): Torrentio (many indexers, matched by
- * IMDb id, tagged with Real-Debrid cache status) and apibay as a fallback
- * source — by title for movies; for TV, the episode and the season /
- * whole-series packs that hold it.
- *
- * Indexer results are cached per title/episode for an hour (see
- * cachedIndexLookup and the `debrid` cache namespace).
- */
-export async function searchMediaReleases(params: {
+interface MediaSearch {
   title: string
   imdbId?: string
   mediaType: 'movie' | 'tv'
@@ -1507,10 +1575,69 @@ export async function searchMediaReleases(params: {
   audioLang?: string
   /** The language releases are in when they don't say — Japanese for anime; English when not given. */
   audioBase?: string
-  /** Ask the indexers afresh and keep their answers this many seconds: the popular films' preload (lib/popularPreload). */
-  renewForS?: number
-}): Promise<DebridRelease[]> {
-  const { title, imdbId, mediaType, season, episode, limit = 20, debridTags = true, audioLang = 'en', audioBase = 'en', renewForS } = params
+  /** Ask the indexers afresh, whatever is kept here: the popular films' preload (lib/popularPreload). */
+  renew?: boolean
+}
+
+/** Past this, a search is made again, behind the viewer's back: they get the list as it was. */
+const ANSWER_FRESH_MS = 45 * 60_000
+/** How long a list is worth starting from: a release it wrongly calls cached costs one more try. */
+const ANSWER_KEPT_MS = 12 * 60 * 60_000
+/** Finished searches, trimmed to what the player gets (~10 KB each, against ~200 KB for what the indexers sent). */
+const answers = new TtlCache<{ at: number; rows: DebridRelease[] }>(ANSWER_KEPT_MS, 1200)
+const answersInFlight = new Map<string, Promise<DebridRelease[]>>()
+
+/**
+ * The releases of a film or an episode, best first (findMediaReleases): one
+ * search for everyone who opens it, and the list kept, so the next viewer has
+ * it at once. What was found out about a release since goes with it.
+ */
+export async function searchMediaReleases(params: MediaSearch): Promise<DebridRelease[]> {
+  const { title, imdbId, mediaType, season, episode, limit, debridTags = true, audioLang, audioBase, renew } = params
+  const key = JSON.stringify([title.toLowerCase(), imdbId, mediaType, season, episode, limit, debridTags, audioLang, audioBase])
+  const kept = answers.get(key)
+  const search = (): Promise<DebridRelease[]> => {
+    const already = answersInFlight.get(key)
+    if (already) return already
+    const pending = findMediaReleases(params)
+      .then((rows) => {
+        if (rows.length > 0) answers.set(key, { at: Date.now(), rows })
+        return rows
+      })
+      .finally(() => answersInFlight.delete(key))
+    answersInFlight.set(key, pending)
+    return pending
+  }
+  if (!kept || renew) {
+    const rows = await search()
+    return debridTags ? withWhatIsKnown(rows.length > 0 ? rows : (kept?.rows ?? rows)) : rows
+  }
+  if (Date.now() - kept.at > ANSWER_FRESH_MS) {
+    search().catch((err: unknown) => logger.warn('Could not renew a release search', { imdbId, error: err instanceof Error ? err.message : String(err) }))
+  }
+  return debridTags ? withWhatIsKnown(kept.rows) : kept.rows
+}
+
+/** Without the releases Real-Debrid refuses, and with those it turned out not to have no longer called cached. */
+function withWhatIsKnown(rows: DebridRelease[]): DebridRelease[] {
+  return rows
+    .filter((r) => !refusedReleases.get(r.info_hash.toLowerCase()))
+    .map((r) => (r.cached && notInstant.get(r.info_hash.toLowerCase()) ? { ...r, cached: false } : r))
+}
+
+/**
+ * Search for a specific movie/episode by TMDB-derived identity (title +
+ * IMDb id, + season/episode for TV): Torrentio (many indexers, matched by
+ * IMDb id, tagged with Real-Debrid cache status) and apibay as a fallback
+ * source — by title for movies; for TV, the episode and the season /
+ * whole-series packs that hold it.
+ *
+ * Indexer results are cached per title/episode for a quarter of an hour (see
+ * cachedIndexLookup and the `debrid` cache namespace), for the same title asked
+ * for in another way: searchMediaReleases keeps the finished lists far longer.
+ */
+async function findMediaReleases(params: MediaSearch): Promise<DebridRelease[]> {
+  const { title, imdbId, mediaType, season, episode, limit = 20, debridTags = true, audioLang = 'en', audioBase = 'en', renew } = params
   const useApibay = mediaType === 'movie'
   const tvTarget = mediaType === 'tv' && season !== undefined && episode !== undefined ? { season, episode } : null
   const startedAt = Date.now()
@@ -1526,7 +1653,7 @@ export async function searchMediaReleases(params: {
                 await searchTorrentio(imdbId, mediaType === 'tv' ? 'series' : 'movie', season, episode, key)
               )
             ),
-          renewForS
+          renew
         ).catch((err: unknown) => {
           // Best-effort, but never silent: a host Torrentio refuses (it blocks
           // many datacenter IPs) otherwise looks exactly like "no releases".
@@ -1553,7 +1680,7 @@ export async function searchMediaReleases(params: {
   const tvApibayPromise: Promise<Array<ApibayResult & { coverage: TvReleaseCoverage }>> = tvTarget
     ? Promise.all(
         tvApibayQueries(title, tvTarget.season, tvTarget.episode).map((q) =>
-          cachedIndexLookup(`apibay:0:${q.toLowerCase()}`, () => fetchApibayResults(q, APIBAY_MAX_RESULTS, 0), renewForS).catch(
+          cachedIndexLookup(`apibay:0:${q.toLowerCase()}`, () => fetchApibayResults(q, APIBAY_MAX_RESULTS, 0), renew).catch(
             (err: unknown) => {
               logger.warn('apibay TV lookup failed', { q, error: err instanceof Error ? err.message : String(err) })
               return [] as ApibayResult[]
@@ -1579,7 +1706,7 @@ export async function searchMediaReleases(params: {
   const apibayPromise: Promise<ApibayResult[]> = useApibay
     ? cachedIndexLookup(`apibay:207:${title.toLowerCase()}`, () =>
         fetchApibayResults(title, APIBAY_MAX_RESULTS, 207),
-        renewForS
+        renew
       ).catch(() => [])
     : Promise.resolve([])
 

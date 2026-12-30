@@ -4,8 +4,7 @@
  * stubbed Real-Debrid.
  */
 
-import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test'
-import * as cache from '../services/cache'
+import { describe, it, expect, beforeEach, afterEach } from 'bun:test'
 import { holdRelease, preparePlayback, resetTorrentLookupForTests, searchMediaReleases } from './debrid'
 
 const HASH = 'ef'.repeat(20)
@@ -170,29 +169,7 @@ describe('holdRelease', () => {
   })
 })
 
-describe('searchMediaReleases — renewForS', () => {
-  it("keeps someone else's lookup as long as it was asked to, when it joins one under way", async () => {
-    const imdbId = `tt${Date.now()}7`
-    const kept: (number | undefined)[] = []
-    const set = spyOn(cache.debrid, 'set').mockImplementation(async (_key, _value, ttl) => {
-      kept.push(ttl)
-      return true
-    })
-    globalThis.fetch = (async (input: string | URL | Request) => {
-      await new Promise((resolve) => setTimeout(resolve, 30))
-      if (!String(input instanceof Request ? input.url : input).includes('/stream/movie/')) return json([])
-      return json({ streams: [{ name: '[RD+] Torrentio', title: 'Film.2026.1080p.x264-V\n👤 50 💾 2 GB', infoHash: HASH, fileIdx: 0 }] })
-    }) as typeof fetch
-    const search = { title: `Film ${imdbId}`, imdbId, mediaType: 'movie' as const }
-    try {
-      await Promise.all([searchMediaReleases(search), searchMediaReleases({ ...search, renewForS: 600 })])
-      await new Promise((resolve) => setTimeout(resolve, 20))
-    } finally {
-      set.mockRestore()
-    }
-    expect(kept.filter((ttl) => ttl === 600)).toHaveLength(2)
-  })
-
+describe('searchMediaReleases', () => {
   it('asks the indexers again, and what comes back answers the next search', async () => {
     const imdbId = `tt${Date.now()}`
     let asked = 0
@@ -208,7 +185,25 @@ describe('searchMediaReleases — renewForS', () => {
     const first = asked
     await searchMediaReleases(search)
     expect(asked).toBe(first)
-    await searchMediaReleases({ ...search, renewForS: 600 })
+    await searchMediaReleases({ ...search, renew: true })
     expect(asked).toBe(first * 2)
+    expect((await searchMediaReleases(search))[0].name).toBe('Film.2026.1080p.x264-V4')
+    expect(asked).toBe(first * 2)
+  })
+
+  it('searches once for everyone who opens the film at the same time', async () => {
+    const imdbId = `tt${Date.now()}8`
+    let asked = 0
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      if (!String(input instanceof Request ? input.url : input).includes('/stream/movie/')) return json([])
+      asked++
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      return json({ streams: [{ name: '[RD+] Torrentio\n1080p', title: 'Film.2026.1080p.x264-V\n👤 50 💾 2 GB', infoHash: HASH, fileIdx: 0 }] })
+    }) as typeof fetch
+    const search = { title: `Film ${imdbId}`, imdbId, mediaType: 'movie' as const }
+    const lists = await Promise.all(Array.from({ length: 100 }, () => searchMediaReleases(search)))
+    expect(lists.every((l) => l.length === 1)).toBe(true)
+    // With the Real-Debrid key and without
+    expect(asked).toBe(2)
   })
 })
