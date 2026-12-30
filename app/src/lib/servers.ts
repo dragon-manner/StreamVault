@@ -2,7 +2,7 @@ import { BEAMCUBE_SERVER_ID, DEBRID_SERVER_ID, serverOptions, type ServerOption 
 
 /**
  * The app offers two servers, not the website's whole lineup: Earth and
- * ⚡ Premium. Earth is Beamcube, the website's Altair and its default: no
+ * ⚡ Premium. Earth is Beamcube, the website's Altair: no
  * pop-ups, up to 4K, 3–9 s to a picture, and it says where the film is (see
  * STREAM_PROVIDER_LIST in src/lib/config.ts). It took Sirius's (VidFast's)
  * place on 2026-12-28. A long list of embeds that mostly lag only made viewers

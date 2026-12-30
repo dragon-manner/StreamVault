@@ -1,17 +1,16 @@
 /**
- * Altair (Beamcube, embed.beamcube.top), the server every film starts on: it
- * goes on from where the viewer was, a title it doesn't have starts on the next
- * server by itself, and one that breaks offers it. Deterministic: no agent
- * steps.
+ * Altair (Beamcube, embed.beamcube.top), picked from the list: it goes on from
+ * where the viewer was, says when it doesn't have a title, and offers another
+ * server when a film breaks. Deterministic: no agent steps.
  *
  * The stand-in posts what the real player posts (measured 2026-12-27),
  * 'ready' included, which it sends for an episode it doesn't have too.
  */
 
-import { expect } from 'e2e'
+import { expect, type Screen } from 'e2e'
 import type { Browser } from '@e2e-dev/web'
 import { signedInTest, test } from './fixtures'
-import { ANIME_SHOW, MOVIE, SHOW, watchPath } from '../fixtures/data'
+import { MOVIE, SHOW, watchPath } from '../fixtures/data'
 
 const MINUTE = 60
 
@@ -60,30 +59,17 @@ async function altair(browser: Browser, { has, duration = 0 }: { has: boolean; d
 const player = (browser: Browser) => browser.frameLocator('.player-frame iframe')
 const embed = (browser: Browser) => browser.locator('.player-frame iframe')
 
-const sirius = new RegExp('^https://vidfast\\.vc/')
-
-test('a film starts on Altair, the first in the list', { tags: ['smoke'] }, async ({ app, screen, browser, mockApi }) => {
-  await altair(browser, { has: true, duration: 148 * MINUTE })
-  await app.open(watchPath(MOVIE))
-  await expect(screen.getByRole('combobox', 'Server')).toContainText('Altair')
-  await screen.getByRole('button', /^Play/).first().tap()
-
-  await expect(embed(browser)).toHaveAttribute('src', new RegExp(`^https://embed\\.beamcube\\.top/embed/movie/${MOVIE.id}\\?`))
-  await expect(player(browser).getByText('At 0')).toBeVisible()
-  expect(mockApi.calls('GET', '/beamcube/check')[0].query.get('id')).toBe(String(MOVIE.id))
-})
-
-test('anime starts on Sirius: Altair is slow with it, or hasn’t got it', async ({ app, screen, browser }) => {
-  await app.open(watchPath(ANIME_SHOW))
-  await expect(screen.getByRole('combobox', 'Server')).toContainText('Sirius')
-  await screen.getByRole('button', /^Play/).first().tap()
-  await expect(embed(browser)).toHaveAttribute('src', new RegExp(`/tv/${ANIME_SHOW.id}/1/1\\?`))
-})
+/** Titles start on Sol: Altair is the viewer's own pick. */
+async function pickAltair(screen: Screen) {
+  await screen.getByRole('combobox', 'Server').tap()
+  await screen.getByRole('option', /^Altair/).tap()
+}
 
 signedInTest('a film goes on from where it was left', async ({ app, screen, browser, mockApi }) => {
   mockApi.state.continueWatching = [{ tmdbId: MOVIE.id, mediaType: 'movie', progress: 0.5, server: 'beamcube', updatedAt: '2026-01-01T00:00:00' }]
   await altair(browser, { has: true, duration: 148 * MINUTE })
   await app.open(watchPath(MOVIE))
+  await pickAltair(screen)
   await screen.getByRole('button', 'Resume').tap()
   await expect(player(browser).getByText(`At ${74 * MINUTE}`)).toBeVisible()
 })
@@ -94,6 +80,7 @@ signedInTest('so does an episode whose running time only the player knows', asyn
   ]
   await altair(browser, { has: true, duration: 48 * MINUTE })
   await app.open(watchPath(SHOW))
+  await pickAltair(screen)
   await screen.getByRole('button', 'Resume S2 · E3').tap()
   await expect(embed(browser)).toHaveAttribute('src', new RegExp(`/embed/tv/${SHOW.id}/2/3\\?`))
   await expect(player(browser).getByText(`At ${24 * MINUTE}`)).toBeVisible()
@@ -101,63 +88,47 @@ signedInTest('so does an episode whose running time only the player knows', asyn
 
 const LACKS_IT = { json: { available: false, type: 'movie', embedUrl: '', error: 'Title not found' } }
 
-test('a title Altair doesn’t have starts on the next server by itself', async ({ app, screen, browser, mockApi }) => {
-  mockApi.on('GET', '/beamcube/check', LACKS_IT)
-  await app.open(watchPath(MOVIE))
-  await expect(screen.getByRole('combobox', 'Server')).toContainText('Sirius')
-  await screen.getByRole('button', /^Play/).first().tap()
-  await expect(embed(browser)).toHaveAttribute('src', sirius)
-})
-
-signedInTest('and goes on there when it was left on Altair', async ({ app, screen, browser, mockApi }) => {
-  mockApi.state.continueWatching = [{ tmdbId: MOVIE.id, mediaType: 'movie', progress: 0.5, server: 'beamcube', updatedAt: '2026-01-01T00:00:00' }]
-  mockApi.on('GET', '/beamcube/check', LACKS_IT)
-  await app.open(watchPath(MOVIE))
-  await screen.getByRole('button', 'Resume').tap()
-  await expect(embed(browser)).toHaveAttribute('src', sirius)
-})
-
-test('picked by hand, Altair stays, says it doesn’t have the title and offers the next server', async ({ app, screen, browser, mockApi }) => {
+test('it says it doesn’t have a title, and offers another server', async ({ app, screen, browser, mockApi }) => {
   mockApi.on('GET', '/beamcube/check', LACKS_IT)
   await altair(browser, { has: false })
   await app.open(watchPath(MOVIE))
-  const server = screen.getByRole('combobox', 'Server')
-  await expect(server).toContainText('Sirius')
-  await server.tap()
-  await screen.getByRole('option', /^Altair/).tap()
+  await pickAltair(screen)
   await screen.getByRole('button', /^Play/).first().tap()
   await expect(player(browser).getByText('Loading')).toBeVisible()
   await expect(screen.getByText('This server doesn’t have this title.')).toBeVisible()
-  await screen.getByRole('button', 'Try Sirius').tap()
-  await expect(embed(browser)).toHaveAttribute('src', sirius)
+  await screen.getByRole('button', 'Try Sol').tap()
+  await expect(embed(browser)).toHaveAttribute('src', /^https:\/\/www\.vidy\.st\//)
 })
 
-test('a check that fails isn’t a no: the film starts on Altair', async ({ app, screen, browser, mockApi }) => {
+test('a check that fails isn’t a no: the film plays', async ({ app, screen, browser, mockApi }) => {
   mockApi.on('GET', '/beamcube/check', { json: { available: false, type: 'movie', embedUrl: '', error: 'Timed out', transient: true } })
   await altair(browser, { has: true, duration: 148 * MINUTE })
   await app.open(watchPath(MOVIE))
+  await pickAltair(screen)
   await screen.getByRole('button', /^Play/).first().tap()
   await expect(player(browser).getByText('At 0')).toBeVisible()
-  await expect(screen.getByRole('button', 'Try Sirius')).toBeHidden()
+  await expect(screen.getByRole('button', 'Try Sol')).toBeHidden()
 })
 
 test('a film that breaks midway offers another server, until it plays again', async ({ app, screen, browser }) => {
   await altair(browser, { has: true, duration: 148 * MINUTE })
   await app.open(watchPath(MOVIE))
+  await pickAltair(screen)
   await screen.getByRole('button', /^Play/).first().tap()
   await expect(player(browser).getByText('At 0')).toBeVisible()
-  await expect(screen.getByRole('button', 'Try Sirius')).toBeHidden()
+  await expect(screen.getByRole('button', 'Try Sol')).toBeHidden()
 
   await player(browser).getByRole('button', { name: 'Break' }).click()
-  await expect(screen.getByRole('button', 'Try Sirius')).toBeVisible()
+  await expect(screen.getByRole('button', 'Try Sol')).toBeVisible()
   await player(browser).getByRole('button', { name: 'Mend' }).click()
-  await expect(screen.getByRole('button', 'Try Sirius')).toBeHidden()
+  await expect(screen.getByRole('button', 'Try Sol')).toBeHidden()
 })
 
 signedInTest('TMDB is minutes out: once Altair says how long the film is, it goes to the very place', async ({ app, screen, browser, mockApi }) => {
   mockApi.state.continueWatching = [{ tmdbId: MOVIE.id, mediaType: 'movie', progress: 0.5, server: 'beamcube', updatedAt: '2026-01-01T00:00:00' }]
   await altair(browser, { has: true, duration: 152 * MINUTE })
   await app.open(watchPath(MOVIE))
+  await pickAltair(screen)
   await screen.getByRole('button', 'Resume').tap()
   await expect(embed(browser)).toHaveAttribute('src', new RegExp(`[?&]start=${74 * MINUTE}(&|$)`))
   await expect(player(browser).getByText(`At ${76 * MINUTE}`)).toBeVisible()
@@ -168,13 +139,14 @@ signedInTest('back from Premium, Altair goes on from where the film is by then',
   await altair(browser, { has: true, duration: 148 * MINUTE })
   await app.open(watchPath(MOVIE))
   test.skip((await browser.evaluate(() => window.innerWidth)) < 768, 'on a phone the player fills the screen: no server list while it plays')
+  await pickAltair(screen)
   await screen.getByRole('button', 'Resume').tap()
   await expect(player(browser).getByText(`At ${37 * MINUTE}`)).toBeVisible()
   await player(browser).getByRole('button', { name: 'To the middle' }).click()
   await expect(player(browser).getByText(`At ${74 * MINUTE}`)).toBeVisible()
   // The stream breaks there: the 0 it then says it's at isn't the viewer's place
   await player(browser).getByRole('button', { name: 'Break' }).click()
-  await expect(screen.getByRole('button', 'Try Sirius')).toBeVisible()
+  await expect(screen.getByRole('button', 'Try Sol')).toBeVisible()
 
   await screen.getByRole('combobox', 'Server').tap()
   await screen.getByRole('option', /^Premium/).tap()

@@ -10,6 +10,8 @@
  * It's another site's message, so nothing in it is taken on trust.
  */
 
+import { VIDY_SERVER_ID } from './config'
+
 export const BEAMCUBE_ORIGIN = 'https://embed.beamcube.top'
 
 export type BeamcubeEventName = 'ready' | 'play' | 'pause' | 'seeked' | 'ended' | 'time' | 'episode' | 'error'
@@ -104,13 +106,18 @@ export function readBeamcubeEvent(message: unknown): BeamcubeEvent | null {
  * couldn't be played sent one of the second). So from Beamcube only a time that
  * moves on counts. One watcher per sitting: a new one once it's sent somewhere,
  * or after an error.
+ *
+ * Sol (Vidy) posts its watch history every second from the moment its page is
+ * in, for a film that doesn't exist too, and 'play' before a picture (measured
+ * 2026-12-30): from it, only an event with a time past 0 counts.
  */
-export function playbackWatcher(): (message: unknown) => boolean {
+export function playbackWatcher(server?: string): (message: unknown) => boolean {
   let from: number | null = null
   return (message) => {
     const beamcube = readBeamcubeEvent(message)
     if (!beamcube) {
-      const type = fields(message)?.type
+      const { type, data } = fields(message) ?? {}
+      if (server === VIDY_SERVER_ID) return type === 'PLAYER_EVENT' && Number(fields(data)?.currentTime) > 0
       return type === 'MEDIA_DATA' || type === 'PLAYER_EVENT'
     }
     // A jump isn't the film moving on: it's judged from where it lands

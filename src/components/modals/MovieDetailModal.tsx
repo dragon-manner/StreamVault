@@ -88,7 +88,7 @@ export function MovieDetailModal({
   // one is mounted: rendering both and hiding one with CSS would duplicate
   // every control on the screen (two Play buttons, two server pickers).
   const isMobile = useIsMobile()
-  const [server, setServer] = useState(() => startingServer(initialMedia, mode, isAdminAuthenticated(), initialServer))
+  const [server, setServer] = useState(() => startingServer(mode, isAdminAuthenticated(), initialServer))
   /** The embed's frame: brightened or dimmed as a whole — its picture is another site's (Premium's controls have their own). */
   const [frameEl, setFrameEl] = useState<HTMLIFrameElement | null>(null)
   const embedBrightness = usePlayerBrightness(server === DEBRID_SERVER_ID ? null : frameEl)
@@ -175,17 +175,14 @@ export function MovieDetailModal({
     setEpisode(resumeEpisode)
   }, [picked, isPlaying, resumeSeason, resumeEpisode])
   const serverPicked = useRef(!!initialServer)
-  /** Chosen from the list, here: it stays, even without this title. */
-  const pickedByHand = useRef(false)
   const pickServer = (id: string) => {
     serverPicked.current = true
-    pickedByHand.current = true
     setServer(id)
   }
   const resumeServer = resume?.server
   useEffect(() => {
-    if (resumeServer && !serverPicked.current && !isPlaying) setServer(startingServer(initialMedia, mode, isAdminAuthenticated(), resumeServer))
-  }, [resumeServer, isPlaying, mode, initialMedia])
+    if (resumeServer && !serverPicked.current && !isPlaying) setServer(startingServer(mode, isAdminAuthenticated(), resumeServer))
+  }, [resumeServer, isPlaying, mode])
 
   const trailer = useTrailer(typedMode, initialMedia.id)
   const [trailerOpen, setTrailerOpen] = useState(false)
@@ -229,11 +226,6 @@ export function MovieDetailModal({
     setFailed((all) => new Set(all).add(server))
     pickServer(otherServer)
   }
-  // The server says it hasn't got this one: it starts on the next, unless they chose this server here
-  const lacksIt = embed.missing && !embed.started
-  useEffect(() => {
-    if (lacksIt && !pickedByHand.current) setServer(nextServer(server))
-  }, [lacksIt, server])
 
   /**
    * Share sheet on mobile, clipboard everywhere else. `navigator.share` must be

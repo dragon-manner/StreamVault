@@ -48,16 +48,16 @@ export interface StreamProvider {
 /**
  * Ordered as they appear in the server dropdown, above ⚡ Premium, which sits
  * last (see serverOptions). The first entry is the default server — what a
- * playback starts on, unless the title is one it's no good at (startingServer);
- * the rest are fallbacks the user can switch to. The app offers only the first
- * of these, under the name Earth, plus Premium (app/src/lib/servers.ts).
+ * playback starts on (startingServer); the rest are fallbacks the user can
+ * switch to. The app offers only Beamcube, under the name Earth, plus Premium
+ * (app/src/lib/servers.ts).
  *
  * Lineup and order come from a real-playback test on 2026-11-23/24: 21
  * servers played in headed Chromium, framed from the production origin, across
  * 11 titles (Fight Club, Sinners, 3 Idiots, Laapataa Ladies, Tokyo Story,
  * Breaking Bad, Severance S2, Panchayat, Frieren), reading the <video> element
  * itself (shadow DOM included) for start time, resolution, smoothness and seek
- * recovery. Beamcube came later (2026-12-27) and leads since 2026-12-28.
+ * recovery. Beamcube came later (2026-12-27); Sol leads since 2026-12-30.
  * Ids are kept for servers that stayed, so saved continue-watching rows still
  * resume on them.
  *
@@ -75,36 +75,30 @@ export interface StreamProvider {
  */
 export const STREAM_PROVIDER_LIST: readonly StreamProvider[] = [
   {
-    // Beamcube (embed.beamcube.top), the player behind fli.cx: no pop-ups, up
-    // to 4K, 3–9s to a picture. The default since 2026-12-28, and the app's one
-    // embed ("Earth"). Its check knew 212 of 214 titles off the home screens'
-    // lists that day; it names a quality for the ones it holds itself (nearly
-    // all films, series that are out now), and those play. For the rest — anime
-    // and Hindi serials mostly — it looks elsewhere as they start: 14 of 24
-    // played. Anime comes from ani.pm inside it, 16–19s, and may ignore a seek;
-    // Naruto, One Piece, Dragon Ball Z, Spirited Away and Your Name didn't play
-    // (they do on Sirius), so anime doesn't start here (startingServer).
-    // Options: autoplay=1, start=<sec>, sub=<lang|off>, color=<hex>, next=0,
-    // episodes=0. Posts `{ player: 'beamcube', event, season, episode, time,
-    // duration }` events and accepts commands via postMessage. `next=0` and
-    // `episodes=0` keep episode navigation under StreamVault's control.
-    // Availability and quality are checked via backend GET /beamcube/check,
-    // which says yes to an episode that doesn't exist (with no quality); its
-    // player then says 'ready' and nothing more (see lib/playerReport).
-    id: 'beamcube',
-    name: 'Altair',
-    tv: 'https://embed.beamcube.top/embed/tv/{tmdbId}/{season}/{episode}?autoplay=1&color=2563EB&sub=en&next=0&episodes=0',
-    movie: 'https://embed.beamcube.top/embed/movie/{tmdbId}?autoplay=1&color=2563EB&sub=en',
+    // Vidy (vidy.st), the player behind movy.sx — up to 4K, its own quality /
+    // location / audio / subtitle menus, and a public embed API (vidy.st →
+    // Docs). It redirects vidy.st → www.vidy.st, so the templates point at www
+    // directly. Flags: `color` is the accent (hex, no #), `autoplay=true`
+    // starts with sound once a stream is found. It posts MEDIA_DATA about once
+    // a second (JSON strings), film or not: only a PLAYER_EVENT whose time is
+    // past 0 means it plays (playbackWatcher). `progress=<sec>` is where it
+    // starts; it takes no orders once it's going. The default since 2026-12-30:
+    // 9 of 9 that day, 1080p, a picture in 4–5s for films and 9–17s for series
+    // and anime — Naruto, One Piece and Spirited Away too.
+    id: 'vidy',
+    name: 'Sol',
+    tv: 'https://www.vidy.st/tv/{tmdbId}/{season}/{episode}?autoplay=true&color=2563EB',
+    movie: 'https://www.vidy.st/movie/{tmdbId}?autoplay=true&color=2563EB',
     quality: '4K, 1080p',
     badge: '4K',
     seekSupport: 'excellent',
-    description: 'Beamcube — up to 4K, quick to start, resumes where you left off',
-    messageOrigins: ['https://embed.beamcube.top'],
+    description: 'Vidy — up to 4K, pick quality, location, audio and subtitles in the player',
+    messageOrigins: ['https://www.vidy.st'],
     reportsPlayback: true,
   },
   {
     // 11 of 11 test titles, all 1080p, ~7s to a picture, autoplays. The default
-    // until 2026-12-28; still where a title Altair is no good at starts.
+    // until 2026-12-28; the first one offered when Sol doesn't play.
     id: 'vidfast_pro',
     name: 'Sirius',
     tv: 'https://vidfast.vc/tv/{tmdbId}/{season}/{episode}?autoPlay=true',
@@ -115,25 +109,6 @@ export const STREAM_PROVIDER_LIST: readonly StreamProvider[] = [
     description: 'VidFast — played all 11 test titles in 1080p, fastest to start',
     // vidfast.pro only redirects here; vidfast.domains lists .vc as current.
     messageOrigins: ['https://vidfast.vc'],
-    reportsPlayback: true,
-  },
-  {
-    // Vidy (vidy.st), the player behind movy.sx — up to 4K, its own quality /
-    // location / audio / subtitle menus, and a public embed API (vidy.st →
-    // Docs). It redirects vidy.st → www.vidy.st, so the templates point at www
-    // directly. Flags: `color` is the accent (hex, no #), `autoplay=true`
-    // starts with sound once a stream is found. It posts MEDIA_DATA about once
-    // a second (JSON strings) while it plays. 10 of 11, but slower to start
-    // (~10–13s) than VidFast, so it comes after it.
-    id: 'vidy',
-    name: 'Sol',
-    tv: 'https://www.vidy.st/tv/{tmdbId}/{season}/{episode}?autoplay=true&color=2563EB',
-    movie: 'https://www.vidy.st/movie/{tmdbId}?autoplay=true&color=2563EB',
-    quality: '4K, 1080p',
-    badge: '4K',
-    seekSupport: 'excellent',
-    description: 'Vidy — up to 4K, pick quality, location, audio and subtitles in the player',
-    messageOrigins: ['https://www.vidy.st'],
     reportsPlayback: true,
   },
   {
@@ -192,6 +167,36 @@ export const STREAM_PROVIDER_LIST: readonly StreamProvider[] = [
     seekSupport: 'good',
     description: 'Viduki — played 9 of 11 test titles, no pop-ups',
     messageOrigins: ['https://www.viduki.net'],
+    reportsPlayback: true,
+  },
+  {
+    // Beamcube (embed.beamcube.top), the player behind fli.cx: no pop-ups, up
+    // to 4K, 3–9s to a picture. The app's one embed ("Earth"), and the site's
+    // default on 2026-12-28/30. Last since: Cloudflare shut the hosts its video
+    // comes from (v.starlantern.top answers 403), so nothing plays, while its
+    // check still says it has everything. Its check knew 212 of 214 titles off the home screens'
+    // lists that day; it names a quality for the ones it holds itself (nearly
+    // all films, series that are out now), and those play. For the rest — anime
+    // and Hindi serials mostly — it looks elsewhere as they start: 14 of 24
+    // played. Anime comes from ani.pm inside it, 16–19s, and may ignore a seek;
+    // Naruto, One Piece, Dragon Ball Z, Spirited Away and Your Name didn't play
+    // (they do on Sol and Sirius).
+    // Options: autoplay=1, start=<sec>, sub=<lang|off>, color=<hex>, next=0,
+    // episodes=0. Posts `{ player: 'beamcube', event, season, episode, time,
+    // duration }` events and accepts commands via postMessage. `next=0` and
+    // `episodes=0` keep episode navigation under StreamVault's control.
+    // Availability and quality are checked via backend GET /beamcube/check,
+    // which says yes to an episode that doesn't exist (with no quality); its
+    // player then says 'ready' and nothing more (see lib/playerReport).
+    id: 'beamcube',
+    name: 'Altair',
+    tv: 'https://embed.beamcube.top/embed/tv/{tmdbId}/{season}/{episode}?autoplay=1&color=2563EB&sub=en&next=0&episodes=0',
+    movie: 'https://embed.beamcube.top/embed/movie/{tmdbId}?autoplay=1&color=2563EB&sub=en',
+    quality: '4K, 1080p',
+    badge: '4K',
+    seekSupport: 'excellent',
+    description: 'Beamcube — up to 4K, quick to start, resumes where you left off',
+    messageOrigins: ['https://embed.beamcube.top'],
     reportsPlayback: true,
   },
 ] as const
@@ -389,6 +394,9 @@ export const DEBRID_SERVER_ID = 'debrid'
 /** The id Real-Debrid's server had while it was TorBox — still in saved continue-watching rows. */
 export const LEGACY_TORBOX_SERVER_ID = 'torbox'
 
+/** Vidy's server id (www.vidy.st): Sol, the default. */
+export const VIDY_SERVER_ID = 'vidy'
+
 /** Beamcube embed server id and origin (embed.beamcube.top). */
 export const BEAMCUBE_SERVER_ID = 'beamcube'
 export const BEAMCUBE_ORIGIN = 'https://embed.beamcube.top'
@@ -396,11 +404,11 @@ export const BEAMCUBE_ORIGIN = 'https://embed.beamcube.top'
 /** One entry in the server dropdown. */
 export interface ServerOption {
   id: string
-  /** "Premium", "Altair" */
+  /** "Premium", "Sol" */
   name: string
   /** The whole entry as plain text, for places that can't style parts of it (a native <select>). */
   label: string
-  /** What it streams in — Premium's "4K/1080p", Altair's "4K", Sirius's "HD". */
+  /** What it streams in — Premium's "4K/1080p", Sol's "4K", Sirius's "HD". */
   detail?: string
   /** Premium only: it won't play for this viewer (not the admin, not an approved account). */
   locked?: boolean
@@ -412,7 +420,7 @@ export interface ServerOption {
  * Torrentio) rather than fuzzy title text, so season packs vs per-episode
  * releases aren't the reliability problem they'd be with title matching alone.
  *
- * It always comes last — Altair (Beamcube) first, then the rest, then Premium —
+ * It always comes last — Sol (Vidy) first, then the rest, then Premium —
  * for everyone. Premium plays for the admin and for accounts the admin
  * approved (the backend enforces it); everyone else sees it with a lock.
  */
@@ -437,7 +445,7 @@ export function serverOptions(
   return [...providers, premium]
 }
 
-/** The server a playback starts on when nothing picked one: the first in the dropdown — Altair (Beamcube). */
+/** The server a playback starts on when nothing picked one: the first in the dropdown — Sol (Vidy). */
 export function defaultServer(mode: MediaMode): string {
   return serverOptions(mode)[0].id
 }

@@ -219,17 +219,22 @@ describe('stream provider registry', () => {
       'https://embed.beamcube.top/embed/movie/550?autoplay=1&color=2563EB&sub=en'
     )
   })
+  it('tells Sol (Vidy) where to start, in whole seconds', () => {
+    const from = (startSeconds?: number) => buildEmbedUrl('tv', 'vidy', 1396, { season: 2, episode: 3, startSeconds })
+    expect(from(1200.8)).toBe('https://www.vidy.st/tv/1396/2/3?autoplay=true&color=2563EB&progress=1200')
+    for (const top of [undefined, 0, -5, NaN]) expect(from(top)).toBe('https://www.vidy.st/tv/1396/2/3?autoplay=true&color=2563EB')
+  })
 });
 
 describe('serverOptions', () => {
-  it('starts on Altair (Beamcube, 4K), then Sirius (VidFast), Sol (Vidy, 4K), and Premium last for movies and TV', () => {
+  it('starts on Sol (Vidy, 4K), then Sirius (VidFast), with Altair after the other embeds and Premium last for movies and TV', () => {
     const options = serverOptions('movie')
-    expect(options[0]).toMatchObject({ id: 'beamcube', name: 'Altair', detail: '4K', label: 'Altair (4K)' })
+    expect(options[0]).toMatchObject({ id: 'vidy', name: 'Sol', detail: '4K', label: 'Sol (4K)' })
     expect(options[1]).toMatchObject({ id: 'vidfast_pro', name: 'Sirius', detail: 'HD', label: 'Sirius (HD)' })
-    expect(options[2]).toMatchObject({ id: 'vidy', name: 'Sol', detail: '4K', label: 'Sol (4K)' })
+    expect(options.at(-2)).toMatchObject({ id: 'beamcube', name: 'Altair', detail: '4K', label: 'Altair (4K)' })
     expect(options.at(-1)).toMatchObject({ id: DEBRID_SERVER_ID, name: 'Premium', detail: '4K/1080p' })
-    expect(defaultServer('movie')).toBe('beamcube')
-    expect(defaultServer('tv')).toBe('beamcube')
+    expect(defaultServer('movie')).toBe('vidy')
+    expect(defaultServer('tv')).toBe('vidy')
   })
 
   it('locks Premium for whoever may not use it, and keeps it last for those who may', () => {
@@ -237,7 +242,7 @@ describe('serverOptions', () => {
     expect(premium(false)).toMatchObject({ id: DEBRID_SERVER_ID, locked: true, label: 'Premium (4K/1080p) · Invite only' })
     expect(premium(true)).toMatchObject({ id: DEBRID_SERVER_ID, locked: false, label: 'Premium (4K/1080p)' })
     // Having Premium doesn't change what plays by default
-    expect(serverOptions('movie', { unlocked: true })[0].id).toBe('beamcube')
+    expect(serverOptions('movie', { unlocked: true })[0].id).toBe('vidy')
   })
 
   it('offers only the embed servers outside movies and TV, labelled by name and tag', () => {

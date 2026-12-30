@@ -1,4 +1,4 @@
-import { BEAMCUBE_ORIGIN, BEAMCUBE_SERVER_ID, CONFIG, Media, MediaMode } from './config'
+import { BEAMCUBE_ORIGIN, BEAMCUBE_SERVER_ID, CONFIG, VIDY_SERVER_ID, Media, MediaMode } from './config'
 import type { SkipSegments } from './skipSegments'
 import { getProviderById, WATCH_REGION } from './ottProviders'
 import { getDeviceContext } from './telemetry'
@@ -715,8 +715,11 @@ export function buildEmbedUrl(
     return withBeamcubeOptions(base, { startSeconds, subtitleLang })
   }
 
-  const finalize = (url: string): string =>
-    provider === BEAMCUBE_SERVER_ID ? withBeamcubeOptions(url, { startSeconds, subtitleLang }) : url
+  const finalize = (url: string): string => {
+    if (provider === BEAMCUBE_SERVER_ID) return withBeamcubeOptions(url, { startSeconds, subtitleLang })
+    if (provider === VIDY_SERVER_ID && startSeconds && Number.isFinite(startSeconds) && startSeconds > 0) return `${url}&progress=${Math.floor(startSeconds)}`
+    return url
+  }
 
   const tvUrl = (): string => {
     const template = providers[provider]

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { BEAMCUBE_ORIGIN, BEAMCUBE_SERVER_ID, CONFIG } from '@/lib/config'
+import { BEAMCUBE_ORIGIN, BEAMCUBE_SERVER_ID, CONFIG, VIDY_SERVER_ID } from '@/lib/config'
 import { buildEmbedUrl, fetchBeamcubeCheck } from '@/lib/api'
 import { playbackWatcher, readBeamcubeEvent, readPlayerMessage, readPlayerPosition, sendBeamcubeCommand, type PlayerPosition } from '@/lib/playerReport'
 import { placeToResume, rememberedItem } from '@/lib/watching'
@@ -77,13 +77,16 @@ export function useEmbedPlayback(playing: EmbedPlaying): EmbedPlayback {
 
     // Settled once, as it starts: what's saved while it plays mustn't start it over
     const { runtime } = now.current
-    const from = server === BEAMCUBE_SERVER_ID ? placeToResume(rememberedItem(now.current.account, kind, id), kind === 'tv' ? { season, episode } : undefined) : 0
+    const isVidy = server === VIDY_SERVER_ID
+    const from = isVidy || server === BEAMCUBE_SERVER_ID ? placeToResume(rememberedItem(now.current.account, kind, id), kind === 'tv' ? { season, episode } : undefined) : 0
     // TMDB's running time is only near the film's own (26 minutes of anime are 25 to it), and most series
     // have none: once the player says how long it really is, it's sent to the very place
-    let place = from
-    setUrl(buildEmbedUrl(kind, server, id, { season, episode, startSeconds: runtime ? from * runtime * 60 : undefined }))
+    // (Vidy is told in its address only, and goes there a second into the film: told already, it's left to it.)
+    let place = isVidy && runtime ? 0 : from
+    const open = (startSeconds?: number) => setUrl(buildEmbedUrl(kind, server, id, { season, episode, startSeconds }))
+    open(runtime ? from * runtime * 60 : undefined)
 
-    let hasStarted = playbackWatcher()
+    let hasStarted = playbackWatcher(server)
     let moving = false
     let timer = setTimeout(() => setStalled(true), PAGE_WITHIN_MS)
     pageIsIn.current = () => {
@@ -104,7 +107,7 @@ export function useEmbedPlayback(playing: EmbedPlaying): EmbedPlayback {
       if (beamcube?.event === 'error') {
         // Midway too: another server is offered until the film moves on again
         clearTimeout(timer)
-        hasStarted = playbackWatcher()
+        hasStarted = playbackWatcher(server)
         moving = false
         setStarted(false)
         setStalled(true)
@@ -123,8 +126,9 @@ export function useEmbedPlayback(playing: EmbedPlaying): EmbedPlayback {
         const isThere = !place || Math.abs(time - at.position) <= NEAR_S
         place = 0
         if (!isThere) {
-          sendBeamcubeCommand(now.current.frame, { command: 'seek', time })
-          hasStarted = playbackWatcher()
+          if (isVidy) open(time)
+          else sendBeamcubeCommand(now.current.frame, { command: 'seek', time })
+          hasStarted = playbackWatcher(server)
           return
         }
         now.current.onPosition(at)

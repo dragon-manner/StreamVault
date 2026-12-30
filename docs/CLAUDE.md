@@ -345,17 +345,21 @@ only (no Premium downloads). Members are emailed with
 run by default, `--send --log <file>` never mails anyone twice). E2E:
 `mockApi.state.premiumPromo`, `e2e/tests/premium-free-for-all.e2e.ts`.
 
-### The free servers: Altair on the site, Earth in the app
-Both are Beamcube (`beamcube`, embed.beamcube.top), the default since
-2026-12-28: no pop-ups, up to 4K, and its player says where the film is. The
-website lists eight embeds (`STREAM_PROVIDER_LIST`, first = default) and
-starts on the first, but **anime starts on Sirius** (VidFast): Beamcube gets
-it from another site, slower, and One Piece, Naruto and Spirited Away not at
-all (`src/lib/startingServer.ts`). When the availability check says Altair
-hasn't got a title, the site goes on to the next server by itself, unless the
-viewer picked it; a film that doesn't start gets a one-tap "Try Sirius". The
-app has Earth and Premium only (`app/src/lib/servers.ts`; the user had Sirius
-taken out).
+### The free servers: Sol on the site, Earth in the app
+The website lists eight embeds (`STREAM_PROVIDER_LIST`, first = default) and
+every title starts on the first, anime too: Sol (Vidy, `vidy`, www.vidy.st),
+since 2026-12-30 (`src/lib/startingServer.ts`). A film that doesn't start gets
+a one-tap "Try Sirius". Altair (Beamcube, `beamcube`, embed.beamcube.top) led
+for two days and is last now: Cloudflare shut its video hosts (`curl -I
+https://v.starlantern.top/` answers 403 while that lasts) though its check still
+says it has everything, so a title saved on it starts on Sol. The app has Earth,
+which is Beamcube too, and Premium only (`app/src/lib/servers.ts`; the user had
+Sirius taken out).
+
+Sol posts its watch history every second whether or not there's a film, so
+`playbackWatcher('vidy')` counts only a time past 0. It takes no commands: where
+to start goes in its address (`progress=<sec>`), and when nobody knows an
+episode's length beforehand, the frame is opened again once the player says it.
 
 `src/hooks/useEmbedPlayback.ts` runs an embed for both: where it starts
 (`placeToResume`), whether the film really moves (`ready` and `play` prove
