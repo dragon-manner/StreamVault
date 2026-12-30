@@ -2,9 +2,9 @@ import { describe, it, expect } from 'bun:test'
 import { apkLinkFor } from './apkLinks'
 
 describe('apkLinkFor', () => {
-  it('sends the ways a TV keyboard mistypes /tvapk to the TV build', () => {
+  it('sends the ways a TV keyboard mistypes /tvapk to the newest APK', () => {
     for (const path of ['/tvapk', '/tvapk/', '/TVAPK', '/Tvapk', '/tvapk.', '/tv-apk', '/tvapk%20', '//tvapk']) {
-      expect(apkLinkFor(decodeURIComponent(path))).toEndWith('/StreamVault-TV.apk')
+      expect(apkLinkFor(decodeURIComponent(path))).toEndWith('/StreamVault.apk')
     }
   })
 

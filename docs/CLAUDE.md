@@ -605,9 +605,9 @@ thread) and shrinks its budget. `Diagnostics.java` writes
 down Java crashes, those events and Android's exit reason (11+); the TV shows
 it once at start (`useTvCrashReport`), since a TV has no log to read. **TV-only builds**:
 `gh workflow run app-release.yml -f tv_only=true` builds just the APK, tags
-it `tv-v<version>` (pre-release) and mirrors `latest-tv.json`, which only the
-TV app reads (`updates.ts`), so phones and computers get no prompt;
-`stream-vault.site/tvapk` is always the newest TV build. Sign-in goes through a phone:
+it `tv-v<version>` (pre-release), which only the TV app looks at
+(`app/src/native/releases.ts`), so phones and computers get no prompt;
+`stream-vault.site/tvapk` is the newest full release's APK. Sign-in goes through a phone:
 `/tv-link` on the backend (codes live 10 min in the cache), `/activate` on the
 site, the relay in `src/lib/appSignIn.ts`. `stream-vault.site/apk` (vercel.json)
 redirects to the newest APK for Downloader. Force TV mode in a desktop browser

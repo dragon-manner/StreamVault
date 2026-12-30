@@ -537,21 +537,18 @@ function registerIpc() {
     return { bytes: s.bavail * s.bsize }
   })
 
-  // Self-update: fetch the new AppImage / Windows installer (from the Supabase
-  // mirror in parts, or GitHub in one piece), check it, then either swap the
+  // Self-update: fetch the new AppImage / Windows installer from
+  // GitHub, check it, then either swap the
   // AppImage and restart, or run the installer — silently, over this install,
   // keeping the app's data (--updated), and starting the new version after (--force-run).
   ipcMain.handle('sv:install-update', async (_e, { urls, sha256 }) => {
     if (!SELF_UPDATE) return { ok: false, reason: "This copy doesn't update itself — install the new version from the releases page." }
-    const allowed = [
-      'https://github.com/dragon-manner/StreamVault/releases/download/',
-      'https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/',
-    ]
-    if (!Array.isArray(urls) || urls.length === 0 || !urls.every((u) => typeof u === 'string' && allowed.some((a) => u.startsWith(a)))) {
+    const releases = 'https://github.com/dragon-manner/StreamVault/releases/download/'
+    if (!Array.isArray(urls) || urls.length === 0 || !urls.every((u) => typeof u === 'string' && u.startsWith(releases))) {
       return { ok: false, reason: 'Unexpected update address.' }
     }
-    // Nothing is installed without a checksum to hold it to: the mirror's
-    // latest.json carries one, and so does every GitHub release asset (digest).
+    // Nothing is installed without a checksum to hold it to: every GitHub
+    // release asset carries one (digest).
     if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(sha256)) {
       return { ok: false, reason: "This update can't be checked — install it from the releases page." }
     }

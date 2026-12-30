@@ -16,37 +16,37 @@ The same library, account, servers and My List as [stream-vault.site](https://st
 | | Download | Updates |
 |---|---|---|
 | 🐧 **Linux** | [`StreamVault.AppImage`](https://github.com/dragon-manner/StreamVault/releases/latest/download/StreamVault.AppImage) · [`.deb`](https://github.com/dragon-manner/StreamVault/releases/latest/download/StreamVault.deb) · [`.pacman`](https://github.com/dragon-manner/StreamVault/releases/latest/download/StreamVault.pacman) | AppImage updates itself |
-| 🤖 **Android** | [`StreamVault.apk`](https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/StreamVault.apk) | Updates itself |
+| 🤖 **Android** | [`StreamVault.apk`](https://github.com/dragon-manner/StreamVault/releases/latest/download/StreamVault.apk) | Updates itself |
 | 📺 **Android TV / Google TV** | the same APK: in Downloader, enter `stream-vault.site/apk` | Updates itself |
 | 🪟 **Windows** | [`StreamVault-Setup.exe`](https://github.com/dragon-manner/StreamVault/releases/latest/download/StreamVault-Setup.exe) | Updates itself |
 
-Every version is on the [releases page](https://github.com/dragon-manner/StreamVault/releases). If GitHub downloads crawl for you, the Linux commands below fetch from the fast mirror instead.
+Every version is on the [releases page](https://github.com/dragon-manner/StreamVault/releases).
 
 ### 🐧 Linux
 
-**AppImage (any distro).** This one command downloads it from the fast mirror into `~/Applications` and starts it. On first run it adds itself, with its icon, to your applications menu:
+**AppImage (any distro).** This one command downloads it into `~/Applications` and starts it. On first run it adds itself, with its icon, to your applications menu:
 
 ```bash
-mkdir -p ~/Applications && cd ~/Applications && curl -fL "https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/linux/StreamVault.AppImage.part[1-4]" > StreamVault.AppImage && chmod +x StreamVault.AppImage && ./StreamVault.AppImage
+mkdir -p ~/Applications && cd ~/Applications && curl -fL "https://github.com/dragon-manner/StreamVault/releases/latest/download/StreamVault.AppImage" -o StreamVault.AppImage && chmod +x StreamVault.AppImage && ./StreamVault.AppImage
 ```
 
 **Arch / EndeavourOS / Manjaro:**
 
 ```bash
-curl -fL "https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/linux/StreamVault.pacman.part[1-4]" > StreamVault.pacman && sudo pacman -U StreamVault.pacman
+curl -fL "https://github.com/dragon-manner/StreamVault/releases/latest/download/StreamVault.pacman" -o StreamVault.pacman && sudo pacman -U StreamVault.pacman
 ```
 
 **Debian / Ubuntu / Mint:**
 
 ```bash
-curl -fL "https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/linux/StreamVault.deb.part[1-4]" > StreamVault.deb && sudo apt install ./StreamVault.deb
+curl -fL "https://github.com/dragon-manner/StreamVault/releases/latest/download/StreamVault.deb" -o StreamVault.deb && sudo apt install ./StreamVault.deb
 ```
 
 The AppImage installs its own updates. With the `.deb` or `.pacman`, the app tells you when a new version is out and opens the releases page.
 
 ### 🤖 Android
 
-1. On your phone, [download `StreamVault.apk`](https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases/StreamVault.apk) and open it.
+1. On your phone, [download `StreamVault.apk`](https://github.com/dragon-manner/StreamVault/releases/latest/download/StreamVault.apk) and open it.
 2. If Android asks, allow your browser to **install unknown apps**, then tap **Install**.
 3. **"File might be harmful" or "Play Protect" warning?** Android shows this for every app installed from outside the Play Store. Tap **Download anyway** in the browser, and in Play Protect tap **More details → Install anyway**.
 
