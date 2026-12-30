@@ -26,6 +26,7 @@ import { searchTorrentio, torrentioTorrentCandidates, type TorrentioTorrentCandi
 import { releaseLanguageRank } from './releaseLanguage'
 import { isImaxRelease, isLikelyNonEnglishRelease } from './releaseNames'
 import { findSessionFile, type F1Session } from './f1Names'
+import { createLinkDesk, LinkNotAhead, type DebridDownload, type DebridUnrestricted, type LinkRequest, type LinkTiming } from './debridLinks'
 import * as cache from '../services/cache'
 import { logger } from './logger'
 
@@ -95,17 +96,6 @@ export interface DebridTorrentInfo extends DebridTorrent {
   original_filename: string
   original_bytes: number
   files: DebridTorrentFile[]
-}
-
-interface DebridUnrestricted {
-  id: string
-  filename: string
-  mimeType: string
-  filesize: number
-  link: string
-  host: string
-  download: string
-  streamable: number
 }
 
 interface DebridMediaTrack {
@@ -324,8 +314,6 @@ export async function getTorrentInfo(torrentId: string): Promise<DebridTorrentIn
 
 /** A finished torrent's info (its files and links don't change once downloaded). */
 const DOWNLOADED_INFO_TTL_MS = 30 * 60_000
-/** A link's unrestricted answer (the download link handed to the player). */
-const UNRESTRICT_TTL_MS = 20 * 60_000
 /** A file's media info and transcode links. */
 const STREAMS_TTL_MS = 60 * 60_000
 /** The same for a popular film held ready (holdRelease): until the preload has looked at it again, with time to spare. */
@@ -361,10 +349,24 @@ class TtlCache<V> {
 }
 
 const downloadedInfo = new TtlCache<DebridTorrentInfo>(DOWNLOADED_INFO_TTL_MS)
-const unrestrictedLinks = new TtlCache<DebridUnrestricted>(UNRESTRICT_TTL_MS)
 const mediaAnswers = new TtlCache<{ infos: DebridMediaInfos | null; links: DebridTranscodeLinks | null }>(STREAMS_TTL_MS)
 const torrentInfoInFlight = new Map<string, Promise<DebridTorrentInfo>>()
-const unrestrictInFlight = new Map<string, Promise<DebridUnrestricted>>()
+
+/** How many of the links made before are read back: several days' worth. */
+const DOWNLOADS_READ = 1000
+/** The links themselves, which Real-Debrid gives sparingly: kept, reused and waited for in lib/debridLinks. */
+const links = createLinkDesk({
+  // Not debridFetch: it would ask again four times for every viewer while Real-Debrid refuses them all
+  unrestrict: (link) => debridRequest<DebridUnrestricted>('/unrestrict/link', { form: { link } }),
+  downloads: async () => (await debridFetch<DebridDownload[] | null>(`/downloads?limit=${DOWNLOADS_READ}`)) ?? [],
+  isBusy: isThrottled,
+})
+/**
+ * How long a Play waits for its link while Real-Debrid refuses new ones. It
+ * refuses for about a minute at a time, and the proxy in front of this server
+ * gives up on an answer after 100 s.
+ */
+const LINK_PATIENCE_MS = 70_000
 
 /** Torrent info, from memory when the torrent had already finished downloading, deduplicating concurrent reads. */
 async function torrentInfoForPlayback(torrentId: string): Promise<DebridTorrentInfo> {
@@ -455,6 +457,7 @@ function refreshTorrentLookup(): Promise<DebridTorrent[]> {
  */
 export function warmTorrentLookup(): void {
   if (!debridKey()) return
+  links.prime()
   if (torrentLookup && Date.now() - torrentLookup.at <= TORRENT_LOOKUP_FRESH_MS) return
   refreshTorrentLookup().catch(() => {})
 }
@@ -488,14 +491,13 @@ export async function findTorrentId(hash: string): Promise<string | null> {
 }
 
 /** Forget every remembered torrent and snapshot — tests only. */
-export function resetTorrentLookupForTests(): void {
+export function resetTorrentLookupForTests(linkTiming?: Partial<LinkTiming>): void {
+  links.reset(linkTiming)
   knownTorrents.clear()
   torrentLookup = null
   downloadedInfo.clear()
-  unrestrictedLinks.clear()
   mediaAnswers.clear()
   torrentInfoInFlight.clear()
-  unrestrictInFlight.clear()
   mediaInFlight.clear()
 }
 
@@ -853,22 +855,10 @@ export async function getMediaStreams(downloadId: string): Promise<MediaStreams 
  */
 async function resolveStreams(
   link: string,
-  mediaWaitMs = MEDIA_INFO_BUDGET_MS
+  mediaWaitMs = MEDIA_INFO_BUDGET_MS,
+  request: LinkRequest = {}
 ): Promise<Omit<Extract<PlaybackResult, { status: 'ready' }>, 'status' | 'torrentId' | 'fileId'>> {
-  let unrestricted = unrestrictedLinks.get(link)
-  if (!unrestricted) {
-    let pending = unrestrictInFlight.get(link)
-    if (!pending) {
-      pending = debridFetch<DebridUnrestricted>('/unrestrict/link', { form: { link } })
-        .then((res) => {
-          unrestrictedLinks.set(link, res)
-          return res
-        })
-        .finally(() => unrestrictInFlight.delete(link))
-      unrestrictInFlight.set(link, pending)
-    }
-    unrestricted = await pending
-  }
+  const unrestricted = await links.get(link, { patienceMs: LINK_PATIENCE_MS, ...request })
   const streamingId = streamingIdOf(unrestricted.id)
 
   let streams: MediaStreams = { media: null, hls: null }
@@ -917,6 +907,10 @@ export async function preparePlayback(params: {
   instantOnly?: boolean
   /** How long to wait for media info before answering — see resolveStreams. The full budget when not given. */
   mediaWaitMs?: number
+  /** Ahead of Play: the release is made ready, its link only when there's room for it (LinkNotAhead when there isn't). */
+  ahead?: boolean
+  /** The viewer has left: stop waiting for a link. */
+  signal?: AbortSignal
 }): Promise<PlaybackResult> {
   const opened = await openTorrent(params)
   try {
@@ -924,7 +918,7 @@ export async function preparePlayback(params: {
   } catch (err: unknown) {
     // What was remembered about the torrent no longer holds: it was deleted on
     // Real-Debrid's site since. playbackFrom forgot it, so this reads (or adds) it anew.
-    if (!opened.remembered || !params.hash || isThrottled(err) || accountErrorMessage(err)) throw err
+    if (!opened.remembered || !params.hash || err instanceof LinkNotAhead || isThrottled(err) || accountErrorMessage(err)) throw err
     return playbackFrom(await openTorrent(params), params)
   }
 }
@@ -975,11 +969,11 @@ async function playbackFrom(
     return { status: 'failed', torrentId, debridStatus: info.status, reason }
   }
 
-  const streams = await resolveStreams(link, params.mediaWaitMs).catch((err: unknown) => {
+  const streams = await resolveStreams(link, params.mediaWaitMs, { ahead: params.ahead, signal: params.signal }).catch((err: unknown) => {
     // Gone from the account since it was remembered (deleted on Real-Debrid's
-    // site): ask afresh next time rather than repeat a dead answer.
-    downloadedInfo.delete(torrentId)
-    unrestrictedLinks.delete(link)
+    // site): ask afresh next time rather than repeat a dead answer. No link
+    // for now says nothing about the torrent: Play needs only the link then.
+    if (!(err instanceof LinkNotAhead) && !isThrottled(err)) downloadedInfo.delete(torrentId)
     throw err
   })
   return { status: 'ready', torrentId, fileId: file.id, ...streams }
