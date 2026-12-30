@@ -40,28 +40,49 @@ export function TitleScreen() {
   const id = Number(params.id)
   // The card that opened this page (TitleLink) — shown at once, while the details load
   const preview = (useLocation().state as { preview?: Media } | null)?.preview
-  const { data, isLoading, isError, isPlaceholderData, refetch } = useTitleDetails(kind, id, preview)
+  const { data, isPlaceholderData, isFetching, errorUpdateCount, refetch } = useTitleDetails(kind, id, preview)
   // Should the details fail, the card's own facts still make a page you can play from
   const media = data ?? (preview?.id === id ? preview : undefined)
+  const partial = !data || isPlaceholderData
+  // Counted rather than read off the status, which says "loading" again at every new try
+  const failed = partial && errorUpdateCount > 0
 
   if (!kind || !id) return null
 
   return (
     <div className="pb-tabbar">
       {media ? (
-        <TitleBody key={`${kind}-${id}`} media={media} kind={kind} partial={isPlaceholderData} />
-      ) : isLoading ? (
+        <TitleBody
+          key={`${kind}-${id}`}
+          media={media}
+          kind={kind}
+          partial={partial}
+          missing={failed ? <DetailsMissing trying={isFetching} onRetry={() => void refetch()} /> : null}
+        />
+      ) : !failed ? (
         <TitleSkeleton />
       ) : (
         <div className="flex min-h-[80dvh] flex-col items-center justify-center gap-2 px-8 text-center">
           <NavBar title="" back />
           <p className="t-title3">Couldn&apos;t load this title</p>
-          <p className="t-subhead text-label-2">{isError ? 'The server may be waking up.' : 'It may not exist.'} Trying again usually works.</p>
-          <Button variant="tinted" onClick={() => void refetch()} className="mt-4">
-            Try Again
+          <p className="t-subhead text-label-2">The server may be busy or waking up. It&apos;s asked again every few seconds.</p>
+          <Button variant="tinted" onClick={() => void refetch()} disabled={isFetching} className="mt-4">
+            {isFetching ? 'Trying…' : 'Try Again'}
           </Button>
         </div>
       )}
+    </div>
+  )
+}
+
+/** Said where the cast and similar titles would be, while the details aren't coming: Play works meanwhile. */
+function DetailsMissing({ trying, onRetry }: { trying: boolean; onRetry: () => void }) {
+  return (
+    <div role="status" className="glass-card mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[16px] px-4 py-3 lg:max-w-xl">
+      <p className="t-subhead min-w-0 flex-1 text-label-2">The rest of this page hasn&apos;t loaded yet. Still trying.</p>
+      <Button variant="tinted" onClick={onRetry} disabled={trying}>
+        {trying ? 'Trying…' : 'Try Again'}
+      </Button>
     </div>
   )
 }
@@ -111,8 +132,11 @@ function useLogOpen(media: Media, kind: TitleKind, partial: boolean) {
   }, [isAuthenticated, partial, kind, media, getAccessTokenSilently])
 }
 
-/** `partial`: only the clicked card's facts so far — the details are still on their way. */
-function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; partial: boolean }) {
+/**
+ * `partial`: only the clicked card's facts so far — the details are still on
+ * their way. `missing`: what to say once they've failed to come.
+ */
+function TitleBody({ media, kind, partial, missing }: { media: Media; kind: TitleKind; partial: boolean; missing: React.ReactNode }) {
   const navigate = useNavigate()
   const wide = useIsWide()
   const settings = useSettings()
@@ -429,9 +453,10 @@ function TitleBody({ media, kind, partial }: { media: Media; kind: TitleKind; pa
       {/* Below the fold */}
       <div className="relative z-10 bg-gradient-to-b from-transparent via-black/95 to-black pt-6 lg:via-black/90 lg:pt-10">
         <div className="px-4 lg:px-12">
+          {missing}
           {/* A film's tabs all come with its details; a show's episodes load on their own */}
           {partial && kind === 'movie' ? (
-            <PosterGridSkeleton count={12} />
+            !missing && <PosterGridSkeleton count={12} />
           ) : (
             <>
               {tabs.length > 1 && <SegmentedControl options={tabs} value={shownTab} onChange={setTab} layoutId="title-tab" className="mb-6 w-full lg:max-w-md" />}

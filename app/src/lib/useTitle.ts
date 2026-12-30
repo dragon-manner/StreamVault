@@ -1,5 +1,6 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query'
-import { fetchMediaDetails, fetchTVSeasons } from '@/lib/api'
+import { fetchTVSeasons } from '@/lib/api'
+import { mediaDetailsQuery } from '@/lib/mediaDetails'
 import type { Media } from '@/lib/config'
 
 export type TitleKind = 'movie' | 'tv'
@@ -8,16 +9,16 @@ export function parseKind(value: string | undefined): TitleKind | null {
   return value === 'movie' || value === 'tv' ? value : null
 }
 
-const DETAILS_STALE_MS = 2 * 60 * 60 * 1000
+/** Details that didn't load are asked for again this often, for as long as the page is open. */
+const ASK_AGAIN_MS = 20_000
 
-/** A title's full details — the same query (and cache entry) the website's title page uses. */
+/**
+ * A title's full details: the website's own query, so a lookup that failed is
+ * an error here too. The app had a copy that kept the failure as the answer
+ * for 2 hours: a page of dashes, and a Play that never got past its spinner.
+ */
 export function detailsQuery(kind: TitleKind, id: number) {
-  return {
-    queryKey: ['mediaDetails', kind, String(id)],
-    queryFn: () => fetchMediaDetails(kind, id),
-    staleTime: DETAILS_STALE_MS,
-    gcTime: 4 * 60 * 60 * 1000,
-  }
+  return mediaDetailsQuery(kind, id)
 }
 
 /**
@@ -30,7 +31,7 @@ export function useTitleDetails(kind: TitleKind | null, id: number, preview?: Me
     ...detailsQuery(kind ?? 'movie', id),
     enabled: !!kind && id > 0,
     placeholderData: preview && preview.id === id ? preview : undefined,
-    retry: 1,
+    refetchInterval: (query) => (query.state.status === 'error' ? ASK_AGAIN_MS : false),
   })
 }
 

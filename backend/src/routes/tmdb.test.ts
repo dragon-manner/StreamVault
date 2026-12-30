@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test'
 import type { Server } from 'http'
 import type { AddressInfo } from 'net'
+import * as cache from '../services/cache'
 
 /** Every TMDB address asked for, and what it answers. */
 let asked: string[] = []
@@ -71,5 +72,16 @@ describe('TMDB lookups at the same time', () => {
     answer = async () => Response.json({ id })
     expect(await (await fetch(`${base}/movie/${id}`)).json()).toEqual({ id })
     expect(asked).toHaveLength(2)
+  })
+})
+
+describe('A title TMDB was too busy to give', () => {
+  it("isn't answered as an empty one, nor kept by the browser", async () => {
+    const id = freshId()
+    // What fetchTMDB hands back after its last refusal
+    await cache.tmdb.set(cache.generateCacheKey('tmdb', `/movie/${id}`), { results: [], total_pages: 0 }, 60)
+    const res = await fetch(`${base}/movie/${id}`)
+    expect(res.status).toBe(503)
+    expect(res.headers.get('cache-control')).toBe('no-store')
   })
 })

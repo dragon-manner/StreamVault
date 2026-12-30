@@ -623,6 +623,17 @@ tablet out 1024 wide (scale ~0.94) and puts it back to device-width in
 portrait, where the phone layout suits it. Checked on the emulator with
 `adb shell wm size 1920x1200` + `wm density 320` (and `1200x1920`).
 
+### Rate limits count viewers, not proxies
+Render puts Cloudflare and its own load balancer in front of the backend, so
+`req.ip` (`trust proxy: 1`) was a proxy's address and everyone shared a few
+allowances of 300 requests per 15 minutes; when one ran out, title pages came
+up without their details (2026-12-30). `realClientAddress`
+(`backend/src/cybersecurity/clientAddress.ts`) sets `req.ip` from
+CF-Connecting-IP, on Render only (`RENDER`), ahead of every limiter: a new
+limiter just uses the default key. Cloudflare refuses a request that brings
+that header itself. In the app, details that don't load are an error, asked
+for again every 20 s (`app/src/lib/useTitle.ts`), never a kept answer.
+
 ### Protected Routes
 Admin pages guard themselves rather than being wrapped in a route element —
 the page needs to render the login modal in place when the token is missing or

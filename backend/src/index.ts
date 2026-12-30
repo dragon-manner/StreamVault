@@ -18,6 +18,7 @@ import {
   apiRateLimiter
 } from './cybersecurity'
 import { httpsEnforcement } from './cybersecurity/httpsEnforcement'
+import { realClientAddress } from './cybersecurity/clientAddress'
 
 import favoritesRouter from './routes/favorites'
 import continueWatchingRouter from './routes/continueWatching'
@@ -42,8 +43,10 @@ import { closeRedis } from './services/cache/redisPrimary'
 
 const app = express()
 
-// Trust exactly one upstream proxy (Render/Vercel/Heroku load balancer)
+// Trust exactly one upstream proxy (Render/Vercel/Heroku load balancer): what makes req.secure right
 app.set('trust proxy', 1)
+// ...but on Render that proxy isn't the only one: req.ip becomes the viewer's own address, not a proxy's
+app.use(realClientAddress)
 
 // SECURITY: Apply security middleware in order
 // 1. HTTPS Enforcement - Redirect HTTP to HTTPS in production

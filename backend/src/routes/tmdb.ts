@@ -670,6 +670,11 @@ router.get('/:mediaType/:id', async (req: Request, res: Response) => {
     }
 
     const data = await fetchTMDB(url)
+    // fetchTMDB answers with an empty list when TMDB is too busy: not a title, and not to be kept as one
+    if (typeof (data as { id?: unknown } | null)?.id !== 'number') {
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(503).json({ error: 'Media details unavailable right now' })
+    }
     // Detail pages: 2hr browser cache, 12hr stale — movie metadata rarely changes
     res.setHeader('Cache-Control', 'public, max-age=7200, stale-while-revalidate=43200')
     res.setHeader('Vary', 'Accept-Encoding')
