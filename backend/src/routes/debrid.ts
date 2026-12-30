@@ -29,6 +29,7 @@ import { requirePremiumAccess } from '../middleware/premiumAccess'
 import { downloadRateLimiter, warmRateLimiter } from '../cybersecurity/rateLimiter'
 import { logger } from '../lib/logger'
 import * as debrid from '../lib/debrid'
+import { LinkNotAhead } from '../lib/debridLinks'
 import * as subtitles from '../lib/subtitles'
 import { parseReleaseSearchQuery } from './releases'
 import { debridDownloadsAllowed } from '../lib/userAccess'
@@ -104,7 +105,8 @@ function upstreamStatus(err: unknown): number {
 function sendDebridFailure(res: Response, err: unknown, error: string) {
   const accountReason = debrid.accountErrorMessage(err)
   if (accountReason) {
-    return res.status(503).json({ error: accountReason, code: 'debrid_unavailable', detail: errorMessage(err) })
+    // `busy`: it passes in a minute, so the player asks again by itself
+    return res.status(503).json({ error: accountReason, code: 'debrid_unavailable', busy: debrid.isThrottled(err), detail: errorMessage(err) })
   }
   return res.status(upstreamStatus(err)).json({ error, detail: errorMessage(err) })
 }
@@ -200,6 +202,10 @@ async function playRelease(req: Request, res: Response, { warm }: { warm: boolea
     }
   }
 
+  // Play may wait for its link (lib/debridLinks): not for a viewer who has gone
+  const gone = new AbortController()
+  res.once('close', () => gone.abort())
+
   try {
     const result = await debrid.preparePlayback({
       hash: body.hash,
@@ -213,6 +219,8 @@ async function playRelease(req: Request, res: Response, { warm }: { warm: boolea
       instantOnly: warm || body.instantOnly === true,
       // The app reads the file's tracks itself: answer once the link is ready (GET /media/:downloadId has the rest)
       mediaWaitMs: body.mediaWait === 0 ? 0 : undefined,
+      ahead: warm,
+      signal: gone.signal,
     })
     if (result.status !== 'ready') {
       logger.info('Debrid release not instantly playable', {
@@ -224,6 +232,9 @@ async function playRelease(req: Request, res: Response, { warm }: { warm: boolea
     }
     return res.json(result)
   } catch (err: unknown) {
+    // The release itself is ready; Play asks for its link
+    if (err instanceof LinkNotAhead) return res.status(503).json({ error: err.message, code: 'premium_not_ahead' })
+    if (gone.signal.aborted) return res.end()
     logger.error(warm ? 'Debrid warm failed' : 'Debrid play failed', { hash: body.hash, error: errorMessage(err) })
     return sendDebridFailure(res, err, 'Failed to start stream')
   }

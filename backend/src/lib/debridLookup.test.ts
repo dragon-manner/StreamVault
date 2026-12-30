@@ -32,6 +32,7 @@ beforeEach(() => {
     const path = url.pathname.replace('/rest/1.0', '')
     calls.push(`${init?.method ?? 'GET'} ${path}`)
     if (path === '/torrents') return json(torrents)
+    if (path === '/downloads') return json([])
     if (path === '/torrents/addMagnet') {
       const id = `T${nextId++}`
       torrents.push({ id, hash: HASH, status: 'downloading' })
@@ -78,6 +79,7 @@ describe('preparePlayback — finding a release already in the account', () => {
     warmTorrentLookup()
 
     expect(await preparePlayback({ hash: HASH })).toMatchObject({ torrentId: 'EXISTING' })
-    expect(calls).toEqual(['GET /torrents', 'GET /torrents/info/EXISTING'])
+    // The links the account made before are read then too, once (lib/debridLinks)
+    expect(calls).toEqual(['GET /downloads', 'GET /torrents', 'GET /torrents/info/EXISTING'])
   })
 })

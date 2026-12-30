@@ -204,6 +204,7 @@ AUTH0_CLIENT_ID=            # optional, default: the released apps' client (whos
 RESEND_API_KEY=             # Resend key: "you have Premium" emails (lib/premiumEmail); unset = none sent
 MAIL_FROM=                  # optional, default "StreamVault <premium@stream-vault.site>" (domain verified in Resend)
 MAIL_REPLY_TO=              # optional
+DEBRID_AHEAD_LINKS_PER_MINUTE= # optional, default 12: Real-Debrid links got ready ahead of Play stop past this many a minute
 PREMIUM_PRELOAD=            # optional: off = don't get popular films ready ahead (on = do it outside production too)
 ```
 
@@ -411,6 +412,23 @@ Real-Debrid, from search to the first playable bytes: 2.7–4.3 s. That
 removes the media-info wait (~2 s), the apibay wait (0.5–2.5 s) and
 ffmpeg's jump to the index (~1.2 s). Production adds Render's round trips
 (0.25–0.8 s each, from India). The user had seen 7–8 s there.
+
+### Real-Debrid's links run out
+One account makes the download links for everybody, and when it has made too
+many Real-Debrid refuses every new one (`fair_usage_limit`, code 36, on
+`/unrestrict/link` only) for about a minute: 12 films in a row on production,
+2026-12-30. What sets it off isn't documented; refused calls count too. So
+`backend/src/lib/debridLinks.ts` looks after them: a link made is used again
+for 6 h (they work for 7 days; `GET /downloads` brings them back after a
+restart), and up to 5 days old while new ones are refused. During a block one
+call every 5 s sees whether it's over, and plays wait in line up to 70 s, so
+apps already installed start late rather than fail. Title pages' warm-ups get a
+link only while fewer than 12 were asked for in the last minute
+(`DEBRID_AHEAD_LINKS_PER_MINUTE`) and not for 2 min after a refusal; otherwise
+the release is made ready and Play asks for the link. Never ask
+`/unrestrict/link` around it. A 503 with `busy` means it passes by itself.
+Render's log says "Real-Debrid refuses new links" with how many were asked for
+in the minute before.
 
 ### Popular films are preloaded
 The backend gets the films on the home screens' first rows (trending, India's
