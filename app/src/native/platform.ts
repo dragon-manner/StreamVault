@@ -77,7 +77,7 @@ export interface DesktopBridge {
   signIn?(authorizeUrl: string): Promise<string | null>
   cancelSignIn?(): Promise<void>
   setFullscreen(enabled: boolean): Promise<void>
-  /** Fetch the newer AppImage / Windows installer (its parts joined in order, checked against sha256), install it, restart. */
+  /** Fetch the newer AppImage / Windows installer (several `urls` are one file in parts, joined in order; checked against sha256), install it, restart. */
   installUpdate(source: { urls: string[]; sha256?: string }): Promise<{ ok: boolean; reason?: string }>
   canSelfUpdate: boolean
   freeSpace(): Promise<{ bytes: number }>

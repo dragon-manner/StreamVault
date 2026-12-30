@@ -61,6 +61,15 @@ export function startedPromoSetting(current: PremiumPromo, days: number, now: nu
   return { startedAt, endsAt: new Date(now + days * DAY_MS).toISOString() }
 }
 
+/**
+ * The period the admin started on 2026-12-10, for a server that starts while
+ * the database doesn't answer: Supabase shut it off from late December 2026
+ * until its quota refills on 2027-01-17, and any restart until then would
+ * have ended the free period for everyone. Used only while the setting has
+ * never been read; the first read that works outranks it, "stopped" included.
+ */
+const LAST_KNOWN = { startedAt: '2026-12-10T19:01:37.310Z', endsAt: '2027-03-29T10:41:27.720Z' }
+
 let cached: { at: number; value: unknown } | null = null
 
 async function readSetting(): Promise<{ value: unknown; error: DbError | null }> {
@@ -75,7 +84,7 @@ async function readSetting(): Promise<{ value: unknown; error: DbError | null }>
 /**
  * The free period as it stands. Read on every Premium call, so the stored
  * setting is cached for 30 s; whether it is still running is worked out from
- * `endsAt` each time, so it ends on the second. Never read yet and unreadable: no promo.
+ * `endsAt` each time, so it ends on the second. Never read yet and unreadable: LAST_KNOWN.
  */
 export async function getPremiumPromo(): Promise<PremiumPromo> {
   if (cached && Date.now() - cached.at < TTL_MS) return promoFromSetting(cached.value)
@@ -83,7 +92,7 @@ export async function getPremiumPromo(): Promise<PremiumPromo> {
   if (error) {
     logger.warn('Premium promo lookup failed', { error: error.message })
     // What was read last still stands (its end is checked against the clock)
-    return cached ? promoFromSetting(cached.value) : NONE
+    return promoFromSetting(cached ? cached.value : LAST_KNOWN)
   }
   cached = { at: Date.now(), value }
   return promoFromSetting(value)

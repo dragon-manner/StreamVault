@@ -1,16 +1,17 @@
 /**
  * The short download links typed into Downloader on a TV:
- * stream-vault.site/apk (the newest APK) and /tvapk (the newest TV build).
+ * stream-vault.site/apk and /tvapk, both the newest release's APK (it's the TV
+ * app too; a newer TV-only build is offered by the app itself once installed).
  * vercel.json redirects them, but only as typed exactly. A TV's on-screen
  * keyboard often adds a capital, a trailing slash or a full stop, and those
  * landed on the 404 page. The 404 page sends them on (pages/NotFound.tsx).
  */
 
-const MIRROR = 'https://xpickztkltapgelrsdts.supabase.co/storage/v1/object/public/app-releases'
+const NEWEST_APK = 'https://github.com/dragon-manner/StreamVault/releases/latest/download/StreamVault.apk'
 
 const APK_LINKS: Record<string, string> = {
-  apk: `${MIRROR}/StreamVault.apk`,
-  tvapk: `${MIRROR}/StreamVault-TV.apk`,
+  apk: NEWEST_APK,
+  tvapk: NEWEST_APK,
 }
 
 /** The download a mistyped short link meant, or null for any other path. */
