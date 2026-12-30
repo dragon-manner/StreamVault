@@ -8,7 +8,8 @@ import { forgetReadyAnswers, keptFor, readyAnswers } from './readyAnswers'
 
 let server: Server
 let base: string
-let made: Record<string, number>
+/** How many times each answer was made. */
+const made = new Map<string, number>()
 const FILM = { id: 1, title: 'Casino Royale', overview: 'Le Chiffre '.repeat(500) }
 
 beforeAll(async () => {
@@ -17,13 +18,13 @@ beforeAll(async () => {
   app.use('/api', readyAnswers)
   app.get('/api/:what', async (req, res) => {
     const { what } = req.params
-    made[what] = (made[what] ?? 0) + 1
+    made.set(what, (made.get(what) ?? 0) + 1)
     await new Promise((resolve) => setTimeout(resolve, 15))
     if (what === 'film') return res.set('Cache-Control', 'public, max-age=3600').json(FILM)
     if (what === 'private') return res.set('Cache-Control', 'private, max-age=3600').json(FILM)
     if (what === 'failed') return res.set('Cache-Control', 'public, max-age=3600').status(502).json({ error: 'no' })
     if (what === 'first-fails') {
-      if (made[what] === 1) return res.status(500).json({ error: 'no' })
+      if (made.get(what) === 1) return res.status(500).json({ error: 'no' })
       return res.set('Cache-Control', 'public, max-age=3600').json(FILM)
     }
     return res.json(FILM)
@@ -33,7 +34,7 @@ beforeAll(async () => {
 })
 afterAll(() => void server.close())
 beforeEach(() => {
-  made = {}
+  made.clear()
   forgetReadyAnswers()
 })
 
@@ -42,7 +43,7 @@ describe('a public answer', () => {
     const answers = await Promise.all(Array.from({ length: 100 }, () => fetch(`${base}/film`).then((r) => r.json())))
     expect(answers.every((a) => JSON.stringify(a) === JSON.stringify(FILM))).toBe(true)
     expect(await (await fetch(`${base}/film`)).json()).toEqual(FILM)
-    expect(made.film).toBe(1)
+    expect(made.get('film')).toBe(1)
   })
 
   it('reads the same whatever compression the client takes', async () => {
@@ -53,7 +54,7 @@ describe('a public answer', () => {
       expect(res.headers.get('vary')).toContain('Accept-Encoding')
       expect(await res.json()).toEqual(FILM)
     }
-    expect(made.film).toBe(1)
+    expect(made.get('film')).toBe(1)
   })
 
   it('is not sent again to a browser that has it', async () => {
@@ -64,7 +65,7 @@ describe('a public answer', () => {
   it('is one per address: another query is another answer', async () => {
     await fetch(`${base}/film?page=1`)
     await fetch(`${base}/film?page=2`)
-    expect(made.film).toBe(2)
+    expect(made.get('film')).toBe(2)
   })
 })
 
@@ -73,7 +74,7 @@ describe('what is made afresh every time', () => {
     for (const what of ['private', 'failed', 'unmarked']) {
       await fetch(`${base}/${what}`)
       const res = await fetch(`${base}/${what}`)
-      expect(made[what]).toBe(2)
+      expect(made.get(what)).toBe(2)
       expect(res.status).toBe(what === 'failed' ? 502 : 200)
     }
   })
